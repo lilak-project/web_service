@@ -5,16 +5,17 @@
    hk top left; lk top right) and holds the chat and, beside it, an open thread. */
 .pc-wrap {
   position: fixed; z-index: 70; display: flex; gap: 8px; align-items: flex-end; pointer-events: none;
-  --pc-w: 460px;
-  font-size: var(--fs-small); color: var(--dock-text-primary);
+  --pc-w: 640px;
+  font-size: var(--fs-medium); color: var(--dock-text-primary);
 }
 .pc-wrap.pc-at-hj { left: var(--pc-left, 72px); bottom: 10px; }
 .pc-wrap.pc-at-lj { right: 16px; bottom: 10px; flex-direction: row-reverse; }
 .pc-wrap.pc-at-hk { left: var(--pc-left, 72px); top: 10px; align-items: flex-start; }
 .pc-wrap.pc-at-lk { right: 16px; top: 10px; flex-direction: row-reverse; align-items: flex-start; }
-/* `/size`: s m l — wider strips, larger type. */
-.pc-wrap.pc-size-s { --pc-w: 380px; font-size: var(--fs-tiny); }
-.pc-wrap.pc-size-l { --pc-w: 640px; font-size: var(--fs-medium); }
+/* `/size`: s m l — wider strips, larger type (each step ~1.4× wider). The width is capped to the
+   screen in .pc-root, so l never runs off a phone. */
+.pc-wrap.pc-size-s { --pc-w: 460px; font-size: var(--fs-small); }
+.pc-wrap.pc-size-l { --pc-w: 880px; font-size: var(--fs-large); }
 .pc-root {
   width: min(var(--pc-w), calc(100vw - var(--pc-left, 72px) - 16px));
   display: flex; flex-direction: column; gap: 6px; pointer-events: none;
@@ -74,8 +75,9 @@
 }
 .pc-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
 .pc-room { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--dock-border-strong); background: var(--dock-surface-2);
-  padding: 1px 6px; font: inherit; font-size: var(--fs-tiny); cursor: pointer; color: var(--dock-text-primary); }
-.pc-hint { margin-left: auto; font-size: var(--fs-tiny); color: var(--dock-text-muted); }
+  padding: 1px 6px; font: inherit; font-size: var(--fs-tiny); cursor: pointer; color: var(--dock-text-primary);
+  white-space: nowrap; flex-shrink: 0; }
+.pc-end { margin-left: auto; }
 .pc-rooms { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; border: 1px solid var(--dock-border-strong); margin-bottom: 4px; }
 .pc-rooms button { text-align: left; border: 0; border-bottom: 1px solid var(--dock-border-default); background: var(--dock-surface);
   padding: 4px 8px; font: inherit; cursor: pointer; color: var(--dock-text-primary); }
@@ -149,3 +151,29 @@
 }
 .pl-root.neon-dark .pc-agent { background: #241f45; }
 .pl-root.neon-dark .pc-line, .pl-root.neon-dark .pc-input, .pl-root.neon-dark .pc-tpanel { box-shadow: 0 4px 16px rgba(0, 0, 0, .5); }
+/* `#12` in a line: a link to that issue. */
+.pc-ref { color: var(--accent, #2563eb); font-weight: 600; text-decoration: none; cursor: pointer; }
+.pc-ref:hover { text-decoration: underline; }
+/* A /command typed out: a label in front of the input, so it is plain the command is on. */
+.pc-cmdtag { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px 1px 6px;
+  border: 1px solid var(--accent, #2563eb); background: var(--dock-info-bg); color: var(--accent, #2563eb);
+  font-family: var(--font-mono); font-size: var(--fs-tiny); font-weight: 600; }
+.pc-cmdtag button { border: 0; background: none; padding: 0; cursor: pointer; color: inherit; display: inline-flex; }
+/* Place and size, without the commands: four corners, three sizes, three heights. */
+.pc-icon.on { color: var(--accent, #2563eb); }
+.pc-lay { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 8px; padding: 4px 2px 6px;
+  border-bottom: 1px solid var(--dock-border-default); margin-bottom: 4px; font-size: var(--fs-tiny); }
+.pc-lay-k { color: var(--dock-text-secondary); }
+.pc-corners { display: inline-grid; grid-template-columns: repeat(2, 22px); gap: 3px; }
+.pc-corners button { width: 22px; height: 16px; padding: 0; position: relative; cursor: pointer;
+  border: 1px solid var(--dock-border-strong); background: var(--dock-surface-2); }
+.pc-corners button i { position: absolute; width: 8px; height: 5px; background: var(--dock-text-muted); }
+.pc-corners button.on { border-color: var(--accent, #2563eb); }
+.pc-corners button.on i { background: var(--accent, #2563eb); }
+.pc-corners .c-hk { left: 2px; top: 2px; } .pc-corners .c-lk { right: 2px; top: 2px; }
+.pc-corners .c-hj { left: 2px; bottom: 2px; } .pc-corners .c-lj { right: 2px; bottom: 2px; }
+.pc-seg { display: inline-flex; }
+.pc-seg button { border: 1px solid var(--dock-border-strong); margin-left: -1px; background: var(--dock-surface); padding: 1px 7px;
+  font: inherit; cursor: pointer; color: var(--dock-text-primary); }
+.pc-seg button:first-child { margin-left: 0; }
+.pc-seg button.on { background: var(--dock-info-bg); color: var(--accent, #2563eb); border-color: var(--accent, #2563eb); position: relative; }

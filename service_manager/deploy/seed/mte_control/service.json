@@ -17,8 +17,8 @@
     "import_export": false
   },
   "label": "MTE Control",
-  "icon": "pulse",
-  "color": "#d6336c",
+  "icon": "txt:MTE",
+  "color": "#4B4FA8",
   "autostart": true,
   "live": true,
   "look": "neon"

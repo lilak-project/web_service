@@ -436,3 +436,7 @@
 .set-row.pl-projrow { flex-wrap: wrap; row-gap: 8px; }
 .pl-projbtns { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pl-projline { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Field's one-line explanation under the value. */
+.set-fieldhint { flex-basis: 100%; font-size: var(--fs-small, 12px); color: var(--dock-text-secondary); line-height: 1.4; }
+.set-fieldhint.warn { color: var(--dock-warning-text); font-weight: 600; }

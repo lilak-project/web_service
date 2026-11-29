@@ -68,7 +68,7 @@ def _clean(item: Link) -> dict:
     if item.note:
         out["note"] = item.note.strip()[:200]
     if item.icon:
-        out["icon"] = re.sub(r"[^a-z0-9_-]", "", item.icon.strip().lower()) or None
+        out["icon"] = registry.clean_icon(item.icon) or None
     if item.color:
         color = item.color.strip()
         if not re.match(r"^#[0-9a-fA-F]{6}$", color):

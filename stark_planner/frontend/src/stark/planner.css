@@ -54,7 +54,6 @@
   color: var(--fg); border-radius: 5px; padding: 3px 5px;
   font: 500 11.5px var(--font-mono, monospace);
 }
-.pfrow input[type=checkbox] { width: 15px; height: 15px; padding: 0; accent-color: var(--accent, #2673c2); }
 .pfrow input:focus, .pfrow .lk-select:focus { outline: 2px solid var(--accent, #2673c2); outline-offset: -1px; }
 
 /* computed numbers */

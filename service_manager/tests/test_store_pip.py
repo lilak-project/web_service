@@ -1,0 +1,72 @@
+"""A service's `pip` packages in store_catalog.json: `../lilak_daq` resolves beside the
+service's checkout, a missing package fails the job with a line saying which and where
+(not silently), and every catalog entry whose backend imports lilak_daq lists it.
+
+    cd service_manager && .venv/bin/python tests/test_store_pip.py
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+TMP = Path(tempfile.mkdtemp())
+os.environ.update({"PORTAL_DATA_ROOT": str(TMP / "data"), "PORTAL_SECRET_KEY": "test-secret"})
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+
+from app.routers import store  # noqa: E402
+
+ran = []
+store._stream = lambda job, argv, **kw: ran.append(argv) or 0
+
+
+def job():
+    j = f"j{len(store._jobs)}"
+    store._jobs[j] = {"log": []}
+    return j
+
+
+# 1. `../lilak_daq` = the folder beside the service; requirements still installed after it.
+ws = TMP / "web_service"
+(ws / "lilak_daq").mkdir(parents=True)
+(ws / "lilak_daq" / "pyproject.toml").write_text("[project]\nname='lilak_daq'\n")
+(ws / "svc" / "backend").mkdir(parents=True)
+(ws / "svc" / "backend" / "requirements.txt").write_text("fastapi\n")
+j = job()
+assert store._pip_install(j, ws / "svc", {"pip": ["../lilak_daq"]})
+assert ran[0][-2:] == ["-e", str((ws / "lilak_daq").resolve())], ran
+assert ran[1][-2:] == ["-r", str(ws / "svc" / "backend" / "requirements.txt")], ran
+
+# 2. Missing folder: the job fails, the log says which package and where, pip never runs.
+ran.clear()
+(ws / "other").mkdir()
+j = job()
+assert not store._pip_install(j, ws / "other", {"pip": ["../nowhere"]})
+assert ran == [], ran
+assert any("../nowhere" in line and str(ws / "nowhere") in line for line in store._jobs[j]["log"]), store._jobs[j]
+
+# 3. The real catalog: every service whose backend imports lilak_daq installs it, and the
+#    path resolves to this checkout's web_service/lilak_daq.
+WS = HERE.parent
+cat = json.loads((HERE / "app" / "store_catalog.json").read_text())["services"]
+uses = re.compile(r"^\s*(from|import)\s+lilak_daq\b", re.M)
+
+
+def imports_daq(d: Path) -> bool:
+    return any(uses.search(p.read_text("utf-8", "ignore")) for p in (d / "backend").rglob("*.py")
+               if ".venv" not in p.parts and "node_modules" not in p.parts) if (d / "backend").is_dir() else False
+
+
+checked = 0
+for e in cat:
+    d = WS / e["dir"]
+    if not d.is_dir() or e.get("bundle"):
+        continue
+    if imports_daq(d):
+        assert "../lilak_daq" in (e.get("pip") or []), f"{e['name']} imports lilak_daq but its catalog entry does not install it"
+        assert ((d / "../lilak_daq").resolve() / "pyproject.toml").exists(), e["name"]
+        checked += 1
+assert checked >= 1 or not (WS / "lilak_daq").is_dir(), "no DAQ service found in this checkout"
+print(f"store pip ok ({checked} DAQ services install ../lilak_daq)")

@@ -54,7 +54,7 @@ class Accounts(unittest.TestCase):
 
     def test_auto_admin_only_when_on_and_only_from_this_machine(self):
         from app import config
-        here = TestClient(main.app, client=("127.0.0.1", 50000))
+        here = TestClient(main.app, client=("127.0.0.1", 50000), base_url="http://localhost:8025")
         self.assertEqual(here.post("/api/auth/auto").status_code, 404)              # off by default
         config.AUTO_ADMIN = True
         try:
@@ -62,6 +62,17 @@ class Accounts(unittest.TestCase):
             self.assertEqual((r.status_code, r.json()["username"]), (200, "admin"))
             self.assertEqual(c.post("/api/auth/auto").status_code, 404)             # another host
             self.assertEqual(here.post("/api/auth/auto", headers={"X-Forwarded-For": "8.8.8.8"}).status_code, 404)  # via a proxy
+            for h in ({"X-Real-IP": "8.8.8.8"}, {"Forwarded": "for=8.8.8.8"},       # via a proxy
+                      {"Origin": "https://evil.example"}, {"Origin": "null"},         # another web page
+                      {"Origin": "http://127.0.0.1:8025"},                            # another local address
+                      {"Host": "evil.example"}, {"Host": "evil.example", "Origin": "http://evil.example"},  # rebound name
+                      {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
+                self.assertEqual(here.post("/api/auth/auto", headers=h).status_code, 404, h)
+                self.assertFalse(here.get("/api/health", headers=h).json()["auto_admin"], h)
+            for h in ({"Origin": "http://localhost:8025", "Sec-Fetch-Site": "same-origin"},  # the portal's own page
+                      {"Sec-Fetch-Site": "none"},                                        # typed in the address bar
+                      {"Host": "127.0.0.1:8025"}, {"Host": "[::1]:8025"}):
+                self.assertEqual(here.post("/api/auth/auto", headers=h).status_code, 200, h)
             self.assertTrue(here.get("/api/health").json()["auto_admin"])
             self.assertFalse(c.get("/api/health").json()["auto_admin"])
         finally:
@@ -134,7 +145,9 @@ class Accounts(unittest.TestCase):
         got = c.get("/api/services/rackb/link-project/impact", headers=admin).json()
         self.assertEqual((got["links_in"], got["links_out"]), (0, 1))
 
-        self.assertEqual(c.delete("/api/services/racka/projects/one", headers=admin).status_code, 409)
+        # The main one may be deleted now (#45); the step first says which project takes over.
+        self.assertEqual(c.get("/api/services/racka/projects/one/delete-info", headers=admin).json(),
+                         {"main": True, "new_main": "two"})
         self.assertEqual(c.put("/api/services/racka/link-project", json={"project": "nope"}, headers=admin).status_code, 404)
         self.assertEqual(c.put("/api/services/racka/link-project", json={"project": "two"}, headers=admin).status_code, 200)
         self.assertEqual(registry.link_project("racka"), "two")

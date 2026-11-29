@@ -60,6 +60,20 @@ def say(p: str, by: str, text: str, hold: bool = False, via: str = "") -> dict:
         return {"held": h["held"], "comments": h["comments"]}
 
 
+def carry(src: str, dst: str) -> None:
+    """A request asked again under a new id (a link request): its opinions go with it, waiting again."""
+    if src == dst:
+        return
+    with _lock:
+        d = _read()
+        old = d.pop(src, None)
+        if not old:
+            return
+        new = d.setdefault(dst, {"held": False, "comments": []})
+        new["comments"] = ((old.get("comments") or []) + (new.get("comments") or []))[-50:]
+        registry._atomic_write_text(_file(), json.dumps(d, ensure_ascii=False, indent=2))
+
+
 def release(p: str) -> None:
     """Asked again: back to waiting, the thread kept."""
     _set(p, False)

@@ -18,10 +18,15 @@ so they follow the person to any browser:
             'America/Chicago'); absent means the service's own (activity: Seoul)
     zones   [{zone, name}] — the zones that menu offers, in order (picked on its
             map); absent means the kit's five
+    home    {set: <share set id>, over: {service: project}} — where this account's own
+            writes land when nothing names a place (chat /todo, the Daily note, an MCP
+            proposal from a token bound to no set): `over`, else the set's project of
+            that service, else the service's main project. See home_project.
 """
 from __future__ import annotations
 
 import json
+from typing import Optional
 
 from . import models
 
@@ -67,3 +72,34 @@ def entry_for(user: models.User, svc: str, default: str = "") -> str:
     made one (an empty one included), else the service's default."""
     e = get(user).get("entry") or {}
     return e[svc] if svc in e else default
+
+
+def find_set(key: str) -> Optional[dict]:
+    """A share set by its id, or by its name (any case)."""
+    from . import registry
+    key = (key or "").strip()
+    if not key:
+        return None
+    sets, _ = registry.share_sets()
+    return next((s for s in sets if s.get("id") == key), None) \
+        or next((s for s in sets if str(s.get("name") or "").lower() == key.lower()), None)
+
+
+def home_project(user: models.User, svc: str, set_key: str = "") -> tuple[str, Optional[dict]]:
+    """(project, set) where this account's write to `svc` lands. `set_key` (a set's
+    name or id, `/todo @job …`) picks that set's project and nothing else; without it
+    the account's own `home` decides, then the service's main project. KeyError for
+    a set_key that names no set; "" when the place has no project of that service."""
+    from . import registry
+    if set_key:
+        s = find_set(set_key)
+        if not s:
+            raise KeyError(set_key)
+        return (s.get("members") or {}).get(svc, ""), s
+    h = get(user).get("home") or {}
+    s = find_set(h.get("set") or "")
+    if (h.get("over") or {}).get(svc):
+        return h["over"][svc], s
+    if s and (s.get("members") or {}).get(svc):
+        return s["members"][svc], s
+    return registry.link_project(svc), s

@@ -233,6 +233,15 @@ def list_service_names() -> list[str]:
     )
 
 
+def clean_icon(icon) -> str:
+    """An icon name as stored: a kit icon (`a-z 0-9 _ -`) or a letter icon `txt:` + 1–4 of A–Z 0–9."""
+    icon = (icon or "").strip()
+    if icon.lower().startswith("txt:"):
+        t = re.sub(r"[^A-Z0-9]", "", icon[4:].upper())[:4]
+        return f"txt:{t}" if t else ""
+    return re.sub(r"[^a-z0-9_-]", "", icon.lower())
+
+
 def link_project(name: str, manifest: Optional[dict] = None) -> str:
     """The one project of a rack service the OTHER services see — its tags, its
     records to link to. The manifest's `entry_project`, else the first there is;

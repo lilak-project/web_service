@@ -153,6 +153,51 @@ class Reach(unittest.TestCase):
         act(inbox()["heldsub"], action="hold", text="핀을 전화로 확인한 뒤에")
         st = c.get(f"/api/issues/link/requests/{asked['id']}", params={"claim": asked["claim"]}).json()
         self.assertEqual((st["status"], st["held"], st["comments"][0]["text"]), ("pending", True, "핀을 전화로 확인한 뒤에"))
+        # asked again by the same portal: one request, the opinion carried over, waiting again
+        again = c.post("/api/issues/link/requests", json={"from_url": "https://held.example", "from_name": "heldsub", "by": "lee"}).json()
+        st = c.get(f"/api/issues/link/requests/{again['id']}", params={"claim": again["claim"]}).json()
+        self.assertEqual((st["held"], [m["text"] for m in st["comments"]]), (False, ["핀을 전화로 확인한 뒤에"]))
+        self.assertEqual([x["kind"] for x in inbox().values()].count("issues"), 1)
+        # a sync link asked again the same way
+        from app import registry
+        (registry.service_dir("syncsvc")).mkdir(parents=True, exist_ok=True)
+        (registry.service_dir("syncsvc") / "service.json").write_text('{"name": "syncsvc"}')
+        ask = lambda: c.post("/api/sync/syncsvc/requests", json={"from_url": "https://held.example", "from_name": "heldsub"}).json()  # noqa: E731
+        first = ask()
+        act(next(x for x in inbox().values() if x["kind"] == "sync"), action="hold", text="양방향은 안 됩니다")
+        second = ask()
+        st = c.get(f"/api/sync/syncsvc/requests/{second['id']}", params={"claim": second["claim"]}).json()
+        self.assertEqual((st["held"], [m["text"] for m in st["comments"]]), (False, ["양방향은 안 됩니다"]))
+        self.assertEqual(c.get(f"/api/sync/syncsvc/requests/{first['id']}", params={"claim": first["claim"]}).status_code, 404)
+
+    def test_0_a_new_server_starts_with_only_what_was_in_use(self):
+        """lilak flow's LILAK tree starts approved; the whole home folder (the old default) only asked."""
+        from app import registry
+        from app.routers import reach
+        (registry.service_dir("lilak_flow")).mkdir(parents=True, exist_ok=True)
+        registry.manifest_path("lilak_flow").write_text('{"name": "lilak_flow"}')
+        os.environ["LILAK_PATH"] = str(TMP)
+        try:
+            got = {e["path"]: e["status"] for e in reach._seed()["services"]["lilak_flow"]["paths"]}
+        finally:
+            os.environ.pop("LILAK_PATH")
+            registry.manifest_path("lilak_flow").unlink()
+        self.assertEqual(got, {str(TMP): "approved", H: "waiting"})
+
+    def test_6b_an_opinion_names_the_account_not_its_email(self):
+        from app import models
+        from app.db import SessionLocal
+        with SessionLocal() as db:
+            db.query(models.User).filter(models.User.username == "admin").update({"email": "boss@x.org"})
+            db.commit()
+        inbox = lambda: {x["title"]: x for x in c.get("/api/inbox/portal/pending", headers=self.mgr).json()["items"]}  # noqa: E731
+        act = lambda x, **b: c.post(f"/api/inbox/portal/inbox/{x['id']}/decide", headers=self.mgr, json=b)  # noqa: E731
+        self.ask(H + "/named/run")
+        one = inbox()[f"flow → {H}/named/run"]
+        act(one, action="hold", text="이름만")
+        got = self.ask(H + "/named/run").json()
+        self.assertEqual(got["comments"][0]["by"], "admin")
+        self.assertNotIn("boss@x.org", str(got))
 
     def test_7_who_sends_to_the_inbox(self):
         from app.routers import inbox

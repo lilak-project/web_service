@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import config, registry, security
-from .adapters.base import (clear_cooldown, cooldown_active, health_ok, port_alive,
+from .adapters.base import (clear_cooldown, clear_stopped, cooldown_active, mark_stopped, health_ok, port_alive,
                             read_running_port, reserve_port, set_cooldown, start_lock,
                             write_pid)
 
@@ -126,11 +126,12 @@ def start_project(svc: str, proj: str) -> dict:
     d = project_dir(svc, proj)
     if not d.exists():
         raise FileNotFoundError(proj)
+    key = f"project:{svc}/{proj}"
+    clear_stopped(key)                          # any start lifts a Stop
     port = read_port(svc, proj)
     if port:
         return {"running": True, "port": port, "url": f"http://localhost:{port}", "already_running": True}
 
-    key = f"project:{svc}/{proj}"
     # Serialize starts for this project — a burst of proxied requests to an idle
     # project must spawn ONE instance, not N (the rest re-check read_port below).
     with start_lock(key):
@@ -188,7 +189,7 @@ def start_project(svc: str, proj: str) -> dict:
         # of DEVNULL, so a start failure/crash is diagnosable.
         logf = registry.open_service_log(d / "service.log")
         try:
-            proc = subprocess.Popen(argv, cwd=cwd, env=env,
+            proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                     stdout=logf, stderr=subprocess.STDOUT)
         finally:
             logf.close()
@@ -217,6 +218,7 @@ def start_project(svc: str, proj: str) -> dict:
 
 
 def stop_project(svc: str, proj: str) -> dict:
+    mark_stopped(f"project:{svc}/{proj}")      # the watchdog leaves it down
     port = read_port(svc, proj)
     if not port:
         return {"stopped": False, "reason": "not running"}

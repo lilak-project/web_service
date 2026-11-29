@@ -132,6 +132,27 @@ def fresh_payload(payload: dict, token: Optional[str] = None) -> dict:
     return out
 
 
+def lang_of(request: Request) -> str:
+    """The page's language: its `X-Lang` header or `?lang=` (lilak-ui currentLang()); Korean when absent."""
+    want = (getattr(request, "headers", None) or {}).get("x-lang") \
+        or (getattr(request, "query_params", None) or {}).get("lang") or ""
+    return "en" if want.lower().startswith("en") else "ko"
+
+
+def _current_lang() -> str:
+    """A rack service's request language (rackstore.lang, set by its middleware); else Korean."""
+    try:
+        from rackstore.lang import _lang                 # noqa: PLC0415
+        return _lang.get()
+    except Exception:                                    # noqa: BLE001 — not a rack service
+        return "ko"
+
+
+def say(ko: str, en: str, lang: Optional[str] = None) -> str:
+    """The sentence in `lang` (identity()'s "lang", or the rack service's request language)."""
+    return en if (lang or _current_lang()) == "en" else ko
+
+
 def identity(request: Request, authorization: Optional[str] = Header(default=None)) -> dict:
     """Soft identity dependency: a profile dict for the caller (anonymous when there's
     no valid token) rather than raising. For whoami-style reads only — the portal
@@ -153,15 +174,16 @@ def identity(request: Request, authorization: Optional[str] = Header(default=Non
         if (here and s_svc != here) or (proj and s_proj and s_proj != proj):
             payload = None
     if not payload:
-        return {"authenticated": False, "email": None, "username": None,
+        return {"authenticated": False, "lang": lang_of(request), "email": None, "username": None,
                 "name": None, "role": None, "color": None, "shape": None}
     via = payload.get("via")
     payload = fresh_payload(payload, token) if payload else None
     if not payload:
-        return {"authenticated": False, "email": None, "username": None,
+        return {"authenticated": False, "lang": lang_of(request), "email": None, "username": None,
                 "name": None, "role": None, "color": None, "shape": None}
     return {
         "authenticated": True,
+        "lang": lang_of(request),          # the page's language, for messages (say)
         "email": payload.get("email"),
         "username": payload.get("username") or payload.get("name"),
         "name": payload.get("name") or payload.get("username"),
@@ -177,7 +199,7 @@ def identity(request: Request, authorization: Optional[str] = Header(default=Non
 def signed_in(me: dict = Depends(identity)) -> dict:
     """identity, refusing anyone without a valid, unrevoked portal token."""
     if not me.get("authenticated"):
-        raise HTTPException(401, "로그인이 필요합니다.")
+        raise HTTPException(401, say("로그인이 필요합니다.", "Sign in first.", me.get("lang")))
     return me
 
 
@@ -188,7 +210,7 @@ def is_manager(me: dict) -> bool:
 def manager(me: dict = Depends(signed_in)) -> dict:
     """signed_in, and a portal manager."""
     if not is_manager(me):
-        raise HTTPException(403, "관리자만 할 수 있습니다.")
+        raise HTTPException(403, say("관리자만 할 수 있습니다.", "Only a manager can do this.", me.get("lang")))
     return me
 
 
@@ -271,11 +293,29 @@ def reach_info(path, why: str = "", again: bool = False) -> dict:
     return ok
 
 
-def require_reach(path, why: str = "") -> None:
+def require_reach(path, why: str = "", lang: Optional[str] = None) -> None:
     """reach(), refusing with what to do about it."""
     if not reach(path, why):
-        raise HTTPException(403, f"이 경로는 포털에서 승인되지 않았습니다: {path} — 매니저가 계정 메뉴의 "
-                                 "'바깥 경로'에서 승인하면 쓸 수 있습니다.")
+        raise HTTPException(403, say(
+            f"이 경로는 포털에서 승인되지 않았습니다: {path} — 매니저가 계정 메뉴의 '바깥 경로'에서 승인하면 쓸 수 있습니다.",
+            f"This path is not approved by the portal: {path} — a manager can approve it under Outside paths in the account menu.",
+            lang))
+
+
+REACH_TEXT = {      # what each reach_info status means, for a page to show (reach_text)
+    "approved": ("쓸 수 있음", "usable"),
+    "waiting": ("포털 승인 대기", "waiting for the portal's approval"),
+    "held": ("포털에서 보류 — 의견 확인", "on hold at the portal — read the opinion"),
+    "blocked": ("포털에서 막음", "blocked by the portal"),
+    "outside": ("홈 폴더 밖 — 매니저가 직접 추가해야 함", "outside the home folder — a manager must add it"),
+    "unreachable": ("포털이 답하지 않음", "the portal did not answer"),
+}
+
+
+def reach_text(status: str, lang: Optional[str] = None) -> str:
+    """reach_info's status in `lang` (else the rack service's request language)."""
+    ko, en = REACH_TEXT.get(status, (status, status))
+    return say(ko, en, lang)
 
 
 def _portal_db_path() -> Path:

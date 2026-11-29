@@ -8,7 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 os.environ.update({
@@ -482,6 +482,21 @@ class Gates(unittest.TestCase):
         claims = security.decode_access_token(got["auth"])
         self.assertEqual((got["url"], claims["scope"], claims["via"]), ("/pp/inbox/research/api/propose", "inbox/research", "t"))   # via = the token name
 
+    def test_the_grace_period_runs_from_the_day_this_portal_first_ran_it(self):
+        from app import config
+        f = config.DATA_ROOT / "_portal" / "senders-since"
+        mcp.GRACE_UNTIL = ""
+        try:
+            f.unlink(missing_ok=True)
+            self.assertEqual(mcp._grace_until(), (date.today() + timedelta(days=mcp.GRACE_DAYS)).isoformat())
+            self.assertEqual(f.read_text(), date.today().isoformat())                       # the clock is kept
+            f.write_text((date.today() - timedelta(days=30)).isoformat())
+            r = call(self.issue(), "propose_note", title="t", body="b", why="w")
+            self.assertTrue(r["isError"])                                                   # over: refused
+        finally:
+            mcp.GRACE_UNTIL = "9999-12-31"
+            f.unlink(missing_ok=True)
+
     def test_only_a_registered_sender_leaves_candidates(self):
         from app import senders
         tok = self.issue()
@@ -508,6 +523,12 @@ class Gates(unittest.TestCase):
             senders.register(tid, "t", "x", "정리", ["note", "activity"], "schedule", "매일 10시")
             self.assertFalse(call(tok, "propose_activity", why="w", name="n", start="2026-11-30")["isError"])
             self.assertEqual(self.proposed[-1]["sendsAs"]["reads"], "매일 10시")
+            # an id SQLite gives again to a new token does not bring the old token's registration with it
+            self.db.query(models.McpToken).filter(models.McpToken.id == tid).update({"name": "someone-else"})
+            self.db.commit()
+            self.assertTrue(call(tok, "propose_note", **note)["isError"])
+            self.db.query(models.McpToken).filter(models.McpToken.id == tid).update({"name": "t"})
+            self.db.commit()
             senders.drop(tid)
             self.assertTrue(call(tok, "propose_note", **note)["isError"])                       # dropped
             # the daily tag task's tokens: registered from the start, only on a portal that never registered anyone
@@ -1221,6 +1242,55 @@ class Gates(unittest.TestCase):
                     asyncio.run(mcp._propose_note(None, g, {"title": "t", "body": "b", "why": "w", "set": bad}))
         finally:
             mcp._inbox = real_inbox
+
+    def test_a_proposal_from_an_unbound_token_goes_to_its_owners_default_place(self):
+        sets = [{"id": "s1", "name": "manage", "members": {"note": "note", "activities": "activities", "inbox": "inbox"}},
+                {"id": "s2", "name": "jobboard", "members": {"note": "notes-job", "activities": "acts-job", "inbox": "research"}}]
+        real = mcp.registry.share_sets
+        mcp.registry.share_sets = lambda: (sets, True)
+        went = []
+
+        async def inbox(request, grant, record, proj):
+            went.append((proj, record.get("destProj")))
+            return httpx.Response(200, json=record)
+        real_inbox, mcp._inbox = mcp._inbox, inbox
+        fake_of, mcp._inbox_of = mcp._inbox_of, type(self).real_inbox_of          # the real choice, an inbox "installed"
+        real_has, mcp.registry.manifest_path = mcp.registry.manifest_path, lambda n: Path(__file__)
+        # Settings → My account: the jobboard set, with activities to a project of its own
+        self.user.preferences_json = json.dumps({"home": {"set": "s2", "over": {"activities": "acts-own"}}})
+        self.db.commit()
+        try:
+            g = mcp._authorize(self.issue())                     # a token bound to no set
+            note = {"title": "t", "body": "b", "why": "w"}
+            asyncio.run(mcp._propose_note(None, g, note))
+            asyncio.run(mcp._propose_activity(None, g, {"name": "n", "start": "2026-11-13", "why": "w"}))
+            self.assertEqual(went, [("research", "notes-job"), ("research", "acts-own")])
+            went.clear()
+            asyncio.run(mcp._propose_note(None, g, {**note, "set": "manage"}))                 # the call's set first
+            asyncio.run(mcp._propose_note(None, g._replace(home={"note": "nb", "inbox": "ib"}), note))   # then the token's
+            self.assertEqual(went, [("inbox", "note"), ("ib", "nb")])
+        finally:
+            mcp._inbox, mcp.registry.share_sets = real_inbox, real
+            mcp._inbox_of, mcp.registry.manifest_path = fake_of, real_has
+            self.user.preferences_json = None
+            self.db.commit()
+
+    def test_a_hash_or_question_mark_in_a_path_reaches_the_service(self):
+        """A note titled "이슈 #43": its id goes through the proxy as %23, not cut at the # (nor ? and %)."""
+        from app.routers import project_mgmt as pm
+        got = []
+
+        async def fake(request, target, fwd, **kw):
+            got.append(target)
+            return httpx.Response(200)
+        saved = pm.stream_proxy, pm._proxy_guard, pm.pr.target_base, pm._require_multi
+        pm.stream_proxy, pm._proxy_guard, pm._require_multi = fake, lambda *a: None, lambda *a: None
+        pm.pr.target_base = lambda svc, proj: "http://svc"
+        try:
+            c.get("/pp/note/note/api/notes/%EC%9D%B4%EC%8A%88%20%2343%3F%25?x=1")
+        finally:
+            pm.stream_proxy, pm._proxy_guard, pm.pr.target_base, pm._require_multi = saved
+        self.assertEqual(got, ["http://svc/api/notes/%EC%9D%B4%EC%8A%88%20%2343%3F%25?x=1"])
 
     def test_a_file_goes_up_as_text_or_base64(self):
         tok = self.issue()

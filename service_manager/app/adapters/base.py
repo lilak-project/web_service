@@ -85,6 +85,26 @@ def clear_cooldown(key: str) -> None:
     _start_cooldown.pop(key, None)
 
 
+# ── Stopped by hand ───────────────────────────────────────────────────────────
+# A Stop from the portal is a decision; a process that died is not. The watchdog
+# (autostart.watch) revives only the second, so a Stop marks its key here and any
+# start clears it. In memory on purpose: a portal restart runs autostart for
+# everything anyway, so a mark that outlived it would mean nothing.
+_held: set[str] = set()
+
+
+def mark_stopped(key: str) -> None:
+    _held.add(key)
+
+
+def clear_stopped(key: str) -> None:
+    _held.discard(key)
+
+
+def stopped_by_hand(key: str) -> bool:
+    return key in _held
+
+
 # ── PID-verified port ownership ───────────────────────────────────────────────
 # A `.port` file alone only says "something is listening there" — NOT that it's
 # THIS service's process. If a service's process dies and another (e.g. elog)

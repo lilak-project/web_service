@@ -421,6 +421,8 @@ class PrefsBody(BaseModel):
     layout: Optional[dict] = None
     # The chat room this account last used: "portal" or "svc/proj".
     chatRoom: Optional[str] = None
+    # Where this account's own writes land: {set: <share set id or name>, over: {svc: proj}}.
+    home: Optional[dict] = None
 
 
 def _clean_layout(d: dict) -> dict:
@@ -452,6 +454,50 @@ def _clean_layout(d: dict) -> dict:
             # A share set's group is not this account's to refill, only to reorder: {group id: [key]}.
             "setOrder": {str(k)[:40]: keys(v, 200) for k, v in list((d.get("setOrder") or {}).items())[:200]
                          if isinstance(v, list)}}
+
+
+_NAME = re.compile(r"[A-Za-z0-9_\-]{1,64}")
+
+
+def _clean_home(d: Optional[dict]) -> Optional[dict]:
+    """{set: id, over: {svc: proj}}, the set stored by its id (a rename keeps it) and
+    every override a real project of a real service. Empty = no home."""
+    if not d:
+        return None
+    out: dict = {}
+    if str(d.get("set") or "").strip():
+        s = prefs.find_set(str(d["set"]))
+        if not s or not s.get("id"):
+            raise HTTPException(400, "없는 세트입니다.")
+        out["set"] = s["id"]
+    over = {}
+    for svc, proj in list((d.get("over") or {}).items())[:50]:
+        svc, proj = str(svc).strip(), str(proj or "").strip()
+        if not proj:
+            continue
+        if not (_NAME.fullmatch(svc) and _NAME.fullmatch(proj)
+                and (registry.service_dir(svc) / "projects" / proj).is_dir()):
+            raise HTTPException(400, f"없는 프로젝트입니다: {svc}/{proj}")
+        over[svc] = proj
+    if over:
+        out["over"] = over
+    return out or None
+
+
+@router.get("/api/account/home")
+def my_home(service: str = "note", set: str = "", user: models.User = Depends(require_portal_user)):
+    """Where this account's write to `service` lands (see prefs.home_project), and the
+    sets there are to pick from (names and their project names, nothing inside)."""
+    if not _NAME.fullmatch(service):
+        raise HTTPException(400, "서비스 이름이 올바르지 않습니다.")
+    sets, _ = registry.share_sets()
+    try:
+        project, s = prefs.home_project(user, service, set)
+    except KeyError:
+        raise HTTPException(404, f"없는 세트입니다: {set}")
+    return {"project": project, "set": {"id": s.get("id"), "name": s.get("name")} if s else None,
+            "home": prefs.get(user).get("home") or {},
+            "sets": [{"id": x.get("id"), "name": x.get("name"), "members": x.get("members") or {}} for x in sets]}
 
 
 @router.get("/api/account/prefs")
@@ -496,6 +542,8 @@ def update_prefs(body: PrefsBody, user: models.User = Depends(require_portal_use
         if room and not re.fullmatch(r"portal|system|[A-Za-z0-9_\-]{1,64}/[A-Za-z0-9_\-]{1,64}", room):
             raise HTTPException(400, "채팅방 이름이 올바르지 않습니다.")
         prefs.put(user, chatRoom=room or None)
+    if "home" in data:
+        prefs.put(user, home=_clean_home(data["home"]))
     if "layout" in data:
         prefs.put(user, layout=_clean_layout(data["layout"]) if data["layout"] else None)
     if "zone" in data:
@@ -808,7 +856,7 @@ def create_group(body: GroupBody, _: models.User = Depends(require_portal_admin)
         raise HTTPException(400, "그룹 이름을 입력하세요.")
     if db.query(models.Group).filter(models.Group.name == name).first():
         raise HTTPException(409, "이미 존재하는 그룹입니다.")
-    icon = re.sub(r"[^a-z0-9_-]", "", (body.icon or "").strip().lower()) or None
+    icon = registry.clean_icon(body.icon) or None
     color = (body.color or "").strip() or None
     g = models.Group(name=name, description=(body.description or None), icon=icon, color=color)
     db.add(g); db.commit(); db.refresh(g)
@@ -838,7 +886,7 @@ def update_group(gid: int, body: GroupMetaBody, _: models.User = Depends(require
     if "description" in data:
         g.description = (data["description"] or None)
     if "icon" in data:
-        g.icon = re.sub(r"[^a-z0-9_-]", "", (data["icon"] or "").strip().lower()) or None
+        g.icon = registry.clean_icon(data["icon"]) or None
     if "color" in data:
         c = (data["color"] or "").strip()
         if c and not re.match(r"^#[0-9a-fA-F]{6}$", c):

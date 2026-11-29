@@ -72,8 +72,15 @@
 - [ ] `backup.sh`를 정기 실행(cron/systemd timer), 다른 곳에 사본, 분기마다 복원 연습
 - [ ] 포털 자체 로그를 `print` 대신 `logging`으로. 로그인·권한 변경 기록(감사 로그)
 - [ ] 로컬 `run.sh`의 `--reload`(개발용 자동 재시작)는 개발 때만. 공식 운영은 Docker(이미 reload 없음)
+- [x] 맥 포털을 뒤에서 돌릴 때: `nohup ./run.sh < /dev/null > logs/portal.log 2>&1 & disown`. 포털이 띄우는 서비스는 stdin을 `DEVNULL`로 받으므로(테스트 `tests/test_spawn_stdin.py`) 터미널을 닫아도 서비스가 500으로 죽지 않음 (2026-11-29)
+- [x] 일회용 포털(데이터 폴더가 `web_service/data`가 아닌 포털)이 서비스를 켜면, `portal-serve.sh`는 화면을 `<그 데이터 폴더>/_dist/<서비스>`에 따로 빌드해서 그것을 보여 준다. 실서비스의 `dist/`는 다시 빌드하지 않는다. 따로 빌드한 것이 아직 없고 빌드도 실패하면, 실서비스 `dist/`를 읽기만 해서 보여 준다. 쓰는 법은 그대로다(`PORTAL_DATA_ROOT`만 일회용 폴더로). 실서비스에 화면을 내보내려면 서비스 폴더에서 `npm run build`를 직접 한다. 테스트 `tests/test_sandbox_dist.py` (2026-11-29)
 - [ ] 쓰지 않는 프로젝트 프로세스를 N분 뒤 자동 종료(지금은 계속 떠 있어 메모리를 먹음)
 - [ ] rack 서비스가 시작할 때마다 `npm run build`: 느리면 시작 시간 초과. 미리 빌드하기
+
+- [ ] 맥 포털은 로그인 때 launchd(`~/Library/LaunchAgents/com.lilak.portal.plist`, 설정 → 시스템 → 자동 시작이 씀)가 띄우고 죽으면 다시 띄움(KeepAlive). `PORTAL_RELOAD=0`이라 코드가 바뀌면 직접 다시 켠다. 포털이 띄운 서비스·잡은 다시 켜도 남는다(AbandonProcessGroup).
+  - 다시 켜기: `launchctl kickstart -k gui/$(id -u)/com.lilak.portal`
+  - 끄기: `./stop.sh` (launchd 작업을 내림 — kill은 KeepAlive가 되살림). 다시 올리기: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.lilak.portal.plist`
+  - 로그: `tail -f ~/web_service/service_manager/logs/portal.log`
 
 ## 4. 화면 · 접근성
 

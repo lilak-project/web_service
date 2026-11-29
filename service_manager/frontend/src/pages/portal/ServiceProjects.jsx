@@ -62,6 +62,7 @@ export default function ServiceProjects({ service, canManage, manage = false, on
   const [rep, setRep] = useState(service.link_project || '')
   useEffect(() => { setRep(service.link_project || '') }, [service.link_project])
   const [repAsk, setRepAsk] = useState(null)        // { to, links_in, links_out, notes_by_title }
+  const [delAsk, setDelAsk] = useState(null)       // {to, main, new_main}: the in-page delete step (#45)
 
   async function load() {
     try { setProjects((await launcher.get(`/services/${svc}/projects`)).data) }
@@ -97,10 +98,21 @@ export default function ServiceProjects({ service, canManage, manage = false, on
     finally { setBusy('') }
   }
   // manager: delete a project — stops it, drops its data dir + per-project grants.
-  async function remove(proj) {
-    if (!window.confirm(t('portal_proj_delete_confirm', proj))) return
+  // First press asks what it would mean (main project? which one follows), the second deletes.
+  async function askRemove(proj) {
     setBusy(proj); setErr('')
-    try { await launcher.delete(`/services/${svc}/projects/${proj}`); await load(); onChanged?.() }
+    try { setDelAsk({ to: proj, ...(await launcher.get(`/services/${svc}/projects/${proj}/delete-info`)).data }) }
+    catch (e) { setErr(errText(e, t('p_failed'))) }
+    finally { setBusy('') }
+  }
+  async function remove(proj) {
+    setBusy(proj); setErr('')
+    try {
+      const { data } = await launcher.delete(`/services/${svc}/projects/${proj}`)
+      setDelAsk(null)
+      if (data?.main) setRep(data.new_main || '')
+      await load(); onChanged?.()
+    }
     catch (e) { setErr(e?.response?.data?.detail || t('portal_proj_delete_fail')) }
     finally { setBusy('') }
   }
@@ -254,9 +266,9 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                       onClick={() => setFilesOf((x) => (x === p.name ? '' : p.name))}>{t('p_projfile')}</Button>
                   )}
                   {(
-                    <Button variant="dangerSoft" disabled={busy === p.name || rep === p.name} style={slot(W.btn)}
-                      title={rep === p.name ? t('portal_rep_no_delete') : t('portal_proj_delete')}
-                      onClick={() => remove(p.name)}>{t('portal_proj_delete')}</Button>
+                    <Button variant="dangerSoft" disabled={busy === p.name} style={slot(W.btn)}
+                      title={t('portal_proj_delete')}
+                      onClick={() => (delAsk?.to === p.name ? setDelAsk(null) : askRemove(p.name))}>{t('portal_proj_delete')}</Button>
                   )}
                 </div>)}
               </div>
@@ -273,6 +285,20 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                 <span className="sp" />
                 <Button variant="primary" disabled={busy === p.name} onClick={moveRep}>{t('portal_rep_set')}</Button>
                 <Button variant="secondary" onClick={() => setRepAsk(null)}>{t('portal_proj_close')}</Button>
+              </Row>
+            )}
+            {delAsk?.to === p.name && (
+              <Row className="empty" style={{ display: 'block' }}>
+                {delAsk.main && <div><b>{t('portal_del_main')}</b>{' '}
+                  {delAsk.new_main
+                    ? t('portal_del_main_next', projects.find((x) => x.name === delAsk.new_main)?.label || delAsk.new_main)
+                    : t('portal_del_main_none')}</div>}
+                <div>{t('portal_del_gone', p.label || p.name)}{canIE ? ' ' + t('portal_del_export') : ''}</div>
+                <div>{t('portal_del_tidy')}</div>
+                <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                  <Button variant="danger" disabled={busy === p.name} onClick={() => remove(p.name)}>{t('portal_del_yes')}</Button>
+                  <Button variant="secondary" onClick={() => setDelAsk(null)}>{t('portal_proj_close')}</Button>
+                </div>
               </Row>
             )}
             {filesOf === p.name && <ProjectFiles svc={svc} proj={p.name} files={pfiles} />}

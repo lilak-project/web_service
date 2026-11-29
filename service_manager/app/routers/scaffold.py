@@ -178,7 +178,7 @@ def _run_job(job_id: str, body: ScaffoldBody) -> None:
     _set(job_id, status="running")
     _log(job_id, f"$ new-service.mjs --name {body.name} --tabs {_tabs_arg(body.tabs)} --build")
     try:
-        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, bufsize=1)
         assert proc.stdout is not None
         for line in proc.stdout:

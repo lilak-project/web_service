@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Icon, Markdown, tr } from 'lilak-ui'
 import Select from 'lilak-ui/components/Select.jsx'
 import { launcher } from '../../api'
 import { useLang } from '../../context/LangContext'
 import ExpandBox from './ExpandBox'
+import { keepAtTop, stepIssue } from './issuenav'
 import { Panel, Row, Pill, fieldInput } from './Field'
 import { notify } from './settingsMsg'
 
@@ -81,6 +82,14 @@ const small = { fontSize: 12, color: 'var(--dock-text-secondary)' }
 const isExt = (r) => r.origin === 'github'   // opened on GitHub, no account here
 const refs = (s) => (s || '').replace(/(^|[\s(])#(\d+)\b/g, '$1[#$2](#issue-$2)')   // #n → a link to issue n
 
+// One issue another part of the portal asked for (the chat's `#12` and its "open the
+// issue" line): {number} or {id}. Kept until this page has its list to find it in.
+let pendingIssue = null
+export function openIssue(ref) {
+  pendingIssue = ref
+  window.dispatchEvent(new Event('portal:open-issue'))
+}
+
 export default function FeedbackView({ isManager, folded = false, me = '' }) {
   const { lang } = useLang()
   const L = (ko, en) => (lang === 'ko' ? ko : en)
@@ -91,7 +100,7 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
   const [q, setQ] = useState('')
   const [label, setLabel] = useState('')
   const [author, setAuthor] = useState('')
-  const [pad, setPad] = useState(0)   // room under the list, only while an opened issue needs it to reach the top
+  const padRef = useRef(null)   // room under the list, only while an opened issue needs it to reach the top
   const [ext, setExt] = useState('all')   // where it was opened: all | external (GitHub) | here
   const [drafts, setDrafts] = useState({})   // report id -> comment being written
   const [editing, setEditing] = useState(null)   // {rid, cid?, subject?, body}
@@ -106,20 +115,34 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
     catch (e) { notify(e?.response?.data?.detail || 'load failed', 'bad') }
   }
   useEffect(() => { load() }, [])  // eslint-disable-line react-hooks/exhaustive-deps
-  // An issue opened (by its row or a #n link) moves up to the top of the page.
+  const reloaded = useRef(false)
   useEffect(() => {
-    if (open == null) { setPad(0); return }
-    let id = requestAnimationFrame(() => {
+    const take = () => {
+      const ref = pendingIssue
+      if (!ref || !rows.length) return
+      const t = rows.find((x) => (ref.id != null ? x.id === Number(ref.id) : String(x.number) === String(ref.number)))
+      if (!t && !reloaded.current) { reloaded.current = true; load(); return }   // made since the list was read
+      pendingIssue = null; reloaded.current = false
+      if (t) { setExt('all'); setQ(''); setLabel(''); setAuthor(''); setTab(t.status === 'resolved' ? 'closed' : 'open'); setOpen(t.id) }
+      else notify(L('이 포털에 없는 이슈입니다', 'Not an issue on this portal'), 'bad')
+    }
+    take()
+    window.addEventListener('portal:open-issue', take)
+    return () => window.removeEventListener('portal:open-issue', take)
+  }, [rows])  // eslint-disable-line react-hooks/exhaustive-deps
+  // An issue opened (by its row, a #n link, or previous / next) moves up to the top of the
+  // page and stays there while the rows around it fold and open (issuenav.keepAtTop).
+  useEffect(() => {
+    if (open == null) { if (padRef.current) padRef.current.style.height = '0px'; return undefined }
+    let stop = () => {}
+    const id = requestAnimationFrame(() => {
       const el = document.querySelector(`[data-issue="${open}"]`)
       if (!el) return
       let sc = el.parentElement   // the box that scrolls
       while (sc && !/auto|scroll/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement   // even one with nothing to scroll yet
-      sc = sc || document.scrollingElement
-      const need = el.getBoundingClientRect().top - (sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top) - 12
-      setPad(Math.max(0, Math.ceil(need - (sc.scrollHeight - sc.clientHeight - sc.scrollTop))))
-      id = requestAnimationFrame(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+      stop = keepAtTop(el, sc || document.scrollingElement, { spacer: padRef.current })
     })
-    return () => cancelAnimationFrame(id)
+    return () => { cancelAnimationFrame(id); stop() }
   }, [open, tab])
   async function run(p, ok) { try { const r = await p; if (ok) notify(ok(r), 'ok'); await load(); return true } catch (e) { notify(e?.response?.data?.detail || tr("p_failed"), 'bad'); return false } }
 
@@ -190,6 +213,8 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
     const timeline = [...(r.comments || []).map((c) => ({ ...c, t: 'c' })), ...(r.events || []).map((e) => ({ ...e, t: 'e' }))]
       .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''))
     const editingIssue = editing && editing.rid === r.id && editing.cid == null
+    // Up and down the list as shown: this one folds, the next opens (and scrolls up, see above).
+    const prev = stepIssue(list, r.id, -1), next = stepIssue(list, r.id, 1)
     return (
       <ExpandBox key={r.id} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)}
         outerProps={{ className: open === r.id ? 'on' : undefined, 'data-issue': r.id }}
@@ -202,6 +227,10 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
           {(r.comments || []).length > 0 && <> · <Icon name="chat-circle" size={13} /> {r.comments.length}</>}</span>}
       >
         <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+            <Button variant="ghost" disabled={!prev} onClick={() => setOpen(prev.id)}><Icon name="caret-up" size={13} /> {tr('p_issue_prev')}</Button>
+            <Button variant="ghost" disabled={!next} onClick={() => setOpen(next.id)}><Icon name="caret-down" size={13} /> {tr('p_issue_next')}</Button>
+          </div>
           <div style={small}>
             <a href="#" title={L('이 작성자만 보기', 'Only this author')} onClick={(e) => { e.preventDefault(); setAuthor(author === r.username ? '' : r.username) }}>{r.username}</a>{r.origin ? ` (${r.origin})` : ''} · {fmt(r.created_at)}{r.edited_at ? ` · ${L('수정됨', 'edited')}` : ''}
             {r.upstream && <> · <a href={r.upstream.url} target="_blank" rel="noreferrer">
@@ -315,7 +344,7 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
       </Panel>
       {isManager && <datalist id="issue-labels">{[...new Set([...Object.keys(KIND), ...rows.flatMap((r) => r.labels || [])])].map((x) => <option key={x} value={x} />)}</datalist>}
       {isManager && <IssueSync L={L} folded={folded} />}
-      {pad > 0 && <div style={{ height: pad }} aria-hidden />}
+      <div ref={padRef} style={{ height: 0 }} aria-hidden />
     </>
   )
 }

@@ -18,8 +18,8 @@
     "multi_project": false,
     "import_export": false
   },
-  "icon": "terminal",
-  "color": "#4a3aa7",
+  "icon": "txt:MINI",
+  "color": "#4B4FA8",
   "label": "minicom Monitoring",
   "order": 4,
   "autostart": true,

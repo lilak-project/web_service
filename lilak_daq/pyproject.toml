@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lilak-daq"
+version = "0.1.0"
+description = "What every NEON control service shares: the run signal, attach (push), portal:// peers"
+requires-python = ">=3.10"
+# fastapi is already in the shared portal venv; declared so a standalone install pulls it.
+dependencies = ["fastapi"]
+
+[tool.setuptools]
+packages = ["lilak_daq"]

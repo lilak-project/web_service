@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import permissions, registry, security
 from ..adapters import get_adapter
 from ..db import SessionLocal
-from ..proxy_util import cookie_bearer, login_redirect_or_401, service_facts, stream_proxy
+from ..proxy_util import cookie_bearer, login_redirect_or_401, on_wire, service_facts, stream_proxy
 
 router = APIRouter()
 
@@ -111,15 +111,16 @@ async def service_proxy(name: str, path: str, request: Request):
     if not base:
         raise HTTPException(502, f"'{name}' is not reachable")
 
-    qs = request.url.query
-    target = f"{base}/{path}" + (f"?{qs}" if qs else "")
+    qs = request.scope.get("query_string", b"").decode("latin-1")    # not url.query: a # in the path would hide it
+    target = f"{base}/{on_wire(path)}" + (f"?{qs}" if qs else "")
 
     fwd = {}
     for h in ("content-type", "accept",
               # Cache validators and ranges, so a build the browser already holds
               # is answered 304 instead of sent again (2.6 MB of script, 2 MB of
               # fonts, on every opening of a service).
-              "if-none-match", "if-modified-since", "if-range", "range"):
+              "if-none-match", "if-modified-since", "if-range", "range",
+              "x-lang"):            # which language a service writes its errors in (rackstore/lang.py)
         if h in request.headers:
             fwd[h] = request.headers[h]
 
@@ -167,8 +168,8 @@ async def service_proxy_ws(name: str, path: str, websocket: WebSocket):
     # http(s)://host:port → ws(s)://host:port, keeping the path + query intact.
     ws_base = ("wss://" + base[len("https://"):]) if base.startswith("https://") \
         else ("ws://" + base[len("http://"):])
-    qs = websocket.url.query
-    target = f"{ws_base}/{path}" + (f"?{qs}" if qs else "")
+    qs = websocket.scope.get("query_string", b"").decode("latin-1")
+    target = f"{ws_base}/{on_wire(path)}" + (f"?{qs}" if qs else "")
 
     await websocket.accept()
     try:

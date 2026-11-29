@@ -25,6 +25,17 @@ step "portal mcp tests"           $PY -W ignore $ROOT/service_manager/tests/test
 step "portal passkey tests"       $PY -W ignore $ROOT/service_manager/tests/test_passkeys.py
 step "portal layout tests"        $PY -W ignore $ROOT/service_manager/tests/test_layout.py
 step "portal chat tests"          $PY -W ignore $ROOT/service_manager/tests/test_chat.py
+step "chat command tests"         node $ROOT/service_manager/tests/test_chat_commands.mjs
+step "menu find tests"          node $ROOT/service_manager/tests/test_menu_find.mjs
+step "issue nav tests"            node $ROOT/service_manager/tests/test_issue_nav.mjs
+step "project delete tests"       $PY -W ignore $ROOT/service_manager/tests/test_project_delete.py
+step "icon clean tests"         $PY -W ignore $ROOT/service_manager/tests/test_icon_clean.py
+step "spawn stdin tests"         $PY -W ignore $ROOT/service_manager/tests/test_spawn_stdin.py
+step "sandbox dist tests"        $PY -W ignore $ROOT/service_manager/tests/test_sandbox_dist.py
+step "data size tests"            $PY -W ignore $ROOT/service_manager/tests/test_datasize.py
+step "data clean tests"           $PY -W ignore $ROOT/service_manager/tests/test_data_clean.py
+step "store pip tests"            $PY -W ignore $ROOT/service_manager/tests/test_store_pip.py
+step "account home place tests"    $PY -W ignore $ROOT/service_manager/tests/test_home_place.py
 step "chat relay selftest"        $PY $ROOT/service_manager/scripts/chat_relay.py --selftest
 step "portal agent tests"         $PY -W ignore $ROOT/service_manager/tests/test_agent.py
 step "portal delegate tests"         $PY -W ignore $ROOT/service_manager/tests/test_delegate.py
@@ -32,8 +43,12 @@ step "portal set-admin tests"         $PY -W ignore $ROOT/service_manager/tests/
 step "portal outside-path tests"      $PY -W ignore $ROOT/service_manager/tests/test_reach.py
 step "portal inbox sender tests"      $PY -W ignore $ROOT/service_manager/tests/test_senders.py
 step "portal store neon tests"    $PY -W ignore $ROOT/service_manager/tests/test_store_neon.py
+step "portal auth language tests" $PY -W ignore $ROOT/service_manager/tests/test_portal_auth_lang.py
+step "portal autostart tests"     $PY -W ignore $ROOT/service_manager/tests/test_autostart.py
 step "rack store security tests"  $PY -W ignore $ROOT/lilak_rack/tests/test_store_security.py
 step "rack store folder tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_folders.py
+step "agents report tests"         $PY -W ignore $ROOT/lilak_rack/tests/test_agents_report.py
+step "sync opt-out tests"         $PY -W ignore $ROOT/service_manager/tests/test_sync_optout.py
 step "rack store tag tests"       $PY -W ignore $ROOT/lilak_rack/tests/test_store_tags.py
 step "rack store upload tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_uploads.py
 step "inbox tests"               $PY -W ignore $ROOT/lilak_rack/inbox/backend/test_inbox.py

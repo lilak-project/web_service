@@ -79,13 +79,15 @@ export function Pill({ tone, children }) {
 }
 
 /** Label cell + value cell. `align="start"` for a tall value (a wrapping chip list). */
-export function Field({ label, align, children }) {
+/** `hint` = one plain line under the value, saying what the row does. */
+export function Field({ label, align, hint, children }) {
   return (
     <>
       <span style={{ ...FIELD_TEXT,
         alignItems: align === 'start' ? 'flex-start' : undefined }}>{label}</span>
       <div style={{ ...FIELD_TEXT, color: 'var(--dock-text-primary)', minWidth: 0,
-        display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>{children}</div>
+        display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>{children}
+        {hint && <span className="set-fieldhint">{hint}</span>}</div>
     </>
   )
 }

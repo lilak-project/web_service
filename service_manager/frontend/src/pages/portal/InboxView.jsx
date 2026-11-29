@@ -5,6 +5,7 @@ import { launcher } from '../../api'
 import ExpandBox from './ExpandBox'
 import { Field, Panel, Pill, Row } from './Field'
 import { notify } from './settingsMsg'
+import { bundleCards, bundleTitle } from './inboxBundle'
 
 /**
  * The inboxes on the cover: what is waiting for a yes, from the inbox of every share
@@ -42,6 +43,9 @@ export function useInbox(withDone = false) {
       const sources = (await launcher.get('/inbox/sources')).data || []
       const [items, done] = await Promise.all([each(sources, 'pending'), withDone ? each(sources, 'decided?limit=50') : []])
       done.sort((a, b) => String(b.decidedAt).localeCompare(String(a.decidedAt)))
+      // Oldest on top, newest at the bottom: by the mail's (or proposal's) day; each inbox lists its
+      // own newest first, so reversed first, which keeps the same day's in the order they came in.
+      items.reverse().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
       setSt({ items, done, sources, ready: true })
     } catch { setSt((s) => ({ ...s, ready: true })) }
   }, [withDone])
@@ -151,6 +155,37 @@ function Thread({ list, onSay, busy }) {
     </div>
   )
 }
+/** Where a yes makes it (service/project, its set), and — while it is open and new — another project
+ *  of that service chosen from an in-page menu (the inbox saves it as the candidate's destProj). */
+function Dest({ c, onMove, busy }) {
+  const [places, setPlaces] = useState(null)
+  const d = c.dest
+  const label = (p, set) => `${d.svc}/${p}${set ? ` · ${set}` : ''}`
+  const movable = !!d?.movable
+  useEffect(() => {
+    if (movable) pp(c.src, `inbox/${encodeURIComponent(c.id)}/places`).then((r) => setPlaces(r.items || []), () => setPlaces(null))
+  }, [movable, c.id])  // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return null
+  // In a card of its own, like the comments and the sections below it, so its label sits in their column.
+  return (
+    <div className="set-card">
+    <Field label={tr('p_ib_s_dest')}>
+      {d.movable ? (
+        <span style={{ display: 'inline-flex' }}>
+          <Select value={d.proj} disabled={busy} aria-label={tr('p_ib_s_dest')}
+            onChange={(e) => e.target.value !== d.proj && onMove(e.target.value)}>
+            {(places || [{ proj: d.proj, set: d.set }]).map((x) => <option key={x.proj} value={x.proj}>{label(x.proj, x.set)}</option>)}
+          </Select>
+        </span>
+      ) : <span className="mono">{label(d.proj, d.set)}</span>}
+      {/* Not chosen: the deciding person's home (Account → home), else the service's main project. */}
+      {!d.chosen && d.movable && <span style={{ color: 'var(--dock-text-secondary)' }}>{tr(d.from === 'home' ? 'p_ib_dest_home' : 'p_ib_dest_default')}</span>}
+    </Field>
+    </div>
+  )
+}
+
+
 const day = (iso) => String(iso || '').slice(0, 10)
 
 /** Who sends to the inbox (GET /api/inbox/senders): one line a sender — what it sends, how many
@@ -161,6 +196,7 @@ function Senders({ only, onOnly, stamp, isManager }) {
   const [adm, setAdm] = useState(null)                   // a manager's: tokens, kinds, the registered ones
   const [f, setF] = useState(null)                       // the registration being written: { token_id, name, kinds, reads, reads_at }
   const [n, setN] = useState(0)
+  const [armed, setArmed] = useState(null)               // the row whose unregister was pressed once
   useEffect(() => { launcher.get('/inbox/senders').then((r) => setRows(r.data || [])).catch(() => setRows([])) }, [stamp, n])
   useEffect(() => { if (isManager) launcher.get('/admin/senders').then((r) => setAdm(r.data)).catch(() => {}) }, [isManager, n])
   if (!rows) return null
@@ -171,6 +207,7 @@ function Senders({ only, onOnly, stamp, isManager }) {
   const edit = (x) => setF({ token_id: x.token_id, name: x.name, kinds: x.kinds.join(', '), reads: x.reads, reads_at: x.reads_at || '' })
   const box = { height: 30, padding: '0 8px', font: 'inherit', border: '1px solid var(--dock-input-border)',
     background: 'var(--dock-input-bg)', color: 'var(--dock-text-primary)', borderRadius: 'var(--rack-radius, 0)' }
+  const tokenId = (name) => adm?.tokens.find((t) => t.name === name)?.id
   const reads = (x) => (x.reads === 'schedule' ? (x.reads_at || tr('p_ib_reads_schedule')) : tr(`p_ib_reads_${x.reads}`))
   return (
     <Panel bare fold open={false} title={tr('p_ib_senders')} hint={String(rows.length)}
@@ -199,30 +236,47 @@ function Senders({ only, onOnly, stamp, isManager }) {
         </Row>
       )}
       {rows.length === 0 && <Row className="empty">{tr('p_ib_senders_none')}</Row>}
+      {/* One block a sender, in words: who it is, where a hold's comment goes and when it is read,
+          and what it sent. Spelled out rather than squeezed into columns. */}
       {rows.map((r) => {
         const k = `${r.type}/${r.name}`
+        const reg = r.registered
+        const ok = reg?.status === 'approved'
+        const name = r.type === 'mail' ? tr('p_ib_from_mail_name') : ok ? reg.name : r.name
+        const reply = r.type === 'token'
+          ? (ok ? tr('p_ib_say_reads', reads(reg)) : reg ? tr(`p_ib_reg_${reg.status}`) : tr('p_ib_say_unreg'))
+          : r.back === 'none' ? tr('p_ib_say_nowhere') : tr('p_ib_say_back', tr(`p_ib_back_${r.back}`))
+        const open = [r.waiting > 0 && tr('p_ib_say_waiting', r.waiting), r.held > 0 && tr('p_ib_say_held', r.held)].filter(Boolean)
         return (
-          <Row key={k} className={only?.k === k ? 'on' : undefined} style={{ cursor: 'pointer' }}
+          <div key={k} className={`set-row${only?.k === k ? ' on' : ''}`}
+            style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 12px', alignItems: 'start', cursor: 'pointer' }}
             onClick={() => onOnly(only?.k === k ? null : { k, ids: new Set(r.ids), name: r.name })}>
-            <Pill>{tr(`p_ib_from_${r.type}`)}</Pill>
-            <span>{r.type === 'mail' ? tr('p_ib_from_mail_name') : r.registered?.status === 'approved' ? `${r.registered.name} (${r.name})` : r.name}</span>
-            {r.type === 'token' && (r.registered
-              ? <Pill tone={r.registered.status === 'approved' ? 'ok' : r.registered.status === 'rejected' ? 'bad' : 'warn'}>
-                  {r.registered.status === 'approved' ? reads(r.registered) : tr(`p_ib_reg_${r.registered.status}`)}</Pill>
-              : <Pill tone="bad">{tr('p_ib_reg_none')}</Pill>)}
-            <span className="sub">{r.kinds.map((x) => tr(`p_ib_k_${x}`)).join(', ')}</span>
-            <span className="sp" />
-            {r.waiting > 0 && <Pill tone="warn">{tr('p_req_waiting')} {r.waiting}</Pill>}
-            {r.held > 0 && <Pill tone="warn">{tr('p_ib_st_held')} {r.held}</Pill>}
-            <span className="sub">{tr('p_ib_senders_done', r.done)}{r.last ? ` · ${r.last}` : ''}</span>
-            <span className="sub">↩ {tr(`p_ib_back_${r.back}`)}</span>
-            {adm && r.registered && (
-              <span style={{ display: 'inline-flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-                <Button variant="secondary" onClick={() => edit(r.registered)}>{tr('p_ib_reg_edit')}</Button>
-                <Button variant="dangerSoft" onClick={() => drop(r.registered.token_id)}>{tr('p_ib_reg_drop')}</Button>
-              </span>
-            )}
-          </Row>
+            <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <Pill>{tr(`p_ib_from_${r.type}`)}</Pill>
+              <b style={{ fontWeight: 'var(--rack-weight, 600)' }}>{name}</b>
+              {r.type === 'token' && name !== r.name && <span className="sub">{tr('p_ib_say_token', r.name)}</span>}
+              {r.type === 'token' && !ok && <Pill tone={reg?.status === 'rejected' || !reg ? 'bad' : 'warn'}>{reg ? tr(`p_ib_reg_${reg.status}`) : tr('p_ib_reg_none')}</Pill>}
+            </span>
+            <span style={{ display: 'inline-flex', gap: 6, gridRow: 'span 3' }} onClick={(e) => e.stopPropagation()}>
+              {adm && !reg && r.type === 'token' && tokenId(r.name) && (
+                <Button variant="secondary" onClick={() => setF({ token_id: tokenId(r.name), name: r.name, kinds: r.kinds.join(', ') || 'note', reads: 'session', reads_at: '' })}>
+                  {tr('p_ib_reg_add')}</Button>
+              )}
+              {adm && reg && (<>
+                <Button variant="secondary" onClick={() => edit(reg)}>{tr('p_ib_reg_edit')}</Button>
+                {/* Two presses: the first arms it, the second unregisters. */}
+                <Button variant="dangerSoft" onClick={() => (armed === k ? (setArmed(null), drop(reg.token_id)) : setArmed(k))}
+                  onBlur={() => setArmed((a) => (a === k ? null : a))}>
+                  {armed === k ? tr('p_ib_reg_drop_sure') : tr('p_ib_reg_drop')}</Button>
+              </>)}
+            </span>
+            <span className="sub">↩ {reply}</span>
+            <span className="sub">
+              {tr('p_ib_say_sends', r.kinds.map((x) => tr(`p_ib_k_${x}`)).join(', ') || '—')}
+              {' · '}{open.length ? open.join(', ') : tr('p_ib_say_none_open')}
+              {' · '}{tr('p_ib_say_done', r.done, r.last || '')}
+            </span>
+          </div>
         )
       })}
     </Panel>
@@ -248,12 +302,15 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
   const [busy, setBusy] = useState(null)
   const [off, setOff] = useState({})                      // per candidate: the items left out (tags)
   const keyOf = (c) => `${c.src.svc}/${c.src.proj}/${c.id}`
-  const shown = limit ? items.slice(0, limit) : items
+  // A bundle of jobs counts as one line, also against `limit` (Home's few).
+  const lines = bundleCards(items)
+  const shownLines = limit ? lines.slice(0, limit) : lines
+  const shown = shownLines.flatMap((x) => x.items || [x])
   const many = sources.length > 1
 
-  const load = (c) => {
+  const load = (c, again = false) => {
     const k = keyOf(c)
-    if (detail[k]) return
+    if (detail[k] && !again) return
     pp(c.src, `inbox/${encodeURIComponent(c.id)}`)
       .then((d) => setDetail((m) => ({ ...m, [k]: d.sections || [] })),
         (e) => setDetail((m) => ({ ...m, [k]: [{ k: 'error', text: String(e.message || e) }] })))
@@ -289,6 +346,16 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
     } catch (e) { notify(String(e.message || e), 'bad') }
     setBusy(null)
   }
+  const move = async (c, proj) => {
+    setBusy(keyOf(c))
+    try {
+      await pp(c.src, `inbox/${encodeURIComponent(c.id)}/dest`, { method: 'POST', body: JSON.stringify({ proj }) })
+      setDetail((m) => { const n = { ...m }; delete n[keyOf(c)]; return n })     // what it makes may read the new place
+      window.dispatchEvent(new Event(CHANGED))
+      load(c, true)
+    } catch (e) { notify(String(e.message || e), 'bad') }
+    setBusy(null)
+  }
   const decide = async (c, action, extra = {}) => {
     setBusy(keyOf(c))
     try {
@@ -300,6 +367,64 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
       if (c.src.portal) window.dispatchEvent(new Event('portal:requests'))     // the menu's own counts follow
     } catch (e) { notify(String(e.message || e), 'bad') }
     setBusy(null)
+  }
+
+  // Job candidates sent together (inboxBundle): one row; open, each one under it with a box for
+  // whether "approve all" takes it. Approve all is the person's one press, then one decide per
+  // candidate, in the order they were sent — so jobrun queues them in that order, and each keeps
+  // its own decision time and record. Agents have no way to it (no MCP tool calls decide).
+  const [bopen, setBopen] = useState(() => new Set())
+  const [skip, setSkip] = useState(() => new Set())       // candidate keys left out of approve all
+  const [bulk, setBulk] = useState(null)                  // { b, i, n } while approving a bundle
+  const approveAll = async (b, list) => {
+    let ok = 0
+    const bad = []
+    for (const [i, c] of list.entries()) {
+      setBulk({ b, i: i + 1, n: list.length })
+      try {
+        await pp(c.src, `inbox/${encodeURIComponent(c.id)}/decide`, { method: 'POST', body: JSON.stringify({ action: 'approve' }) })
+        ok++
+      } catch (e) { bad.push(`${c.title || c.id}: ${e.message || e}`) }
+    }
+    setBulk(null)
+    notify(bad.length ? tr('p_ib_bulk_failed', ok, bad.length, bad[0]) : tr('p_ib_bulk_done', ok), bad.length ? 'bad' : 'ok')
+    window.dispatchEvent(new Event(CHANGED))
+  }
+  const bundleRow = (x) => {
+    const b = x.bundle
+    const isOpen = bopen.has(b)
+    const take = x.items.filter((c) => !skip.has(keyOf(c)) && !c.blocked)
+    const going = bulk?.b === b
+    const dates = [...new Set(x.items.map((c) => c.date).filter(Boolean))]
+    return (
+      <ExpandBox key={b} open={isOpen} outerProps={{ className: isOpen ? 'on' : undefined }}
+        onToggle={() => setBopen((s) => { const n = new Set(s); if (n.has(b)) n.delete(b); else n.add(b); return n })}
+        padding="6px 13px" titleWeight="var(--rack-weight)"
+        icon={<Icon name={KIND.job} size={18} color="var(--dock-text-secondary)" />}
+        oneLine title={tr('p_ib_bundle', bundleTitle(x.items), x.items.length)}
+        badges={<span style={{ display: 'inline-flex', gap: 8, flex: 'none' }} title={tr('p_ib_bundle_hint')}>
+          <Pill>{tr('p_ib_k_job')}</Pill>
+          <Pill tone="warn">{`${tr('p_ib_st_waiting')} ${x.items.length}`}</Pill>
+          {many && <Pill>{x.items[0].src.set}</Pill>}
+        </span>}
+        subtitle={[x.items[0].from, dates.length > 1 ? `${dates[0]} – ${dates[dates.length - 1]}` : dates[0],
+          x.items[0].dest && `→ ${x.items[0].dest.svc}/${x.items[0].dest.proj}`, `${x.items[0].job.recipe} · ${x.items[0].job.project}`].filter(Boolean).join(' · ')}
+        right={(
+          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <Button variant="primary" disabled={!take.length || !!bulk}
+              onClick={() => approveAll(b, take)}>{going ? tr('p_ib_bulk_going', bulk.i, bulk.n) : tr('p_ib_a_approve_all', take.length)}</Button>
+          </span>
+        )}>
+        {x.items.map((c) => (
+          <div key={keyOf(c)} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+            <input type="checkbox" checked={!skip.has(keyOf(c))} disabled={!!bulk} aria-label={tr('p_ib_bundle_in')} title={tr('p_ib_bundle_in')}
+              style={{ marginTop: 12 }}
+              onChange={() => setSkip((s) => { const n = new Set(s); const k = keyOf(c); if (n.has(k)) n.delete(k); else n.add(k); return n })} />
+            <div style={{ flex: 1, minWidth: 0 }}>{row(c)}</div>
+          </div>
+        ))}
+      </ExpandBox>
+    )
   }
 
   const row = (c) => {
@@ -321,7 +446,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
           {(c.comments || []).length > 0 && <Pill>💬 {c.comments.length}</Pill>}
           {many && <Pill>{c.src.set}</Pill>}
         </span>}
-        subtitle={(stillOpen(c) ? [senderOf(c) ? `${senderOf(c).name} · ${answer(senderOf(c))}` : c.from, c.date, c.blocked]
+        subtitle={(stillOpen(c) ? [senderOf(c) ? `${senderOf(c).name} · ${answer(senderOf(c))}` : c.from, c.date,
+          c.dest && `→ ${c.dest.svc}/${c.dest.proj}`, c.blocked]
           : [c.from, day(c.decidedAt), c.made && tr('p_ib_made', c.made.label || `${c.made.svc}/${c.made.proj}`)]).filter(Boolean).join(' · ')}
         right={(
           <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
@@ -364,6 +490,7 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
               onClick={() => decide(c, 'restore')}>{tr('p_ib_a_restore')}</Button>}
           </span>
         )}>
+        {stillOpen(c) && <Dest c={c} busy={busy === k} onMove={(proj) => move(c, proj)} />}
         {((c.comments || []).length > 0 || stillOpen(c)) && (
           <Thread list={c.comments || []} busy={busy === k} onSay={stillOpen(c) ? (text) => comment(c, text) : undefined} />
         )}
@@ -374,7 +501,6 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
 
   return (
     <>
-      {decided && <Senders only={only} onOnly={setOnly} stamp={all.items.length + all.done.length} isManager={isManager} />}
       <Panel bare title={only ? `${tr('p_inbox')} — ${only.name}` : tr('p_inbox')} hint={items.length ? `${items.length}` : undefined}
         right={(shown.length > 0 || onAll) ? (
           <span style={{ display: 'inline-flex', gap: 6 }}>
@@ -382,9 +508,9 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
             {onAll && <Button variant="secondary" onClick={onAll}>{tr('p_inbox_all')}</Button>}
           </span>
         ) : null}>
-        {shown.length > 0 && <div className="set-list">{shown.map(row)}</div>}
+        {shown.length > 0 && <div className="set-list">{shownLines.map((x) => (x.items ? bundleRow(x) : row(x)))}</div>}
         {ready && !items.length && <Row className="empty">{tr('p_inbox_none')}</Row>}
-        {limit && items.length > limit && <Row className="empty">{tr('p_inbox_more', items.length - limit)}</Row>}
+        {limit && lines.length > limit && <Row className="empty">{tr('p_inbox_more', lines.length - limit)}</Row>}
       </Panel>
       {/* What was decided, the latest first: approved, checked, and discarded (kept 10 days, can come back). */}
       {decided && (
@@ -393,6 +519,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
             : ready && <Row className="empty">{tr('p_ib_decided_none')}</Row>}
         </Panel>
       )}
+      {/* Who sends here, last: it is looked up now and then, the candidates are what the page is for. */}
+      {decided && <Senders only={only} onOnly={setOnly} stamp={all.items.length + all.done.length} isManager={isManager} />}
     </>
   )
 }

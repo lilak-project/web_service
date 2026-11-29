@@ -18,8 +18,8 @@
     "multi_project": false,
     "import_export": false
   },
-  "icon": "radio",
-  "color": "#7048e8",
+  "icon": "txt:GANL",
+  "color": "#8E3B5E",
   "label": "GANIL DAQ Monitoring",
   "order": 6,
   "autostart": true,

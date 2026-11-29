@@ -18,10 +18,10 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from .. import models, permissions, prefs, project_runtime as pr
-from .. import registry, security
+from .. import forget, registry, security
 from ..db import SessionLocal, get_db
 from ..deps import require_portal_admin, require_portal_user
-from ..proxy_util import cookie_bearer, login_redirect_or_401, service_facts, stream_proxy
+from ..proxy_util import cookie_bearer, login_redirect_or_401, on_wire, service_facts, stream_proxy
 
 router = APIRouter(tags=["project-management"])
 
@@ -584,9 +584,9 @@ def stop_project(svc: str, proj: str, user: models.User = Depends(require_portal
 def delete_project(svc: str, proj: str, _: models.User = Depends(require_portal_admin),
                    db: Session = Depends(get_db)):
     _require_multi(svc)
-    # The other services read this one: every link and tag to it would go dark.
-    if proj == registry.link_project(svc):
-        raise HTTPException(409, f"'{proj}' 는 대표 프로젝트입니다. 다른 프로젝트를 대표로 지정한 뒤 지우세요.")
+    # The main project may go too (#45): the screen warned which one takes its place.
+    main = proj == registry.link_project(svc)
+    new_main = forget.next_main(svc, proj) if main else ""
     try:
         result = pr.delete_project(svc, proj)
     except FileNotFoundError:
@@ -603,7 +603,16 @@ def delete_project(svc: str, proj: str, _: models.User = Depends(require_portal_
         models.AccessRequest.project == proj,
     ).delete()
     db.commit()
-    return result
+    forget.forget(db, svc, proj, new_main)
+    return {**result, "main": main, "new_main": new_main}
+
+
+@router.get("/api/services/{svc}/projects/{proj}/delete-info")
+def delete_info(svc: str, proj: str, _: models.User = Depends(require_portal_admin)):
+    """What the delete step warns about: is it the main project, and which one follows."""
+    _require_multi(svc)
+    main = proj == registry.link_project(svc)
+    return {"main": main, "new_main": forget.next_main(svc, proj) if main else ""}
 
 
 @router.get("/api/services/{svc}/projects/{proj}/export")
@@ -684,14 +693,15 @@ async def project_proxy(svc: str, proj: str, path: str, request: Request):
         raise HTTPException(404, f"'{svc}/{proj}' 프로젝트가 없습니다")
     if not base:
         raise HTTPException(502, f"'{svc}/{proj}' is not reachable")
-    qs = request.url.query
-    target = f"{base}/{path}" + (f"?{qs}" if qs else "")
+    qs = request.scope.get("query_string", b"").decode("latin-1")    # not url.query: a # in the path would hide it
+    target = f"{base}/{on_wire(path)}" + (f"?{qs}" if qs else "")
     fwd = {}
     for h in ("authorization", "content-type", "accept",
               # Cache validators and ranges, so a build the browser already holds
               # is answered 304 instead of sent again (2.6 MB of script, 2 MB of
               # fonts, on every opening of a service).
-              "if-none-match", "if-modified-since", "if-range", "range"):
+              "if-none-match", "if-modified-since", "if-range", "range",
+              "x-lang"):            # which language a service writes its errors in (rackstore/lang.py)
         if h in request.headers:
             fwd[h] = request.headers[h]
     manifest = registry.read_manifest(svc)

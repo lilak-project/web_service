@@ -238,7 +238,7 @@ def _apply(g: dict, body: GroupBody, d: dict) -> None:
         g["name"] = body.name.strip()[:80]
         g.pop("labels", None)            # the name just typed is the name, in every language
     if body.icon is not None:
-        g["icon"] = re.sub(r"[^a-z0-9_-]", "", body.icon.strip().lower()) or None
+        g["icon"] = registry.clean_icon(body.icon) or None
     if body.color is not None:
         color = body.color.strip()
         if color and not re.match(r"^#[0-9a-fA-F]{6}$", color):

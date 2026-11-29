@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Icon, PICKER_ICONS, PROJECT_ICONS, searchIcons } from 'lilak-ui'
+import { Button, Icon, PICKER_ICONS, PROJECT_ICONS, iconText, searchIcons } from 'lilak-ui'
 
 // Shared visual icon picker (used by ServiceManagePanel). Icons
 // render in DUOTONE — the house style for service marks.
@@ -18,6 +18,7 @@ export default function IconPick({ value, onChange, disabled, color }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState(null)
   const [q, setQ] = useState('')
+  const [txt, setTxt] = useState('')     // a letter icon, stored as `txt:ABC`
   const ref = useRef(null)
   const btnRef = useRef(null)
 
@@ -31,7 +32,7 @@ export default function IconPick({ value, onChange, disabled, color }) {
     if (top + POP_H > window.innerHeight - 8) top = Math.max(8, b.top - POP_H - 4)
     setPos({ top, left: Math.max(8, left) })
   }
-  function toggle() { if (!open) { setQ(''); place() } setOpen((o) => !o) }
+  function toggle() { if (!open) { setQ(''); setTxt(iconText(value)); place() } setOpen((o) => !o) }
 
   // Search the way phosphoricons.com does — name OR the icon's own tags, so "nut"
   // finds `acorn` even though the word isn't in the name.
@@ -72,6 +73,21 @@ export default function IconPick({ value, onChange, disabled, color }) {
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="search…"
             style={{ height: 28, borderRadius: 'var(--rack-radius, 0)', fontSize: 'var(--fs-medium, 14px)', padding: '0 9px',
               backgroundColor: 'var(--dock-input-bg)', color: 'var(--dock-text-primary)', border: '1px solid var(--dock-input-border)' }} />
+          {/* Letters instead of a drawing: 1–3 in one row, 4 as 2×2; A–Z and 0–9. */}
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <input value={txt} maxLength={4} placeholder="ABC" aria-label="letters"
+              onChange={(e) => setTxt(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4))}
+              onKeyDown={(e) => { if (e.key === 'Enter' && txt) { onChange('txt:' + txt); setOpen(false) } }}
+              style={{ flex: 1, minWidth: 0, height: 28, borderRadius: 'var(--rack-radius, 0)', fontSize: 'var(--fs-medium, 14px)', padding: '0 9px',
+                fontFamily: 'var(--font-mono)', backgroundColor: 'var(--dock-input-bg)', color: 'var(--dock-text-primary)', border: '1px solid var(--dock-input-border)' }} />
+            <button type="button" className="set-plain" disabled={!txt} title={txt ? 'txt:' + txt : ''}
+              onClick={() => { onChange('txt:' + txt); setOpen(false) }}
+              style={{ display: 'grid', placeItems: 'center', width: 30, height: 30, borderRadius: 6, cursor: txt ? 'pointer' : 'default', flex: 'none',
+                border: value === 'txt:' + txt ? '2px solid var(--dock-btn-primary-bg)' : '1px solid var(--dock-input-border)',
+                backgroundColor: value === 'txt:' + txt ? 'var(--dock-info-bg, var(--dock-surface-2))' : 'var(--dock-surface)', opacity: txt ? 1 : 0.4 }}>
+              {txt ? <Icon name={'txt:' + txt} size={16} color={color || undefined} /> : <span style={{ fontSize: 'var(--fs-tiny, 11px)' }}>Aa</span>}
+            </button>
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 30px)', gap: 4, overflowY: 'auto', overflowX: 'hidden', scrollbarGutter: 'stable' }}>
             {shown.map((ic) => (
               // set-plain: the grid lives inside a settings panel, whose one

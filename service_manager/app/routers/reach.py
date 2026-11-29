@@ -59,11 +59,12 @@ def _seed() -> dict:
                 paths += [str(r) for r in json.loads(f.read_text("utf-8")).get("roots") or []]
             except (OSError, ValueError, AttributeError):
                 pass
-        if len(paths) == 1:
-            paths.append(str(Path.home()))
-        out["services"]["lilak_flow"] = {"mode": "list", "paths": [
-            {"path": _norm(p), "status": "approved", "by": "", "at": now, "why": "쓰고 있던 경로"}
-            for p in dict.fromkeys(paths) if os.path.isdir(os.path.expanduser(p))]}
+        rows = [{"path": _norm(p), "status": "approved", "by": "", "at": now, "why": "쓰고 있던 경로"}
+                for p in dict.fromkeys(paths) if os.path.isdir(os.path.expanduser(p))]
+        if len(paths) == 1:     # browsing was the whole home folder, as it was: asked, not given
+            rows.append({"path": _norm(str(Path.home())), "status": "waiting", "by": "", "at": now,
+                         "why": "예전 기본값(홈 폴더 전체). 실제로 쓰는 폴더만 승인하는 편이 좋습니다."})
+        out["services"]["lilak_flow"] = {"mode": "list", "paths": rows}
     return out
 
 

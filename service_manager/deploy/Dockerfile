@@ -94,6 +94,9 @@ RUN pip install --no-cache-dir -r /tmp/portal-req.txt -r /tmp/elog-req.txt
 # them, so `import lilak_portal_auth` resolves for every service.
 COPY lilak_portal_auth /app/lilak_portal_auth
 RUN pip install --no-cache-dir /app/lilak_portal_auth
+# What the NEON control services share (run signal, attach, portal:// peers) — `import lilak_daq`.
+COPY lilak_daq /app/lilak_daq
+RUN pip install --no-cache-dir /app/lilak_daq
 
 # Backends + static services (code). Frontends/dists come pre-built from stage 1.
 COPY service_manager          /app/service_manager

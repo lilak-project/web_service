@@ -17,8 +17,8 @@
     "import_export": false
   },
   "label": "Dummy DAQ",
-  "icon": "flask",
-  "color": "#7048e8",
+  "icon": "txt:DMMY",
+  "color": "#8E3B5E",
   "autostart": true,
   "look": "neon"
 }

@@ -20,7 +20,7 @@ import re
 import secrets
 import time
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote, unquote, urlsplit
@@ -418,9 +418,22 @@ async def _note(request: Request, grant: Grant, method: str, path: str, **kw) ->
     return await _portal(request, grant, "note", method, path, **kw)
 
 
+def _place(grant: Grant, home: dict, svc: str) -> str:
+    """Where a proposal (and what approving it makes) goes for `svc`: the set the call names, else the token's
+    set, else its owner's default place (Settings → My account, prefs `home`), else the service's main project."""
+    if home.get(svc) or grant.home.get(svc):
+        return home.get(svc) or grant.home.get(svc)
+    from .. import prefs
+    with SessionLocal() as db:
+        t = db.get(models.McpToken, grant.tid)
+        user = db.get(models.User, t.user_id) if t else None
+        proj = prefs.home_project(user, svc)[0] if user else ""
+    return proj or registry.link_project(svc)
+
+
 def _inbox_of(grant: Grant, home: dict) -> str:
-    """The inbox project a proposal goes to: the named set's, else the token's set's, else the main one."""
-    proj = home.get("inbox") or grant.home.get("inbox") or registry.link_project("inbox")
+    """The inbox project a proposal goes to (_place)."""
+    proj = _place(grant, home, "inbox")
     if not registry.manifest_path("inbox").exists() or not proj:
         raise ToolError("이 포털에는 받은편지함(inbox) 서비스나 그 프로젝트가 없습니다.")
     return proj
@@ -763,20 +776,38 @@ async def _leave(request, grant, target, args, fields, dest: str = "", home: dic
     return {**out, "notice": said[1]} if said else out
 
 
-# Tokens that sent before registration existed: until this day they still may, with a notice.
-# ponytail: one date for all, an env var to move it.
-GRACE_UNTIL = os.environ.get("MCP_SENDER_GRACE_UNTIL", "2026-12-01")
+# Tokens that sent before registration existed still may, with a notice, for GRACE_DAYS from the day this
+# portal first ran with registration (kept in data/_portal/senders-since; MCP_SENDER_GRACE_UNTIL overrides).
+GRACE_DAYS = 7
+GRACE_UNTIL = os.environ.get("MCP_SENDER_GRACE_UNTIL", "")
+
+
+def _grace_until() -> str:
+    if GRACE_UNTIL:
+        return GRACE_UNTIL
+    f = config.DATA_ROOT / "_portal" / "senders-since"
+    try:
+        since = date.fromisoformat(f.read_text("utf-8").strip())
+    except (OSError, ValueError):
+        since = date.today()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(since.isoformat(), "utf-8")
+    return (since + timedelta(days=GRACE_DAYS)).isoformat()
 READS_SAID = {"session": "세션 중에만", "never": "읽지 않음"}
-# Registered from the start, on a portal that has never registered anyone: the daily tag task's tokens
-# (shared with every Claude Code session). The mail task drops files into the inbox, not through MCP.
-SEED = {"set-manage": ("Claude Code 세션 · 태그 정리", ["note", "activity", "tags"]),
-        "set-jobboard": ("Claude Code 세션 · 태그 정리", ["note", "tags", "job"])}
+# Registered from the start, on a portal that has never registered anyone: the session tokens the daily
+# tag task used, and the scheduled tasks' own tokens (mail-task, tag-task).
+SEED = {"set-manage": ("Claude Code 세션 · 태그 정리", ["note", "activity", "tags"], "session", ""),
+        "set-jobboard": ("Claude Code 세션 · 태그 정리", ["note", "tags", "job"], "session", ""),
+        "mail-task": ("메일 정리", ["note", "activity"], "schedule", "매일 10시·17시"),
+        "tag-task": ("태그 정리", ["tags"], "schedule", "매일 22:30")}
 
 
 def _may_send(grant: Grant, kind: str) -> tuple:
     """(None or (refuse, why), sendsAs or None): may this token leave a `kind` candidate, and as whom."""
     got = senders.info(grant.tid)
     row = got["row"]
+    if row and row.get("token") != grant.who:     # a token id SQLite gave again: the old token's registration is not this one's
+        got, row = {"status": None}, None
     if got["status"] == "approved":
         if kind not in row["kinds"]:
             return (True, f"이 토큰은 보내는 곳 '{row['name']}'으로 {', '.join(row['kinds'])} 만 보내도록 등록되어 있습니다. "
@@ -787,8 +818,9 @@ def _may_send(grant: Grant, kind: str) -> tuple:
            "held": "보내는 곳 등록 신청이 보류되었습니다. register_sender 결과의 comments 를 읽고 고쳐 다시 신청하세요.",
            "rejected": "보내는 곳 등록 신청이 거절되었습니다. 고쳐서 register_sender 로 다시 신청할 수 있습니다."}.get(
         got["status"], "받은편지함에 후보를 넣으려면 먼저 보내는 곳으로 등록하세요(register_sender: 이름, 보내는 종류, 답을 읽는 때).")
-    if date.today().isoformat() < GRACE_UNTIL:
-        return (False, f"{why} {GRACE_UNTIL}부터는 등록하지 않은 토큰의 후보를 받지 않습니다."), None
+    until = _grace_until()
+    if date.today().isoformat() < until:
+        return (False, f"{why} {until}부터는 등록하지 않은 토큰의 후보를 받지 않습니다."), None
     return (True, why), None
 
 
@@ -799,7 +831,7 @@ def _seed_senders() -> None:
     try:
         for t in db.query(models.McpToken).filter(models.McpToken.name.in_(list(SEED)), models.McpToken.revoked_at.is_(None)):
             u = db.get(models.User, t.user_id)
-            senders.register(t.id, t.name, (u.email or u.username) if u else "", *SEED[t.name], "session")
+            senders.register(t.id, t.name, (u.email or u.username) if u else "", *SEED[t.name])
     finally:
         db.close()
 
@@ -923,11 +955,11 @@ async def _propose_note(request, grant, args):
     home = _set_home(args)
     if match:
         # Refuses a note that is not there (in that set's notes, when one is named); the title is what the list shows.
-        n = _ok(await _note(request, grant, "GET", _note_path({"id": match}), **({"proj": home["note"]} if home.get("note") else {})))
+        n = _ok(await _note(request, grant, "GET", _note_path({"id": match}), proj=_place(grant, home, "note")))
         fields.update(mode="update", match={"id": match}, title=n["title"])
     else:
         fields.update(title=title, noteTags=args.get("tags") or "")
-    return await _leave(request, grant, "note", args, fields, home.get("note") or _main(grant, "note"), home)
+    return await _leave(request, grant, "note", args, fields, _place(grant, home, "note"), home)
 
 
 async def _propose_tags(request, grant, args):
@@ -942,7 +974,7 @@ async def _propose_tags(request, grant, args):
         add = [str(t).strip().lstrip("#") for t in x.get("add") or [] if str(t).strip().lstrip("#")]
         if not (svc and rid and add) or any(re.search(r"\s", t) for t in add):
             raise ToolError(f"항목마다 service, id, 빈칸 없는 태그(add)가 필요합니다: {x}")
-        proj = str(x.get("project") or home.get(svc) or _main(grant, svc))
+        proj = str(x.get("project") or _place(grant, home, svc))
         # The record must be there (and readable with this token); its name goes on the card.
         if svc == "note":
             title = _ok(await _portal(request, grant, "note", "GET", _note_path({"id": rid}), proj))["title"]
@@ -980,7 +1012,7 @@ async def _propose_activity(request, grant, args):
             raise ToolError("새 활동에는 name 과 start 가 있어야 합니다.")
     home = _set_home(args)
     return await _leave(request, grant, "activity", args, fields,
-                        home.get("activities") or _main(grant, "activities"), home)
+                        _place(grant, home, "activities"), home)
 
 
 async def _add_log(request, grant, args):
@@ -2143,3 +2175,4 @@ async def tidy_empty_notes(request: Request, dry_run: bool = True, _: models.Use
 
 
 _seed_senders()      # once, on a portal that has never registered a sender
+_grace_until()       # the grace period's clock starts when this portal first runs with registration

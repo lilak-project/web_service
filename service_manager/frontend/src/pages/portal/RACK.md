@@ -29,6 +29,14 @@ DOCK입니다. 설명은 `lilak_ui/README.md`에 있습니다.
 부품은 전부 [`Field.jsx`](Field.jsx), 생김새는 [`settings.css`](settings.css),
 화면 아래 한 줄짜리 알림은 [`settingsMsg.jsx`](settingsMsg.jsx).
 
+**체크박스**는 부품 컴포넌트가 아니라 기본 `<input type="checkbox">` 그대로입니다(라벨 클릭, Tab,
+키보드가 그대로 됩니다). 생김새는 키트 한 곳에서만 그립니다(`lilak_ui/src/theme/controls.css`):
+15px 직각 네모, 1px 테두리, 체크하면 강조색 바탕에 흰 체크, 필터에서 뺀 값(indeterminate)은
+가운데 가로줄, 누를 수 없으면 흐리게. 색은 변수 `--check-on`·`--check-mark`·`--check-edge`·`--check-bg`로만
+정합니다 — 포털 화면은 기본값(DOCK 토큰), rack 서비스는 `lilak_rack/racklist/rack.css`의 `.rl`이 RACK 색
+(`--rk-cite-t`, `--rk-panel`, `--rk-dim`)으로. rack.css에서 모양을 따로 그리지 않습니다.
+노트 본문의 할 일 상자(`- [ ]`)는 같은 모양이되 글자 줄 안에 있어 글자 크기를 따릅니다(note.css `.nt-cm-box`).
+
 ## 명판 색
 
 색이 화면의 종류를 말합니다.
@@ -47,6 +55,11 @@ DOCK입니다. 설명은 `lilak_ui/README.md`에 있습니다.
 
 줄 좌우 13px · 모듈 사이 8px · 글자 한 크기 `--fs-medium` — **버튼과 태그도 예외가 아닙니다**
 (kit 은 버튼을 12px/500 으로 그리므로 덮어씁니다).
+
+**버튼 글자는 toolbox보다 길지 않습니다.** 버튼은 글자만큼의 너비라 close·flow처럼 짧은 것은 작습니다.
+눌러서 글자가 바뀌는 버튼(잠그기/풀기, 간단히/다 보기, 폴더별/파일만, 복사/복사함)은 정확히 toolbox 너비라 눌러도
+크기가 바뀌지 않습니다. 넘치는 글자는 말줄임으로 자르고 `title`에 다 씁니다. rack 서비스 쪽은 racklist `rl-swap`과
+`--rk-swap-w`(4.75em)입니다(`lilak_rack/README.md`).
 
 손잡이는 다섯이고, 전부 `settings.css` 의 `:root` 에 있습니다.
 
@@ -78,24 +91,34 @@ DOCK입니다. 설명은 `lilak_ui/README.md`에 있습니다.
 |---|---|---|
 | `ProjectsPage.jsx` | 설정 | 모듈·표 |
 | `portal/AccountView.jsx` | 설정 | 모듈·표·채널·표시등 |
+| `portal/AdminEditor.jsx` | 관리 | 표·채널·표시등 |
+| `portal/AgentsView.jsx` | 설정 | 모듈·표·채널·표시등 |
 | `portal/ArchivePanel.jsx` | 관리 | 모듈·채널 |
+| `portal/DataView.jsx` | 설정 | 모듈·채널 |
 | `portal/FeedbackView.jsx` | 설정 | 모듈·채널·표시등 |
 | `portal/GroupManagePanel.jsx` | 관리 | 모듈·표·채널·표시등 |
 | `portal/GroupsAdmin.jsx` | 설정 | 모듈·표·채널 |
 | `portal/GuideView.jsx` | 설정 | 모듈 |
 | `portal/HandshakeRegister.jsx` | — | 모듈 |
+| `portal/HomePlace.jsx` | 설정 | 모듈·표 |
 | `portal/HomeView.jsx` | 설정 | 모듈·채널·표시등 |
 | `portal/IconLabView.jsx` | 도구 | 모듈·표·채널 |
 | `portal/InboxView.jsx` | 설정 | 모듈·표·채널·표시등 |
 | `portal/InvitesAdmin.jsx` | 설정 | 모듈·표·채널·표시등 |
 | `portal/LinksView.jsx` | 도구 | 모듈·채널 |
+| `portal/McpView.jsx` | 설정 | 모듈·표·표시등 |
+| `portal/MyLayoutPanels.jsx` | 관리 | 모듈·표 |
+| `portal/PasskeysPanel.jsx` | 설정 | 모듈·표 |
+| `portal/PathsAdmin.jsx` | 설정 | 모듈·표·채널·표시등 |
+| `portal/ProjectFiles.jsx` | 관리 | 채널 |
 | `portal/RackView.jsx` | 도구 | 모듈·채널·표시등 |
 | `portal/ServiceManagePanel.jsx` | 관리 | 모듈·표·채널·표시등 |
 | `portal/ServiceProjects.jsx` | 관리 | 모듈·표·채널·표시등 |
 | `portal/ServiceSingle.jsx` | 관리 | 모듈·표·표시등 |
+| `portal/SidebarPortal.jsx` | 관리 | 모듈 |
 | `portal/StoreView.jsx` | 도구 | 모듈·표·채널·표시등 |
 | `portal/SyncAll.jsx` | 설정 | 모듈·표·표시등 |
-| `portal/SystemAdmin.jsx` | 설정 | 모듈·표·표시등 |
+| `portal/SystemAdmin.jsx` | 설정 | 모듈·표·채널·표시등 |
 
 <!-- rack:end -->
 

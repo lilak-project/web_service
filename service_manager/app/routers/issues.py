@@ -612,12 +612,21 @@ def link_ask(b: LinkAsk):
     row = {"id": uuid.uuid4().hex[:12], "claim": claim, "status": "pending", "at": now,
            "from_url": b.from_url[:200], "from_name": b.from_name[:80], "by": b.by[:80]}
 
+    before = []
+
     def add(d):
         rows = [r for r in d.get("requests") or [] if now - r.get("at", 0) < sync.REQ_KEEP_S]
+        # Asked again by the same portal: the new request takes the old one's place, and its opinions
+        again = [r for r in rows if r.get("status") == "pending" and row["from_url"] and r.get("from_url") == row["from_url"]]
+        rows = [r for r in rows if r not in again]
         if sum(r.get("status") == "pending" for r in rows) >= sync.REQ_MAX:
             raise HTTPException(429, "대기 중인 연결 요청이 너무 많습니다.")
         d["requests"] = rows + [row]
+        before[:] = again
     _edit(add)
+    from .. import held
+    for r in before:
+        held.carry(held.pid("issues", str(r["id"])), held.pid("issues", row["id"]))
     return {"id": row["id"], "claim": claim, "pin": sync.pin(claim)}
 
 

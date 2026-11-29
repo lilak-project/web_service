@@ -5,6 +5,7 @@ import { launcher } from '../../api'
 import { Panel, Row, Pill } from './Field'
 import StoreView from './StoreView'
 import RackView from './RackView'
+import DataView from './DataView'
 
 const cardKey = (c) => (c.builtin ? '@' + c.builtin : c.project_card ? `${c.name}/${c.project_card}` : c.name)
 
@@ -21,6 +22,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
   // The account menu picks the tab now (tab/onTab); without them Home keeps its own tab row.
   const [ownTab, setOwnTab] = useState(storeOpen ? 'store' : 'home')      // 'home' | 'map' | 'sets' | 'store'
   const tabWanted = tabProp ?? ownTab
+  const [mapView, setMapView] = useState('list')      // Services tab: 'list' | 'data' (#47)
   const setTab = onTab ?? setOwnTab
   // Only a manager has the other tabs; anyone else is always on Home, whatever was asked.
   const tab = isManager || (canSets && tabWanted === 'sets') ? tabWanted : 'home'
@@ -294,7 +296,17 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       {/* Every service on one page, a list per look (rack, dock, neon): a service unfolds
           into what Manage sidebar offers for it and its admins, a project into its admins.
           Making a new service is the MCP's create_service now, not a screen. */}
-      {tab === 'map' && ['rack', 'dock', 'neon'].map((look) => (
+      {tab === 'map' && (
+        <div className="pl-htool">
+          <div className="pl-hview">
+            {[['list', tr('p_home_tab_services')], ['data', tr('p_data_mode')]].map(([k, text]) => (
+              <button key={k} type="button" aria-pressed={mapView === k} className={mapView === k ? 'on' : ''} onClick={() => setMapView(k)}>{text}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {tab === 'map' && mapView === 'data' && <div className="pl-hrack"><DataView cards={cards} /></div>}
+      {tab === 'map' && mapView === 'list' && ['rack', 'dock', 'neon'].map((look) => (
         <div key={look} className="pl-hrack">
           <RackView tab="map" look={look} cards={cards}
             bands={bands} onChanged={onRefresh} onGo={onRackGo} onManage={onManageService} readOnly={!isManager} />

@@ -19,6 +19,7 @@ import ProfileEditor from './ProfileEditor'
 import GroupMark from './GroupMark'
 import ExpandBox from './ExpandBox'
 import PasskeysPanel from './PasskeysPanel'
+import HomePlace from './HomePlace'
 
 const LANG_NAMES = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文' }
 
@@ -342,6 +343,7 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
           <span style={fieldMuted}>{tr('p_home_view_hint')}</span>
         </Field>
       </Panel>
+      <HomePlace />
 
       <Panel title={tr("p_email_password")}>
         <Field label={tr("p_email")}>

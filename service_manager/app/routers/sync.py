@@ -83,10 +83,15 @@ def _scope(svc: str, authorization: Optional[str]) -> tuple:
     return sc
 
 
+def no_sync(svc: str) -> bool:
+    """`capabilities.sync: false` — this host's data only (agents: its sessions, its key)."""
+    return (registry.read_manifest(svc).get("capabilities") or {}).get("sync") is False
+
+
 def _require_sync_token(svc: str, authorization: Optional[str], proj: str) -> None:
     """The token must open this project. One it does not open is answered as
     absent, so a project's token cannot probe for the others."""
-    if (proj and not registry.valid_name(proj)) or not sync.allows(_scope(svc, authorization), proj):
+    if no_sync(svc) or (proj and not registry.valid_name(proj)) or not sync.allows(_scope(svc, authorization), proj):
         raise HTTPException(404, f"'{proj}' 없음")
 
 
@@ -291,6 +296,8 @@ def _check_project(svc: str, proj: str) -> None:
 def _put(svc: str, body: SyncCfg, proj: str = "") -> dict:
     if body.role not in ("", "main", "sub"):
         raise HTTPException(400, "role 은 '', 'main', 'sub' 중 하나여야 합니다.")
+    if body.role and no_sync(svc):
+        raise HTTPException(400, "이 서비스는 동기화하지 않습니다(이 컴퓨터 것만).")
     cfg = sync.read(svc, proj)
     cfg["role"] = body.role
     if body.role == "main":
@@ -455,6 +462,11 @@ def pair_ask(svc: str, body: PairAsk):
         raise HTTPException(409, "이쪽도 다른 서버를 따르는 사본이라 원본이 될 수 없습니다.")
     now = _time.time()
     rows = [r for r in sync.read_list(svc, "sync-requests.json") if now - r.get("at", 0) < sync.REQ_KEEP_S]
+    # Asked again by the same server for the same thing: the new request takes the old one's place, and its opinions
+    url = str(body.from_url or "")[:200]
+    again = [r for r in rows if r.get("status") == "pending" and url and r.get("from_url") == url
+             and r.get("project", "") == proj]
+    rows = [r for r in rows if r not in again]
     if sum(1 for r in rows if r.get("status") == "pending") >= sync.REQ_MAX:
         raise HTTPException(429, "대기 중인 연결 요청이 너무 많습니다. 관리자에게 정리를 부탁하세요.")
     claim = _secrets.token_urlsafe(24)
@@ -463,6 +475,10 @@ def pair_ask(svc: str, body: PairAsk):
            "project": proj, "two_way": bool(body.two_way), "from_url": clip(body.from_url),
            "from_name": clip(body.from_name, 80), "by": clip(body.by, 80), "batch": clip(body.batch, 40)}
     sync.write_list(svc, "sync-requests.json", rows + [row])
+    from .. import held
+    new_key = row["batch"] or f"{svc}:{row['id']}"
+    for r in again:
+        held.carry(held.pid("sync", r.get("batch") or f"{svc}:{r['id']}"), held.pid("sync", new_key))
     return {"id": row["id"], "claim": claim, "pin": sync.pin(claim)}
 
 
@@ -1170,7 +1186,7 @@ def sync_job(svc: str, job_id: str, _: models.User = Depends(require_portal_admi
 # same things for every service with projects, from one place (Settings → Sync).
 def _services() -> list[str]:
     return [n for n in registry.list_service_names()
-            if registry.manifest_path(n).exists() and pr.list_projects(n)]
+            if registry.manifest_path(n).exists() and not no_sync(n) and pr.list_projects(n)]
 
 
 def _holds_db(svc: str) -> bool:

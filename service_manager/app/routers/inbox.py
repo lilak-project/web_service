@@ -176,7 +176,8 @@ def portal_decide(cid: str, body: dict = Body(...), user: models.User = Depends(
 
 def _said(cid: str, user: models.User, text, hold: bool = False) -> dict:
     try:
-        return held.say(cid, user.email or user.username, text, hold=hold)
+        # the account name, not its e-mail: the one who asked (another portal, too) reads it
+        return held.say(cid, user.username, text, hold=hold)
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
 

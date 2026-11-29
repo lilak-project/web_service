@@ -106,12 +106,31 @@ def login(payload: schemas.LoginRequest, request: Request, db: Session = Depends
 SUPERUSER = "admin"
 
 
+_LOOPBACK = ("127.0.0.1", "::1", "localhost")
+_PROXY_HEADERS = ("x-forwarded-for", "forwarded", "x-real-ip")
+_LOCAL_HOST = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?")
+
+
 def is_local(request: Request) -> bool:
-    """A request from this machine itself: a loopback peer and no proxy in between (a proxy on
-    this host — nginx, a tunnel — is loopback too, but adds X-Forwarded-For / Forwarded)."""
-    host = request.client.host if request.client else ""
-    return (host in ("127.0.0.1", "::1", "localhost")
-            and not request.headers.get("x-forwarded-for") and not request.headers.get("forwarded"))
+    """A request from this machine itself, sent by a page of this portal (or no page at all).
+
+    - the peer is loopback, with no proxy in between (a proxy on this host — nginx, a
+      tunnel — is loopback too, but adds X-Forwarded-For / Forwarded / X-Real-IP);
+    - Host names this machine (localhost / 127.0.0.1 / [::1]), so a DNS-rebound name fails;
+    - Origin, when there is one, is that same address, and Sec-Fetch-Site, when there is
+      one, is same-origin or none: CORS is open, so without this any web page the user
+      opens could POST here and read what comes back."""
+    h = request.headers
+    peer = request.client.host if request.client else ""
+    if peer not in _LOOPBACK or any(h.get(k) for k in _PROXY_HEADERS):
+        return False
+    host = h.get("host", "")
+    if not _LOCAL_HOST.fullmatch(host):
+        return False
+    origin = h.get("origin")
+    if origin is not None and origin.split("://", 1)[-1] != host:
+        return False
+    return h.get("sec-fetch-site", "none") in ("same-origin", "none")
 
 
 @router.post("/api/auth/auto", response_model=schemas.TokenResponse)

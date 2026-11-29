@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Button, tr } from 'lilak-ui'
 import { launcher } from '../../api'
 import { useLang } from '../../context/LangContext'
-import { Panel, Row, Pill, Field, FieldActions, fieldInput, fieldMuted } from './Field'
+import { Panel, Row, Pill, Field, FieldActions, fieldInput, fieldMuted, fieldChip } from './Field'
 import { notify } from './settingsMsg'
 
 /**
@@ -31,14 +31,17 @@ function SignupDomains() {
     .then((r) => { take(r); notify(tr('p_saved'), 'ok') }).catch(fail)
   return (
     <Panel title={tr('p_signup_title')}>
-      <Field label={tr('p_signup_domains')}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="ibs.re.kr, skku.edu"
+      <Field label={tr('p_signup_domains')} hint={tr('p_signup_hint')}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={tr('p_signup_domains_ph')}
           style={{ ...input, flex: 1, minWidth: 260 }} aria-label={tr('p_signup_domains')} />
       </Field>
-      <Field label={tr('p_what_this_is')}>
-        <span style={fieldMuted}>{list.length ? tr('p_signup_hint') : tr('p_signup_open')}</span>
+      {/* What is SAVED, apart from the box being typed in — a placeholder is never read as a value. */}
+      <Field label={tr('p_signup_saved')} hint={dirty ? tr('p_signup_unsaved') : null}>
+        {d.domains.length
+          ? d.domains.map((x) => <span key={x} className="mono" style={{ ...fieldChip, padding: '0 8px' }}>{x}</span>)
+          : <span className="set-fieldhint warn" style={{ flexBasis: 'auto' }}>{tr('p_signup_open')}</span>}
       </Field>
-      <Field label={tr('p_signup_admin_codes')}>
+      <Field label={tr('p_signup_admin_codes')} hint={tr('p_signup_admin_codes_line')}>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
           <input type="checkbox" checked={codes} onChange={(e) => setCodes(e.target.checked)} />
           {tr('p_signup_admin_codes_hint')}
@@ -58,6 +61,8 @@ export default function InvitesAdmin({ services, onChanged, scopes }) {
   const [codes, setCodes] = useState([])
   const [groups, setGroups] = useState([])
   const [projCache, setProjCache] = useState({})
+  // In-page steps instead of window.prompt/confirm: {id, what: 'extend'|'delete', days}.
+  const [ask, setAsk] = useState(null)
   const [f, setF] = useState({ kind: 'project', service: '', project: '', group_id: '', days: 7, code: '', max_uses: 0, count: 1, no_verify: false })
   const setF1 = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }))
 
@@ -92,9 +97,10 @@ export default function InvitesAdmin({ services, onChanged, scopes }) {
         : tr("p_code_2", codes[0] || r.data.code)
     })
   }
-  const extend = (c) => { const d = window.prompt(tr("p_extend_by_days_1_365"), '7'); if (d) run(launcher.put(`/admin/invite-codes/${c.id}`, { days: Number(d) }), () => tr("p_extended")) }
+  const extend = (c) => { const d = Math.max(1, Math.min(365, Number(ask?.days) || 7)); setAsk(null); run(launcher.put(`/admin/invite-codes/${c.id}`, { days: d }), () => tr("p_extended")) }
   const pruneExpired = () => run(launcher.post('/admin/invite-codes/prune-expired'), (r) => tr("p_expired_codes_deleted", r.data.deleted))
-  const del = (c) => { if (window.confirm(tr("p_delete_code", c.code))) run(launcher.delete(`/admin/invite-codes/${c.id}`), () => tr("p_deleted")) }
+  const del = (c) => { setAsk(null); run(launcher.delete(`/admin/invite-codes/${c.id}`), () => tr("p_deleted")) }
+  const asking = (c, what) => ask?.id === c.id && ask.what === what
   const copy = (code) => { try { navigator.clipboard.writeText(code) } catch { /* ignore */ } notify(tr("p_copied_2", code), 'ok') }
   const fmt = (iso) => { try { return new Date(iso).toLocaleDateString() } catch { return iso } }
 
@@ -104,7 +110,7 @@ export default function InvitesAdmin({ services, onChanged, scopes }) {
       {/* create — one aligned control per row (label column + input column) */}
       <Panel title={tr("p_new_code")}>
         {!scopes && (
-        <Field label={tr("p_kind")}>
+        <Field label={tr("p_kind")} hint={tr("p_inv_h_kind")}>
           <Select value={f.kind} onChange={setF1('kind')} style={{ ...input, maxWidth: 220 }}>
             <option value="project">{tr("p_project_service")}</option>
             <option value="group">{tr("p_group_2")}</option>
@@ -112,7 +118,7 @@ export default function InvitesAdmin({ services, onChanged, scopes }) {
         </Field>
         )}
 
-        <Field label={tr("p_target")}>
+        <Field label={tr("p_target")} hint={tr("p_inv_h_target")}>
           {scopes ? (
             <Select value={f.service ? `${f.service}/${f.project}` : ''} style={{ ...input, maxWidth: 300 }}
               onChange={(e) => { const [service, project = ''] = e.target.value.split('/'); setF((s) => ({ ...s, service, project })) }}>
@@ -138,35 +144,37 @@ export default function InvitesAdmin({ services, onChanged, scopes }) {
           )}
         </Field>
 
-        <Field label={tr("p_custom_code")}>
+        <Field label={tr("p_custom_code")} hint={tr("p_inv_h_code")}>
           <input value={f.code} onChange={setF1('code')} disabled={Number(f.count) > 1}
             placeholder={Number(f.count) > 1 ? tr("p_auto_for_bulk") : tr("p_optional_8_chars")}
             style={{ ...input, maxWidth: 260, opacity: Number(f.count) > 1 ? 0.5 : 1 }} />
         </Field>
 
-        <Field label={tr("p_valid_for")}>
+        <Field label={tr("p_valid_for")} hint={tr("p_inv_h_days")}>
           <input type="number" min={1} max={365} value={f.days} onChange={setF1('days')} style={{ ...input, width: 80 }} />
           <span style={fieldMuted}>{tr("p_days")}</span>
         </Field>
 
-        <Field label={tr("p_max_uses")}>
+        <Field label={tr("p_max_uses")} hint={tr("p_inv_h_uses")}>
           <input type="number" min={0} max={100000} value={f.max_uses} onChange={setF1('max_uses')} style={{ ...input, width: 80 }} />
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
             <input type="checkbox" checked={Number(f.max_uses) === 1} onChange={(e) => setF((s) => ({ ...s, max_uses: e.target.checked ? 1 : 0 }))} />
             {tr("p_single_use")}
           </label>
-          <span style={fieldMuted}>{tr("p_0_unlimited")}</span>
         </Field>
 
-        <Field label={tr("p_how_many")}>
+        <Field label={tr("p_how_many")} hint={tr("p_inv_h_count")}>
           <input type="number" min={1} max={100} value={f.count} onChange={setF1('count')} style={{ ...input, width: 80 }} />
-          {!scopes && (
+        </Field>
+
+        {!scopes && (
+        <Field label={tr("p_inv_verify")} hint={tr("p_inv_h_verify")}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
             <input type="checkbox" checked={!!f.no_verify} onChange={(e) => setF((s) => ({ ...s, no_verify: e.target.checked }))} />
             {tr("p_skip_email_verify")}
           </label>
-          )}
         </Field>
+        )}
 
         <FieldActions>
           <Button variant="primary" onClick={create}>{tr("p_generate")}</Button>
@@ -191,8 +199,28 @@ export default function InvitesAdmin({ services, onChanged, scopes }) {
             </span>
             <span className="sp" />
             <Button variant="secondary" onClick={() => copy(c.code)}>{tr("p_copy")}</Button>
-            <Button variant="secondary" onClick={() => extend(c)}>{tr("p_extend")}</Button>
-            <Button variant="dangerSoft" onClick={() => del(c)}>{tr("p_remove_2")}</Button>
+            {asking(c, 'extend') ? (
+              <>
+                <input type="number" min={1} max={365} value={ask.days} autoFocus aria-label={tr("p_extend_by_days_1_365")}
+                  onChange={(e) => setAsk({ ...ask, days: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === 'Enter') extend(c); if (e.key === 'Escape') { e.stopPropagation(); setAsk(null) } }}
+                  style={{ ...input, width: 70 }} />
+                <span style={fieldMuted}>{tr("p_days")}</span>
+                <Button variant="primary" onClick={() => extend(c)}>{tr("p_extend")}</Button>
+                <Button variant="secondary" onClick={() => setAsk(null)}>{tr("p_cancel")}</Button>
+              </>
+            ) : asking(c, 'delete') ? (
+              <>
+                <span style={{ ...fieldMuted, color: 'var(--dock-danger-text)' }}>{tr("p_delete_code", c.code)}</span>
+                <Button variant="danger" onClick={() => del(c)}>{tr("p_remove_2")}</Button>
+                <Button variant="secondary" onClick={() => setAsk(null)}>{tr("p_cancel")}</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={() => setAsk({ id: c.id, what: 'extend', days: 7 })}>{tr("p_extend")}</Button>
+                <Button variant="dangerSoft" onClick={() => setAsk({ id: c.id, what: 'delete' })}>{tr("p_remove_2")}</Button>
+              </>
+            )}
           </Row>
         ))}
       </Panel>

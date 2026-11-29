@@ -167,7 +167,7 @@ def set_builtin(body: BuiltinBody, _: models.User = Depends(require_portal_admin
     if body.label is not None:
         b["label"] = body.label.strip() or None
     if body.icon is not None:
-        b["icon"] = re.sub(r"[^a-z0-9_-]", "", body.icon.strip().lower()) or None
+        b["icon"] = registry.clean_icon(body.icon) or None
     if body.color is not None:
         color = body.color.strip()
         if color and not re.match(r"^#[0-9a-fA-F]{6}$", color):

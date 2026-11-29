@@ -254,7 +254,7 @@ def admin_set_appearance(
         raise HTTPException(404, f"'{name}' 서비스를 찾을 수 없습니다.")
     manifest = registry.read_manifest(name)
     if body.icon is not None:
-        icon = re.sub(r"[^a-z0-9_-]", "", body.icon.strip().lower())
+        icon = registry.clean_icon(body.icon)
         manifest["icon"] = icon or None
     if body.color is not None:
         color = body.color.strip()

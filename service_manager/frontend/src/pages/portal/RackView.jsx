@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { tr } from 'lilak-ui'
+import { Icon, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Row, Pill, fieldChip } from './Field'
@@ -294,7 +294,9 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                     style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 7 }}
                     onClick={readOnly ? undefined : () => openSvc(s.name)}
                     onKeyDown={readOnly ? undefined : (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSvc(s.name) } }}>
-                    <Swatch color={s.color} />
+                    {/* Its mark, as Install services shows it (a square of its colour before it has one). */}
+                    {s.icon ? <Icon name={s.icon} size={18} weight="fill" color={s.color || 'var(--dock-text-primary)'} style={{ flex: 'none' }} />
+                      : <Swatch color={s.color} />}
                     <span style={{ overflowWrap: 'anywhere' }}>{label(s.name)}</span>
                     {s.hidden && <Pill>{tr('p_map_hidden')}</Pill>}
                   </span>

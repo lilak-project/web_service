@@ -5,6 +5,7 @@ import { Avatar, Icon, MANAGER_COLOR, tr } from 'lilak-ui'
 import { launcher, errText, store } from '../../api'
 import { useLang } from '../../context/LangContext'
 import AccountView, { settingsMenu, MANAGER_PAGES } from './AccountView'
+import { findMenu } from './menufind'
 import { SettingsStatus, notify } from './settingsMsg'
 import LiveWall from './LiveWall'
 import ServiceManagePanel from './ServiceManagePanel'
@@ -395,6 +396,24 @@ export default function SidebarPortal({
     window.addEventListener('message', on)
     return () => window.removeEventListener('message', on)
   }, [])
+  // A service that takes the service command mode (racklist's cmdkeys) says so when it
+  // loads ({ type: 'lilak:cmd-ready' }); the mark sits on its frame. A service that never
+  // says it is skipped: Esc goes straight to the sidebar's mode, so the keys are never
+  // sent somewhere that does nothing with them (#40).
+  const cmdReady = () => !!frameRef.current?.__cmdOk
+  const svcAfterOpen = useRef(0)                       // a service opened from the keys: its mode once it is ready
+  const enterSvcRef = useRef(() => {})
+  useEffect(() => {
+    const on = (e) => {
+      if (e.origin !== window.location.origin || e.data?.type !== 'lilak:cmd-ready') return
+      const f = [...document.querySelectorAll('iframe')].find((x) => x.contentWindow === e.source)
+      if (!f) return
+      f.__cmdOk = true
+      if (f === frameRef.current && Date.now() - svcAfterOpen.current < 8000) { svcAfterOpen.current = 0; enterSvcRef.current() }
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [])
   // A framed page that is busy (note recording: `lilak:busy`) is kept alive,
   // hidden, while another is looked at — a new frame would end what it is
   // doing — and its card says so. { [frame src]: service name }.
@@ -561,6 +580,14 @@ export default function SidebarPortal({
     if (isManager || !user) { setCanSets(!!isManager); return }
     launcher.get('/account').then((r) => setCanSets(!!r.data?.scoped_admin)).catch(() => {})
   }, [isManager, user?.id])  // eslint-disable-line react-hooks/exhaustive-deps
+  // The settings bar: a find box over every page, and the user/admin half shown without one (#41).
+  const [menuQ, setMenuQ] = useState('')
+  const [menuSide, setMenuSide] = useState(MANAGER_PAGES.has(settingsTab) ? 'admin' : 'user')
+  useEffect(() => { if (settingsTab && !menuQ) setMenuSide(MANAGER_PAGES.has(settingsTab) ? 'admin' : 'user') }, [settingsTab])   // eslint-disable-line react-hooks/exhaustive-deps
+  const fullMenu = settingsMenu(isManager, lang, canSets)
+  const hasAdminMenu = fullMenu.some(([k]) => MANAGER_PAGES.has(k))
+  const shownMenu = menuQ.trim() ? findMenu(fullMenu, menuQ, tr)
+    : hasAdminMenu ? fullMenu.filter(([k]) => MANAGER_PAGES.has(k) === (menuSide === 'admin')) : fullMenu
   // Access requests waiting for this account's answer + answers to its own it has not seen.
   const [reqN, setReqN] = useState(0)
   const [pathsN, setPathsN] = useState(0)          // host paths a service asked for, waiting for a manager
@@ -582,6 +609,40 @@ export default function SidebarPortal({
   const [atMe, setAtMe] = useState(0)               // of those, the ones that @mention this account
   const chatRef = useRef(false)
   chatRef.current = chatOpen
+  // vim in the service in view (the note's editor): `/vim` in the chat asks it, and while it says
+  // it is on ({ lilakVimOn }) the bars are dimmed — only from the frame in view, and off again
+  // when another service comes up.
+  const [vimOn, setVimOn] = useState(false)
+  const sendVim = (v) => {
+    const w = frameRef.current?.contentWindow
+    if (!w) return false
+    w.postMessage({ lilakVim: v }, '*')
+    return true
+  }
+  useEffect(() => {
+    const on = (e) => {
+      if (typeof e.data?.lilakVimOn !== 'boolean') return
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return
+      setVimOn(e.data.lilakVimOn)
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [])
+  // The chat starts where the page does: past the bar AND whatever column sits beside it (the
+  // settings or manage menu), measured, not guessed from the bar's width — guessing put it over
+  // the manage menu (issue #56).
+  const mainRef = useRef(null)
+  const [pcLeft, setPcLeft] = useState(72)
+  useEffect(() => {
+    const el = mainRef.current
+    if (!el) return
+    const at = () => setPcLeft(Math.round(el.getBoundingClientRect().left) + 8)
+    at()
+    const ro = new ResizeObserver(at)
+    ro.observe(el)
+    window.addEventListener('resize', at)
+    return () => { ro.disconnect(); window.removeEventListener('resize', at) }
+  }, [chatOpen])
   const sideRef = useRef(null)
   const offRef = useRef(() => {})
   // ── command mode (the user's note "명령모드") ──────────────────────────────
@@ -638,6 +699,9 @@ export default function SidebarPortal({
     setCmd(false); setSvcCmd(true); tellCmd(true)
     try { frameRef.current?.focus(); frameRef.current?.contentWindow?.focus() } catch { /* gone */ }
   }
+  enterSvcRef.current = enterSvcCmd
+  // Opened from the keys: the service's own mode if it has one (now, or when it says it is ready).
+  const svcAfter = () => { if (frameRef.current && cmdReady()) enterSvcCmd(); else svcAfterOpen.current = Date.now() }
   // The services opened last, newest first: what 1-4 press. A recent entry is a
   // card key, or svc/proj of a service drawn as one card.
   const recentOpen = (n) => {
@@ -672,9 +736,9 @@ export default function SidebarPortal({
       if (typing) { try { el.blur() } catch { /* gone already */ } }
       if (chatRef.current) { setChatOpen(false); return }   // Esc closes the chat first
       // From the sidebar's mode Esc goes back to the service's (or out, with none).
-      if (cmd) { if (frameRef.current && view === 'service') enterSvcCmd(); else { leaveCmd(); restoreFold() } return }
+      if (cmd) { if (frameRef.current && view === 'service' && cmdReady()) enterSvcCmd(); else { leaveCmd(); restoreFold() } return }
       // A service in the panel takes the first Esc; the second (or none) is the bar's.
-      if (frameRef.current && !svcCmdRef.current && view === 'service') { enterSvcCmd(); return }
+      if (frameRef.current && !svcCmdRef.current && view === 'service' && cmdReady()) { enterSvcCmd(); return }
       enterCmd()
       return
     }
@@ -741,7 +805,7 @@ export default function SidebarPortal({
       setCmd(false)
       ;(n.querySelector('.pl-row') || n).click()
       // A service opened from here comes up in its own command mode.
-      setTimeout(() => { if (frameRef.current) enterSvcCmd() }, 0)
+      setTimeout(svcAfter, 0)
       return
     }
     if (k === 't') {
@@ -769,7 +833,7 @@ export default function SidebarPortal({
     }
     if (/^[1-4]$/.test(k)) {
       e.preventDefault()
-      if (recentOpen(Number(k) - 1)) { setCmd(false); setTimeout(() => { if (frameRef.current) enterSvcCmd() }, 0) }
+      if (recentOpen(Number(k) - 1)) { setCmd(false); setTimeout(svcAfter, 0) }
     }
   }
   // ⌘R / Ctrl+R with the portal focused reloads the service in the panel,
@@ -874,6 +938,14 @@ export default function SidebarPortal({
     // service bar folds away (or comes back) — unless the bar is pinned.
     if (!pinnedRef.current) setMini((m) => !m)
   }, [view, openSettings])
+
+  // An issue link in the chat (`#12`, the line a /issue leaves): the Issues page, which
+  // opens that issue itself (FeedbackView.openIssue).
+  useEffect(() => {
+    const on = () => openSettings('feedback')
+    window.addEventListener('portal:open-issue', on)
+    return () => window.removeEventListener('portal:open-issue', on)
+  }, [openSettings])
 
   // A framed page (the jobboard's chat button) opens the chat on a room with the
   // input filled in; `lilak:agent-run` shows one platform agent run in Agents.
@@ -1323,6 +1395,7 @@ export default function SidebarPortal({
     ? `${base}#open=${encodeURIComponent(deep.id)}` : base
 
   const shownFrame = !(signedOut && view !== 'live') && view === 'service' && src ? src : null
+  useEffect(() => { setVimOn(false) }, [shownFrame])
   const frames = signedOut ? (shownFrame ? [shownFrame] : [])
     : [...new Set([...Object.keys(kept), ...(shownFrame ? [shownFrame] : [])])]
   // A kept page is told when it is out of sight: it may stop what it is doing
@@ -1648,7 +1721,7 @@ export default function SidebarPortal({
 
   return (
     <div className={`pl-root${mini ? ' mini' : ''}${view === 'settings' ? ' settings' : ''}`
-      + `${manage ? ' managing' : ''}${cmd ? ' cmd' : ''}${svcCmd && view === 'service' ? ' svc-cmd' : ''}${neonDark ? ' neon-dark' : ''}${neonPick === 'dark' ? ' theme-dark' : ''}`}>
+      + `${manage ? ' managing' : ''}${cmd ? ' cmd' : ''}${svcCmd && view === 'service' ? ' svc-cmd' : ''}${neonDark ? ' neon-dark' : ''}${neonPick === 'dark' ? ' theme-dark' : ''}${vimOn && view === 'service' ? ' vim' : ''}`}>
       <aside className="pl-side" ref={sideRef} tabIndex={-1}
         onMouseEnter={onSideEnter} onMouseLeave={onSideLeave} onMouseDown={endPeek}>
         <div className="pl-brand">
@@ -1897,9 +1970,23 @@ export default function SidebarPortal({
           </>
         ) : (
           <>
-          <div className="pl-b2head"><b>{tr("p_settings_2")}</b></div>
+          {/* A find box where the title was, and user/admin halves for whoever has both (#41). */}
+          <div className="pl-b2head pl-b2find">
+            <input type="search" value={menuQ} onChange={(e) => setMenuQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape' && menuQ) { e.stopPropagation(); setMenuQ('') } }}
+              placeholder={tr('p_menu_find')} aria-label={tr('p_menu_find')} />
+            {hasAdminMenu && (
+              <span className="pl-b2side" role="group">
+                {['user', 'admin'].map((k) => (
+                  <button key={k} type="button" aria-pressed={menuSide === k} className={menuSide === k ? 'on' : ''}
+                    onClick={() => { setMenuSide(k); setMenuQ('') }}>{tr('p_menu_' + k)}</button>
+                ))}
+              </span>
+            )}
+          </div>
           <div className="pl-nav2">
-            {settingsMenu(isManager, lang, canSets).map(([key, , label], i, arr) => (
+            {shownMenu.length === 0 && <div className="pl-b2none">{tr('p_menu_none')}</div>}
+            {shownMenu.map(([key, , label], i, arr) => (
               <div key={key} style={{ display: 'contents' }}>
                 {/* a rule where the personal half ends, instead of naming the halves */}
                 {i > 0 && (key === 'me' || arr[i - 1][0] === 'feedback') && <div className="pl-sep" />}
@@ -1914,10 +2001,10 @@ export default function SidebarPortal({
                 </button>
               </div>
             ))}
-            <div className="pl-spring" />
-
-            {/* The modes are not pages — they change what the whole cover does
-                — so they sit past the spring, under the pages. */}
+          </div>
+          {/* The modes are not pages — they change what the whole cover does — so they sit
+              under the pages, fixed at the foot: only the pages scroll (issue #42). */}
+          <div className="pl-nav2 pl-nav2foot">
             <div className="pl-sep" />
             {/* The same thing the logo does, named: from in here the logo is two
                 bars away, and this is where the other switches live. Unlike the
@@ -1964,7 +2051,14 @@ export default function SidebarPortal({
         )}
       </StepOut>
 
-      <main className="pl-main">
+      <main className="pl-main" ref={mainRef}>
+        {/* Which command mode is on, and its keys, in words (#40): the mark's colour alone was missed. */}
+        {(cmd || (svcCmd && view === 'service')) && (
+          <div className={`pl-cmdchip${cmd ? '' : ' svc'}`} role="status" style={{ left: pcLeft + 4 }}>
+            <b>{tr(cmd ? 'p_cmd_side' : 'p_cmd_svc')}</b>
+            <span>{tr(cmd ? 'p_cmd_side_keys' : 'p_cmd_svc_keys')}</span>
+          </div>
+        )}
         <div className={`pl-panel${view === 'settings' && MANAGER_PAGES.has(settingsTab) ? ' mgrpage' : ''}`}>
           {trailN > 0 && (view === 'settings' || view === 'manage') && (
             <button type="button" className="pl-back" onClick={goBack} title={tr('p_back')}>
@@ -2095,9 +2189,9 @@ export default function SidebarPortal({
       </main>
       {ctxMenu()}
       {!signedOut && user && (
-        <div style={{ display: 'contents', '--pc-left': `${mini ? 72 : (document.documentElement.dataset.portalBar === 'compact' ? 182 : 222)}px` }}>
+        <div style={{ display: 'contents', '--pc-left': `${pcLeft}px` }}>
           <PortalChat open={chatOpen} onClose={() => setChatOpen(false)} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
-            cards={cards || []} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
+            cards={cards || []} onVim={sendVim} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
         </div>
       )}
     </div>

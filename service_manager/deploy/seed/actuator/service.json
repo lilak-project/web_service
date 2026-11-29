@@ -18,8 +18,8 @@
     "multi_project": false,
     "import_export": true
   },
-  "icon": "arrows-left-right",
-  "color": "#1971c2",
+  "icon": "txt:ACTR",
+  "color": "#4B4FA8",
   "label": "Actuator",
   "order": 1,
   "autostart": true,

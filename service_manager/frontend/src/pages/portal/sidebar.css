@@ -563,9 +563,25 @@
 .pl-side { position: relative; z-index: 2; }
 .pl-b2head { height: 50px; padding: 0 16px; display: flex; align-items: center; white-space: nowrap; }
 .pl-b2head b { font-size: var(--fs-plate); font-weight: var(--rack-weight, 500); color: var(--dock-text-emphasis); }
+/* Settings: the find box where the title was, the user/admin switch beside it (#41). */
+.pl-b2head.pl-b2find { gap: 6px; padding: 0 10px; }
+.pl-b2find input {
+  flex: 1; min-width: 0; height: 28px; padding: 0 8px; font: inherit; font-size: var(--fs-small);
+  border: 1px solid var(--dock-input-border); background: var(--dock-input-bg); color: var(--dock-text-primary); border-radius: var(--rack-radius, 0);
+}
+.pl-b2find input:focus { outline: none; border-color: var(--dock-info-text); }
+.pl-b2side { display: inline-flex; flex: none; border: 1px solid var(--dock-border-strong); }
+.pl-b2side button {
+  height: 26px; padding: 0 8px; font: inherit; font-size: var(--fs-small); cursor: pointer; border: 0;
+  background: transparent; color: var(--dock-text-secondary);
+}
+.pl-b2side button.on { background: var(--dock-surface); color: var(--dock-text-primary); font-weight: 600; }
+.pl-b2none { padding: 8px 6px; font-size: var(--fs-small); color: var(--dock-text-secondary); }
 /* "lilak portal", "Settings" and the open page's name are the same rank — the
    same three words in three columns — so they are one size, 15px. */
 .pl-nav2 { flex: 1; padding: 2px 10px 10px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+/* The settings bar's foot (sidebar width, modes, log out): stays put while the pages above scroll. */
+.pl-nav2.pl-nav2foot { flex: none; overflow: visible; padding-top: 0; }
 /* No icon per item: a settings menu is a list of words, so the card carries the
    selection the way a service card does. */
 .pl-c2 {
@@ -1006,10 +1022,29 @@
 }
 
 /* Command mode's highlight: the card (or settings item) Enter would open. */
-.pl-card.cmd-at > .pl-row, .pl-c2.cmd-at { box-shadow: inset 0 0 0 2px var(--dock-border-focus); }
+/* Filled as well as ringed: a thin ring alone was lost on the bar (#40). */
+.pl-card.cmd-at > .pl-row, .pl-c2.cmd-at {
+  box-shadow: inset 0 0 0 2px var(--dock-info-text); background: var(--dock-info-bg) !important; color: var(--dock-text-primary);
+}
+/* The bar (sidebar's mode) or the panel (service's mode) is ringed while its keys are on. */
+.pl-root.cmd .pl-side, .pl-root.cmd .pl-bar2 { box-shadow: inset 0 0 0 2px var(--dock-info-text); }
+.pl-root.svc-cmd .pl-main { box-shadow: inset 0 0 0 2px var(--dock-warning-text, #d97706); }
+/* The mode in words, with its keys: bottom left of the panel, never in the way of a click. */
+.pl-cmdchip {
+  position: fixed; bottom: 14px; z-index: 50; pointer-events: none; max-width: min(560px, calc(100vw - 120px));
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px;
+  font-size: var(--fs-small); background: var(--dock-surface); color: var(--dock-text-secondary);
+  border: 2px solid var(--dock-info-text); border-radius: var(--rack-radius, 0); box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+}
+.pl-cmdchip b { color: var(--dock-info-text); font-weight: 700; }
+.pl-cmdchip.svc { border-color: var(--dock-warning-text, #d97706); }
+.pl-cmdchip.svc b { color: var(--dock-warning-text, #d97706); }
 /* Which command mode is on, told by the lilak mark alone (no words over the page):
    blue = the sidebar's, amber = the service's. */
 .pl-mark { transition: color .15s; }
 .pl-root.cmd .pl-mark { color: var(--dock-border-focus); }
 .pl-root.svc-cmd .pl-mark { color: var(--dock-warning-text, #d97706); }
 .pl-badge.pl-issues { background: #7c3aed; }   /* issues: violet, apart from the inbox's red */
+
+/* vim on in the service in view (the note's editor): the bars step back, the page is where the keys go. */
+.pl-root.vim :is(.pl-side, .pl-bar2) { filter: grayscale(1) opacity(.45); transition: filter .15s; }

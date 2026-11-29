@@ -32,3 +32,7 @@
 # symlinked in. A symlink is not a submodule, so those two stay ignored.
 /compass_remote
 /ganil_control
+
+# python packaging leftovers
+**/*.egg-info/
+/lilak_portal_auth/build/

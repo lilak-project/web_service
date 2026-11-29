@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Optional
 
 from .. import config, registry, security
-from .base import (Adapter, clear_cooldown, cooldown_active, health_ok, port_alive,
-                   read_running_port, reserve_port, set_cooldown, start_lock, write_pid)
+from .base import (Adapter, clear_cooldown, clear_stopped, cooldown_active, health_ok, mark_stopped,
+                   port_alive, read_running_port, reserve_port, set_cooldown, start_lock, write_pid)
 
 
 def _port_file(name: str) -> Path:
@@ -48,12 +48,13 @@ class ManagedAdapter(Adapter):
         if not sdir.exists():
             raise FileNotFoundError(name)
 
+        key = f"managed:{name}"
+        clear_stopped(key)                      # any start, by hand or on demand, lifts a Stop
         port = read_port(name)
         if port:
             return {"running": True, "port": port,
                     "url": f"http://localhost:{port}", "already_running": True}
 
-        key = f"managed:{name}"
         # Serialize starts for this service: a burst of proxied requests to an idle
         # service must spawn ONE backend, not N (the rest re-check read_port below).
         with start_lock(key):
@@ -102,7 +103,7 @@ class ManagedAdapter(Adapter):
             # own dup of the fd, so closing our handle right after spawn is fine.
             logf = registry.open_service_log(sdir / "service.log")
             try:
-                proc = subprocess.Popen(argv, cwd=cwd, env=env,
+                proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                         stdout=logf, stderr=subprocess.STDOUT)
             finally:
                 logf.close()
@@ -133,6 +134,7 @@ class ManagedAdapter(Adapter):
             raise RuntimeError(f"service '{name}' {msg}")
 
     def stop(self, name: str, manifest: dict) -> dict:
+        mark_stopped(f"managed:{name}")         # the watchdog leaves it down
         port = read_port(name)
         if not port:
             return {"stopped": False, "reason": "not running"}

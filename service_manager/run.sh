@@ -17,4 +17,8 @@ fi
 echo "→ Service Manager on http://localhost:$PORT"
 # Watch ONLY app/ — so building frontends or the venv (which write thousands of
 # files under this repo) doesn't flood the reloader and crash the server.
-exec "$PY" -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --reload --reload-dir app
+# PORTAL_RELOAD=0 runs without the reloader (the Mac LaunchAgent sets it): a code
+# change then waits for `launchctl kickstart -k gui/$UID/com.lilak.portal`.
+RELOAD="--reload --reload-dir app"
+[ "${PORTAL_RELOAD:-1}" = 0 ] && RELOAD=""
+exec "$PY" -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" $RELOAD

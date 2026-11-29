@@ -34,6 +34,8 @@ echo "── venv + python deps ──"
 # Shared portal-SSO package (HS256 verify + identity + introspect) that every
 # managed service imports as `lilak_portal_auth` instead of pasting its own copy.
 [ -d "$STACK/lilak_portal_auth" ] && "$VENV/bin/pip" install -q -e "$STACK/lilak_portal_auth"
+# What the NEON control services share (run signal, attach, portal:// peers) — `import lilak_daq`.
+[ -d "$STACK/lilak_daq" ] && "$VENV/bin/pip" install -q -e "$STACK/lilak_daq"
 
 # 2) Frontends — both alias the kit at $UI (passed via LILAK_UI_PATH). Built dists
 #    are served by the portal (its own) and by the elog backend (elog's own).

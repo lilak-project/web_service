@@ -28,6 +28,12 @@ from fastapi.responses import StreamingResponse
 from . import gitinfo, registry
 
 
+def on_wire(path: str) -> str:
+    """A proxied path as it goes on to the service. The route hands it over decoded, so a `#`, `?` or `%`
+    in it (a note titled "이슈 #43") would cut it short or be read as a query: put back as %23, %3F, %25."""
+    return quote(path, safe="/:@!$&'()*+,;=~")
+
+
 def login_redirect_or_401(request: Request) -> HTTPException:
     """Unauthenticated request hit a gated proxy. A browser *navigating* to a page
     (GET + Accept: text/html) is bounced to the portal login with ?next= back to

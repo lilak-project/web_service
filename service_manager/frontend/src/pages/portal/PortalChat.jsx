@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Icon, MANAGER_COLOR, avatarFor, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
+import { openIssue } from './FeedbackView'
+import { CMDS, OPTS, REF_RE, cmdOf, dueMark, parseReport, vimMessage } from './chatcmd'
 import './chat.css'
 
 // An author's colour: their account icon's (a manager's is black).
@@ -25,54 +27,15 @@ const colourOf = (m) => (m.author_admin ? MANAGER_COLOR : (m.author_color || ava
 // Corners are named the vi way: h left, l right, k up, j down (hj = bottom left).
 const LAY_KEY = 'lilak-chat-layout'
 const LAY0 = { pos: 'hj', size: 'm', height: 'normal' }
-const OPTS = { pos: ['hj', 'lj', 'hk', 'lk'], size: ['s', 'm', 'l'], height: ['short', 'normal', 'full'] }
 const readLay = () => { try { return { ...LAY0, ...JSON.parse(localStorage.getItem(LAY_KEY) || '{}') } } catch { return LAY0 } }
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private window */ } },
 }
-// The chat's /commands: listed while `/` is typed, completed with Tab or Enter.
-const CMDS = [
-  { name: 'issue', opts: ['bug', 'idea', 'ask', 'local'], more: true },
-  { name: 'todo', more: true },
-  { name: 'move', opts: OPTS.pos },
-  { name: 'size', opts: OPTS.size },
-  { name: 'height', opts: OPTS.height },
-  { name: 'clear' },
-  { name: 'room', more: true },
-  { name: 'open', more: true },
-  { name: 'help' },
-]
-const KIND = { bug: 'bug', idea: 'recommendation', recommendation: 'recommendation', ask: 'inquiry', inquiry: 'inquiry',
-  '버그': 'bug', '제안': 'recommendation', '문의': 'inquiry', local: 'local' }
-/** `/issue [kind] text` (old name `/report`) → { kind, body, subject } (subject: the first line, cut at 60). */
-function parseReport(line) {
-  const raw = line.trim().replace(/^\/(issue|report)/, '').trim()
-  const first = raw.split(/\s+/)[0] || ''
-  const kind = KIND[first.toLowerCase()] || 'inquiry'
-  const body = KIND[first.toLowerCase()] ? raw.slice(first.length).trim() : raw
-  const line1 = body.split('\n')[0].trim()
-  return { kind, body, subject: line1.length > 60 ? line1.slice(0, 59) + '…' : line1 }
-}
-
 /** `/todo`: a to-do line at the end of today's Daily note in the note service, made the way
  *  the note page's `daily` button makes it when there is none yet. A `>> day` in `text` becomes
  *  its due day (see dueMark). */
 const WDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-/** `>> 2026-11-5`, `>>today`, `>> .`, `>> 오늘`, `>> 0`, `>> +3`, `>> -1` → `» 2026-11-05`:
- *  the form the note page draws as a due chip (its editor makes the same change as you type).
- *  A number is days from today. */
-export const dueMark = (text, day) => text.replace(/(^|\s)(?:>>|»|📅)\s*(today|\.|오늘|\d{4}-\d{1,2}-\d{1,2}|[+-]?\d{1,3})(?=\s|$)/i,
-  (_, sp, d) => {
-    if (/^(today|\.|오늘)$/i.test(d)) d = '0'
-    if (/^[+-]?\d{1,3}$/.test(d)) {
-      const [y, m, dd] = day.split('-').map(Number)
-      const t = new Date(y, m - 1, dd + Number(d))
-      return `${sp}» ${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
-    }
-    const [y, m, dd] = d.split('-')
-    return `${sp}» ${y}-${m.padStart(2, '0')}-${dd.padStart(2, '0')}`
-  })
 async function addTodo(proj, text) {
   const api = async (path, opt = {}) => {
     const r = await fetch(`/pp/note/${encodeURIComponent(proj)}/api${path}`,
@@ -113,7 +76,13 @@ const isImg = (a) => /^image\//.test(a.type || '') || /\.(png|jpe?g|gif|webp|svg
  *  server resolves them. Plain text otherwise: no markup is trusted. */
 function Body({ text, re }) {
   const parts = String(text || '').split(re)
-  return <>{parts.map((p, i) => (i % 2 ? <b key={i} className="pc-at">{p}</b> : p))}</>
+  return <>{parts.map((p, i) => (i % 2 ? <b key={i} className="pc-at">{p}</b> : <Refs key={i} text={p} />))}</>
+}
+/** `#12` as a link to issue #12 on the Issues page. */
+function Refs({ text }) {
+  return String(text || '').split(REF_RE).map((p, i) => (i % 2
+    ? <a key={i} href={`#issue-${p}`} className="pc-ref" onClick={(e) => { e.preventDefault(); openIssue({ number: p }) }}>#{p}</a>
+    : p))
 }
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -139,7 +108,7 @@ function Att({ a, room }) {
   return <button type="button" className="pc-file" onClick={open}><Icon name="attach" size={12} /> {a.name}</button>
 }
 
-export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard }) {
+export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim }) {
   const [room, setRoom] = useState(() => {
     try { return JSON.parse(user?.preferences_json || '{}').chatRoom || 'portal' } catch { return 'portal' }
   })
@@ -148,6 +117,16 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const [msgs, setMsgs] = useState([])
   const [me, setMe] = useState(null)
   const [text, setText] = useState('')
+  // A /command typed out (`/issue `) becomes a label in front of the input; `text` is then
+  // what follows it, and `line` the whole of it again.
+  const [tag, setTag] = useState('')
+  const line = tag ? `/${tag} ${text}` : text
+  const setLine = (v) => {
+    const m = /^\/(\S+)\s([\s\S]*)$/.exec(v || '')
+    const c = m && cmdOf(m[1])
+    if (c) { setTag(c); setText(m[2]) } else { setTag(''); setText(v || '') }
+  }
+  const [layOpen, setLayOpen] = useState(false)             // the layout picker (corner, size, height)
   const [reply, setReply] = useState(null)
   const [thread, setThread] = useState(null)                 // the root message whose thread is open, beside the chat
   const [tText, setTText] = useState('')                     // what is being written in that thread
@@ -182,9 +161,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   useEffect(() => { store.set(LAY_KEY, lay) }, [lay])
   useEffect(() => { window.dispatchEvent(new Event('resize')) }, [lay])     // re-fit to the new size
   useEffect(() => { setLocals(store.get('lilak-chat-local:' + room, [])); setCleared(store.get('lilak-chat-cleared:' + room, 0)) }, [room])
-  const addLocal = (text) => {
+  const addLocal = (text, more = {}) => {
     const top = msgs.length ? msgs[msgs.length - 1].id : 0
-    const next = [...store.get('lilak-chat-local:' + room, []), { id: 'L' + Date.now(), after: top, text, time: new Date().toTimeString().slice(0, 5) }].slice(-50)
+    const next = [...store.get('lilak-chat-local:' + room, []), { id: 'L' + Date.now(), after: top, text, time: new Date().toTimeString().slice(0, 5), ...more }].slice(-50)
     store.set('lilak-chat-local:' + room, next); setLocals(next)
   }
 
@@ -348,7 +327,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   useEffect(() => {
     if (!go) return
     if (go.room && go.room !== room) setRoom(go.room)
-    if (go.text) setText(go.text)
+    if (go.text) setLine(go.text)
     setTimeout(() => inputRef.current?.focus(), 30)
   }, [go?.n]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -376,29 +355,41 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       || cards.find((c) => [c.label, c.name].some((x) => x && x.toLowerCase().includes(w)))
   }
   async function command(line) {
-    const [cmd, ...rest] = line.slice(1).trim().split(/\s+/)
+    const [word, ...rest] = line.slice(1).trim().split(/\s+/)
+    const cmd = cmdOf(word) || word
     const arg = rest.join(' ').trim()
-    if (cmd === 'issue' || cmd === 'report') {
+    if (cmd === 'issue') {
       // `/issue [bug|idea|ask|local] what happened…` → Issues, with what is attached; the
       // subject is the first line. It stays in this room's history, for this viewer.
       const r = parseReport(line)
       if (!r.body) return tr('pc_cmd_report_usage')
       try {
-        await launcher.post('/reports', { kind: r.kind, subject: r.subject, body: r.body, attachments: atts })
+        const { data } = await launcher.post('/reports', { kind: r.kind, subject: r.subject, body: r.body, attachments: atts })
         const n = atts.length
         setAtts([])
-        addLocal(tr('pc_cmd_reported', tr('pc_kind_' + r.kind), r.subject) + (n ? ` · ${tr('pc_att_n', n)}` : ''))
+        addLocal(tr('pc_cmd_reported', tr('pc_kind_' + r.kind), r.subject) + (n ? ` · ${tr('pc_att_n', n)}` : ''), { issue: data?.id })
         return ''
       } catch (e) { return errText(e, tr('p_failed')) }
     }
     if (cmd === 'todo') {
-      if (!arg) return tr('pc_cmd_todo_usage')
-      // The note project this account opens (its card's), else the service's main one.
-      const c = cards.find((x) => x.name === 'note')
-      const proj = c?.entry_project || c?.project_card || 'note'
+      // `/todo [@set] text`: the note project of that share set, else this account's
+      // own place (Settings → My account → Default place), else note's main project.
+      const at = /^@(\S+)\s+/.exec(arg)
+      const text = at ? arg.slice(at[0].length).trim() : arg
+      if (!text) return tr('pc_cmd_todo_usage')
+      let proj
       try {
-        const title = await addTodo(proj, arg)
-        addLocal(tr('pc_cmd_todo_done', title, arg))
+        const { data } = await launcher.get('/account/home', { params: { service: 'note', set: at?.[1] || '' } })
+        if (!data.project) return tr('pc_cmd_todo_noplace', data.set?.name || '')
+        proj = data.project
+      } catch (e) {
+        if (e?.response?.status !== 404) return tr('pc_cmd_todo_fail', errText(e, tr('p_failed')))
+        const all = await launcher.get('/account/home', { params: { service: 'note' } }).then((r) => r.data.sets || []).catch(() => [])
+        return tr('pc_cmd_todo_noset', at[1], all.map((x) => '@' + x.name).join(' '))
+      }
+      try {
+        const title = await addTodo(proj, text)
+        addLocal(tr('pc_cmd_todo_done', title, text, proj))
         return ''
       } catch (e) { return tr('pc_cmd_todo_fail', String(e.message || e)) }
     }
@@ -423,6 +414,12 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       onOpenCard?.(c)
       return tr('pc_cmd_opened', c.label || c.name)
     }
+    if (cmd === 'vim') {
+      // To the service in view (the note's editor answers it); nothing open, nothing to send to.
+      const v = vimMessage(arg)
+      if (v === null) return tr('pc_cmd_opts', 'vim', 'on | off')
+      return onVim?.(v) ? '' : tr('pc_cmd_vim_none')
+    }
     if (cmd === 'room' && arg) {
       const w = arg.toLowerCase()
       const r = rooms.find((x) => roomLabel(x.key).toLowerCase().includes(w) || x.key.toLowerCase().includes(w))
@@ -430,16 +427,16 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       pickRoom(r.key)
       return tr('pc_cmd_room', roomLabel(r.key))
     }
-    return CMDS.map((c) => `/${c.name} — ${tr('pc_cmd_d_' + c.name)}`).join('\n')
+    return CMDS.map((c) => `/${c.name}${(c.alias || []).filter((x) => /[가-힣ㄱ-ㅎ]/.test(x)).map((x) => ' /' + x).join('')} — ${tr('pc_cmd_d_' + c.name)}`).join('\n')
   }
 
   async function send() {
-    if (busy || (!text.trim() && !atts.length)) return
+    if (busy || (!line.trim() && !atts.length)) return
     // A /command, in any room: worked here, never sent as a message.
-    if (text.trim().startsWith('/')) {
-      const line = text.trim()
-      setText(''); setAt(null)
-      setNotice(await command(line))
+    if (line.trim().startsWith('/')) {
+      const l = line.trim()
+      setText(''); setTag(''); setAt(null)
+      setNotice(await command(l))
       return
     }
     setNotice('')
@@ -475,6 +472,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   // @ completion: the room's members (and agent / all where they mean something).
   const onText = (e) => {
     const v = e.target.value
+    if (!tag && /^\/\S+\s/.test(v) && cmdOf(v.slice(1).split(/\s/)[0])) { setLine(v); setAt(null); return }
     setText(v)
     const m = /(^|\s)@([^\s@]*)$/.exec(v.slice(0, e.target.selectionStart))
     setAt(m ? { from: e.target.selectionStart - m[2].length - 1, q: m[2].toLowerCase(), i: 0 } : null)
@@ -494,19 +492,20 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   // While a /command is typed: the commands (or its options) that fit, and for /report what
   // will be sent — so it is plain before Enter whether the command is right.
   const cmdPicks = useMemo(() => {
-    const t = text
+    const t = line
     if (!t.startsWith('/') || t.includes('\n')) return []
     const m = /^\/(\S*)(\s+(\S*))?$/.exec(t)
     if (!m) return []
-    if (m[2] === undefined) return CMDS.filter((c) => c.name.startsWith(m[1].toLowerCase()))
+    const q = m[1].toLowerCase()
+    if (m[2] === undefined) return CMDS.filter((c) => [c.name, ...(c.alias || [])].some((a) => a.startsWith(q)))
       .map((c) => ({ key: c.name, fill: '/' + c.name + (c.opts || c.more ? ' ' : ''), label: tr('pc_cmd_d_' + c.name) }))
-    const c = CMDS.find((x) => x.name === m[1].toLowerCase())
+    const c = CMDS.find((x) => x.name === cmdOf(q))
     return (c?.opts || []).filter((o) => o.startsWith((m[3] || '').toLowerCase()) && o !== m[3])
       .map((o) => ({ key: `${c.name} ${o}`, fill: `/${c.name} ${o}${c.more ? ' ' : ''}`, label: tr(`pc_opt_${c.name}_${o}`) }))
-  }, [text])
+  }, [line])
   useEffect(() => { setCmdI(0) }, [cmdPicks.length])
-  const reportPreview = /^\/(issue|report)\s+\S/.test(text) ? parseReport(text) : null
-  const fill = (p) => { setText(p.fill); setTimeout(() => { const el = inputRef.current; el?.focus(); el?.setSelectionRange(p.fill.length, p.fill.length) }, 0) }
+  const reportPreview = tag === 'issue' && text.trim() ? parseReport(line) : null
+  const fill = (p) => { setLine(p.fill); setTimeout(() => { const el = inputRef.current; const n = el?.value.length || 0; el?.focus(); el?.setSelectionRange(n, n) }, 0) }
 
   const onKey = (e) => {
     if (cmdPicks.length && !e.nativeEvent.isComposing) {
@@ -514,7 +513,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         e.preventDefault(); setCmdI((i) => (i + (e.key === 'ArrowDown' ? 1 : cmdPicks.length - 1)) % cmdPicks.length); return
       }
       const p = cmdPicks[Math.min(cmdI, cmdPicks.length - 1)]
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && p.fill.trim() !== text.trim())) { e.preventDefault(); fill(p); return }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && p.fill.trim() !== line.trim())) { e.preventDefault(); fill(p); return }
     }
     if (picks.length && !e.nativeEvent.isComposing) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -524,12 +523,14 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       }
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(picks[Math.min(at.i, picks.length - 1)]); return }
     }
+    // Backspace at the start of an empty input takes the label off, back to the typed command.
+    if (e.key === 'Backspace' && tag && !text && e.target === inputRef.current) { e.preventDefault(); setLine('/' + tag); return }
     if (e.key === 'PageUp') { e.preventDefault(); older(); return }
     if (e.key === 'PageDown') { e.preventDefault(); newer(); return }
     if (e.key === 'Escape') {
       // Ours, not the portal's: the portal would read it as command mode.
       e.preventDefault(); e.stopPropagation()
-      if (cmdPicks.length && text.length > 1) setText('/'); else if (at) setAt(null); else if (picking) setPicking(false); else if (reply) setReply(null); else if (thread) setThread(null); else onClose?.()
+      if (tag) { setTag(''); setText('') } else if (cmdPicks.length && text.length > 1) setText('/'); else if (at) setAt(null); else if (picking) setPicking(false); else if (reply) setReply(null); else if (thread) setThread(null); else onClose?.()
       return
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
@@ -597,7 +598,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       <div className="pc-list" ref={listRef}>
         {view.length === 0 && <div className="pc-line pc-empty">{tr('pc_empty', roomLabel(room))}</div>}
         {view.map((m) => (m.local
-          ? <div key={m.id} className="pc-group"><div className="pc-line pc-local"><Icon name="info" size={12} /><span className="pc-text">{m.text}</span><span className="pc-side"><span className="pc-time">{m.time}</span></span></div></div>
+          ? <div key={m.id} className="pc-group"><div className="pc-line pc-local"><Icon name="info" size={12} />
+            <span className="pc-text"><Refs text={m.text} />
+              {m.issue != null && <> <a href={`#issue-P${m.issue}`} className="pc-ref" onClick={(e) => { e.preventDefault(); openIssue({ id: m.issue }) }}>{tr('pc_issue_open')}</a></>}
+            </span><span className="pc-side"><span className="pc-time">{m.time}</span></span></div></div>
           : strip(m, false)))}
       </div>
       <div className="pc-input">
@@ -610,8 +614,25 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             <button type="button" className="pc-room" onClick={older} title="PageUp">↑ {tr('pc_older')}</button>
           )}
           {skip > 0 && <button type="button" className="pc-room" onClick={newest}>↓ {tr('pc_newest')}</button>}
-          <span className="pc-hint">{tr('pc_hint')}</span>
+          <button type="button" className={`pc-icon pc-end${layOpen ? ' on' : ''}`} onClick={() => setLayOpen((o) => !o)} title={tr('pc_lay')}><Icon name="sliders" size={13} /></button>
         </div>
+        {layOpen && (
+          <div className="pc-lay">
+            <span className="pc-lay-k">{tr('pc_lay_pos')}</span>
+            <span className="pc-corners">{['hk', 'lk', 'hj', 'lj'].map((p) => (
+              <button key={p} type="button" className={lay.pos === p ? 'on' : ''} title={tr('pc_opt_move_' + p)}
+                onClick={() => setLay((l) => ({ ...l, pos: p }))}><i className={'c-' + p} /></button>
+            ))}</span>
+            <span className="pc-lay-k">{tr('pc_lay_size')}</span>
+            <span className="pc-seg">{OPTS.size.map((o) => (
+              <button key={o} type="button" className={lay.size === o ? 'on' : ''} onClick={() => setLay((l) => ({ ...l, size: o }))}>{tr('pc_opt_size_' + o)}</button>
+            ))}</span>
+            <span className="pc-lay-k">{tr('pc_lay_height')}</span>
+            <span className="pc-seg">{OPTS.height.map((o) => (
+              <button key={o} type="button" className={lay.height === o ? 'on' : ''} onClick={() => setLay((l) => ({ ...l, height: o }))}>{tr('pc_opt_height_' + o)}</button>
+            ))}</span>
+          </div>
+        )}
         {picking && (
           <div className="pc-rooms" role="listbox">
             {(rooms.length ? rooms : [{ key: 'portal' }]).map((r) => (
@@ -671,9 +692,14 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
           ))}</div>
         )}
         <div className="pc-row">
+          {tag && (
+            <span className="pc-cmdtag" title={tr('pc_cmd_d_' + tag)}>/{tag}
+              <button type="button" onClick={() => { setTag(''); setText(''); inputRef.current?.focus() }} title="Esc"><Icon name="x" size={9} /></button>
+            </span>
+          )}
           <textarea ref={inputRef} rows={1} value={text} onChange={onText}
             onPaste={(e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f) } }}
-            placeholder={room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr('pc_ph_system') : tr('pc_ph_project')} />
+            placeholder={tag ? tr('pc_cmd_d_' + tag) : room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr('pc_ph_system') : tr('pc_ph_project')} />
           <button type="button" className="pc-icon" onClick={() => fileRef.current?.click()} title={tr('pc_attach')}><Icon name="attach" size={14} /></button>
           <button type="button" className="pc-icon" disabled={busy} onClick={send} title={tr('pc_send')}><Icon name="send" size={14} /></button>
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = '' }} />

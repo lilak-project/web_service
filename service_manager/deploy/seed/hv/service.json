@@ -21,8 +21,8 @@
     "multi_project": false,
     "import_export": true
   },
-  "icon": "lightning",
-  "color": "#e8590c",
+  "icon": "txt:CAEN",
+  "color": "#8E3B5E",
   "label": "CAEN GECO Monitoring",
   "order": 2,
   "autostart": true,

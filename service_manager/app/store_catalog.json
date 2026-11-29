@@ -53,10 +53,13 @@
     {
       "name": "actuator",
       "dir": "actuator_control",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "Actuator Control",
-      "icon": "arrows-left-right",
-      "color": "#1971c2",
+      "icon": "txt:ACTR",
+      "color": "#4B4FA8",
       "needs_kit": false,
       "ko": "SMC JXC91 액추에이터 제어 (EtherNet/IP)",
       "en": "SMC JXC91 actuator control over EtherNet/IP"
@@ -64,6 +67,9 @@
     {
       "name": "actuator_monitoring",
       "dir": "actuator_monitoring",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "Actuator Monitoring",
       "icon": "eye",
@@ -75,10 +81,13 @@
     {
       "name": "hv",
       "dir": "hv_control_monitoring",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "CAEN GECO Monitoring",
-      "icon": "lightning",
-      "color": "#e8590c",
+      "icon": "txt:CAEN",
+      "color": "#8E3B5E",
       "needs_kit": false,
       "ko": "CAEN HV 크레이트 스냅샷",
       "en": "CAEN HV crate readout and snapshot archive"
@@ -86,10 +95,13 @@
     {
       "name": "vacuum",
       "dir": "vacuum_monitoring",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "Vacuum Monitoring",
-      "icon": "gauge",
-      "color": "#099268",
+      "icon": "txt:VAC",
+      "color": "#4B4FA8",
       "needs_kit": false,
       "ko": "진공 게이지 측정과 CSV 기록",
       "en": "Vacuum gauge readout, logged to CSV"
@@ -109,10 +121,13 @@
     {
       "name": "minicom",
       "dir": "minicom_monitoring",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "minicom Monitoring",
-      "icon": "terminal",
-      "color": "#868e96",
+      "icon": "txt:MINI",
+      "color": "#4B4FA8",
       "needs_kit": false,
       "ko": "CoBo 콘솔 트리거 레이트",
       "en": "CoBo console trigger rate from the capture file"
@@ -120,10 +135,13 @@
     {
       "name": "mte_control",
       "dir": "mte_control",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "MTE Control",
-      "icon": "pulse",
-      "color": "#d6336c",
+      "icon": "txt:MTE",
+      "color": "#4B4FA8",
       "needs_kit": false,
       "ko": "MTE DAQ 제어 — 런을 소유하고 elog 에 push",
       "en": "MTE DAQ control — owns the run, pushes to elog"
@@ -131,6 +149,9 @@
     {
       "name": "mte_monitoring",
       "dir": "mte_monitoring",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "MTE Monitoring",
       "icon": "eye",
@@ -142,10 +163,13 @@
     {
       "name": "ganil_daq_monitoring",
       "dir": "ganil_daq_monitoring",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "GANIL DAQ Monitoring",
-      "icon": "database",
-      "color": "#7048e8",
+      "icon": "txt:GANL",
+      "color": "#8E3B5E",
       "needs_kit": false,
       "ko": "GANIL 런컨트롤 감시 — elog 메인 시스템",
       "en": "Watches GANIL run control — elog main system"
@@ -153,10 +177,13 @@
     {
       "name": "compass_monitoring",
       "dir": "compass_monitoring",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "COMPASS DAQ Monitoring",
-      "icon": "chart-line",
-      "color": "#0ca678",
+      "icon": "txt:COMP",
+      "color": "#8E3B5E",
       "needs_kit": false,
       "ko": "CoMPASS DAQ 감시 (ssh 로 원격 호스트)",
       "en": "CoMPASS DAQ watcher (remote host over ssh)"
@@ -164,10 +191,13 @@
     {
       "name": "dummy_daq",
       "dir": "dummy_daq",
+      "pip": [
+        "../lilak_daq"
+      ],
       "repo": "",
       "label": "Dummy DAQ",
-      "icon": "flask",
-      "color": "#7048e8",
+      "icon": "txt:DMMY",
+      "color": "#8E3B5E",
       "needs_kit": false,
       "ko": "가짜 DAQ 시험대 — 빔 없이 elog 로깅 체인 점검",
       "en": "Stand-in DAQ rig — exercise the elog chain without a beam"
@@ -187,7 +217,8 @@
         "inventory",
         "note",
         "project_manager",
-        "inbox"
+        "inbox",
+        "data_viewer"
       ],
       "pip": [
         "rackstore"

@@ -103,32 +103,97 @@ export function McpTokens({ onChanged }) {
           <span style={fieldMuted}>{tr('p_mcp_once')}</span>
         </Field>
       )}
-      {(rows || []).map((t) => (
-        <Field key={t.id} label={t.name}>
-          {state(t)}
-          <Pill>{t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')}</Pill>
-          {edit?.id === t.id
-            ? <>
-                <ScopePick id={`mcp-scope-${t.id}`} opts={opts} value={edit.scope} onChange={(scope) => setEdit({ ...edit, scope })} />
-                <Button variant="primary" onClick={rescope}>{tr('p_save')}</Button>
-                <Button variant="secondary" onClick={() => setEdit(null)}>{tr('p_cancel')}</Button>
-              </>
-            : !t.revoked && <Button variant="secondary" onClick={() => setEdit({ id: t.id, scope: t.scope_label || '' })}>{tr('p_mcp_scope_edit')}</Button>}
-          <span style={fieldMuted}>{t.scope_label || tr('p_mcp_all')} · {t.owner} · {tr('p_mcp_until')} {t.expires_at.slice(0, 10)} · {tr('p_mcp_used')} {day(t.last_used_at)}</span>
-          {!t.revoked && (sure === t.id
-            ? <>
-                <Button variant="primary" onClick={() => revoke(t.id)}>{tr('p_mcp_revoke_confirm')}</Button>
-                <Button variant="secondary" onClick={() => setSure(null)}>{tr('p_cancel')}</Button>
-              </>
-            : <Button variant="secondary" onClick={() => setSure(t.id)}>{tr('p_mcp_revoke')}</Button>)}
-        </Field>
-      ))}
+      {/* One block a token, in words: what it is, where it reaches and whose it is, when it lapses
+          and was last used. Spread over lines rather than squeezed into one. */}
+      {(rows || []).length > 0 && (
+        <div style={{ gridColumn: '1 / -1', padding: 0, display: 'block', color: 'inherit' }}>
+          {rows.map((t) => {
+            const reach = t.scope_label ? `${opts.find(([k]) => k === t.scope_label)?.[1] || t.scope_label} (${t.scope_label})` : tr('p_mcp_all')
+            return (
+              <div key={t.id} className="set-row" style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 12px', alignItems: 'start',
+                opacity: t.revoked ? 0.65 : 1 }}>
+                <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <b className="mono" style={{ fontWeight: 'var(--rack-weight, 600)' }}>{t.name}</b>
+                  {state(t)}
+                  <Pill>{t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')}</Pill>
+                </span>
+                <span style={{ display: 'inline-flex', gap: 6, gridRow: 'span 3' }}>
+                  {!t.revoked && edit?.id !== t.id && sure !== t.id && <>
+                    <Button variant="secondary" onClick={() => setEdit({ id: t.id, scope: t.scope_label || '' })}>{tr('p_mcp_scope_edit')}</Button>
+                    <Button variant="dangerSoft" onClick={() => setSure(t.id)}>{tr('p_mcp_revoke')}</Button>
+                  </>}
+                  {sure === t.id && <>
+                    <Button variant="primary" onClick={() => revoke(t.id)}>{tr('p_mcp_revoke_confirm')}</Button>
+                    <Button variant="secondary" onClick={() => setSure(null)}>{tr('p_cancel')}</Button>
+                  </>}
+                </span>
+                {edit?.id === t.id
+                  ? <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <ScopePick id={`mcp-scope-${t.id}`} opts={opts} value={edit.scope} onChange={(scope) => setEdit({ ...edit, scope })} />
+                      <Button variant="primary" onClick={rescope}>{tr('p_save')}</Button>
+                      <Button variant="secondary" onClick={() => setEdit(null)}>{tr('p_cancel')}</Button>
+                    </span>
+                  : <span className="sub">{tr('p_mcp_say_reach', reach)} · {tr('p_mcp_say_owner', t.owner)}</span>}
+                <span className="sub">{tr('p_mcp_until')} {t.expires_at.slice(0, 10)} · {tr('p_mcp_used')} {day(t.last_used_at)}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
     </Panel>
   )
 }
 
 // Manager-only: the managed-service port window. Widening it lets more sessions
 // run at once (each launched service claims one loopback port from this range).
+// Start this portal on its own: a LaunchAgent on a Mac (next login), a systemd user unit on
+// Linux without sudo (next boot). A system unit or Docker is shown, not changed (managed:false).
+function Autostart() {
+  const [a, setA] = useState(null)
+  const fail = (e) => notify(e?.response?.data?.detail || String(e), 'bad')
+  useEffect(() => { launcher.get('/admin/system/autostart').then((r) => setA(r.data)).catch(() => {}) }, [])
+  if (!a?.available) return null
+  const flip = () => launcher.put('/admin/system/autostart', { on: !a.on })
+    .then((r) => { setA(r.data); notify(tr(r.data.on ? 'p_autostart_on_saved' : 'p_autostart_off_saved'), 'ok') }).catch(fail)
+  const mac = a.mode === 'mac'
+  return (
+    <Panel title={tr(mac ? 'p_autostart' : 'p_autostart_boot')}>
+      <Field label={tr(mac ? 'p_autostart_label' : 'p_autostart_label_server')}>
+        {a.on ? <Pill tone="ok">{tr('p_autostart_yes')}</Pill> : <Pill>{tr('p_autostart_no')}</Pill>}
+        {a.managed && <Button variant={a.on ? 'secondary' : 'primary'} onClick={flip}>{tr(a.on ? 'p_autostart_turn_off' : 'p_autostart_turn_on')}</Button>}
+      </Field>
+      <Field label="">{<span style={fieldMuted}>{tr(`p_autostart_hint${mac ? '' : '_' + a.mode}`)}</span>}</Field>
+    </Panel>
+  )
+}
+
+// The autostart services the portal starts again when they die (autostart.watch).
+// Shown so a service the watchdog gave up on is seen, not just logged.
+function Watch() {
+  const [w, setW] = useState(null)
+  useEffect(() => {
+    const load = () => launcher.get('/admin/system/watch').then((r) => setW(r.data)).catch(() => {})
+    load(); const t = setInterval(load, 15000); return () => clearInterval(t)
+  }, [])
+  if (!w?.services?.length) return null
+  const pill = (r) => r.running ? <Pill tone="ok">{tr('p_watch_up')}</Pill>
+    : r.stopped_by_hand ? <Pill>{tr('p_watch_stopped')}</Pill>
+    : r.gave_up ? <Pill tone="bad">{tr('p_watch_gave_up')}</Pill>
+    : <Pill tone="warn">{tr('p_watch_down')}</Pill>
+  return (
+    <Panel title={tr('p_watch')} hint={w.paused ? tr('p_watch_paused') : ''}>
+      {w.services.map((r) => (
+        <Field key={r.key} label={r.key}>
+          {pill(r)}
+          {r.revived > 0 && <span style={fieldMuted}>{tr('p_watch_revived', r.revived)}</span>}
+          {r.last_error && <span style={{ ...fieldMuted, color: 'var(--dock-danger-text)' }}>{r.last_error}</span>}
+        </Field>
+      ))}
+      <Field label="">{<span style={fieldMuted}>{tr('p_watch_hint', w.every)}</span>}</Field>
+    </Panel>
+  )
+}
+
 export default function SystemAdmin() {
   const { lang } = useLang()
   const [d, setD] = useState(null)          // server status
@@ -168,6 +233,8 @@ export default function SystemAdmin() {
 
   return (
     <>
+      <Autostart />
+      <Watch />
       <Panel title={tr("p_service_port_pool")} hint={msg}
         right={<Button variant="secondary" onClick={load}>{tr("p_refresh")}</Button>}>
         <Field label={tr("p_in_use")}>

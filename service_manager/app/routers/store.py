@@ -81,7 +81,7 @@ def _stream(job_id: str, argv: list[str], cwd: Optional[Path] = None,
     if "/" in argv[0]:
         env["PATH"] = os.path.dirname(argv[0]) + os.pathsep + env.get("PATH", "")
     try:
-        proc = subprocess.Popen(argv, cwd=str(cwd) if cwd else None, env=env,
+        proc = subprocess.Popen(argv, cwd=str(cwd) if cwd else None, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, bufsize=1)
         assert proc.stdout is not None
@@ -170,9 +170,14 @@ def _pip_install(job_id: str, repo_dir: Path, entry: dict) -> bool:
     (the venv that spawns managed backends). Missing file = nothing to do."""
     req = next((p for p in (repo_dir / "requirements.txt", repo_dir / "backend" / "requirements.txt")
                 if p.exists()), None)
-    # A bundle's own Python packages (lilak_rack's `rackstore`), installed in place.
+    # A bundle's own Python packages (lilak_rack's `rackstore`), installed in place; or a
+    # shared one beside it (`../lilak_daq`, which every DAQ service imports).
     for pkg in entry.get("pip", []):
-        if _stream(job_id, [sys.executable, "-m", "pip", "install", "-q", "-e", str(repo_dir / pkg)]) != 0:
+        path = (repo_dir / pkg).resolve()
+        if not (path / "pyproject.toml").exists() and not (path / "setup.py").exists():
+            _log(job_id, f"! 파이썬 패키지 {pkg}가 없습니다 ({path}) — web_service에 그 폴더가 있어야 합니다")
+            return False
+        if _stream(job_id, [sys.executable, "-m", "pip", "install", "-q", "-e", str(path)]) != 0:
             return False
     if req is None:
         _log(job_id, "· requirements 없음 — pip 생략")

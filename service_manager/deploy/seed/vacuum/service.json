@@ -18,8 +18,8 @@
     "multi_project": false,
     "import_export": true
   },
-  "icon": "gauge",
-  "color": "#099268",
+  "icon": "txt:VAC",
+  "color": "#4B4FA8",
   "label": "Vacuum Monitoring",
   "order": 3,
   "autostart": true,
