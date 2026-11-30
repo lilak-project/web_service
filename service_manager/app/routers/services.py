@@ -38,10 +38,18 @@ def _is_admin(user: models.User) -> bool:
     return user.role == "manager"
 
 
+def first_visibility(name: str) -> int:
+    """Who sees a service the portal meets for the first time: its manifest may ask for
+    PRIVATE, PROTECTED or ADMIN (`"visibility": 1`, e.g. a service for one group only).
+    Never PUBLIC — that stays a manager's choice. Later the row decides, not the manifest."""
+    v = registry.read_manifest(name).get("visibility")
+    return v if v in (models.VIS_PRIVATE, models.VIS_PROTECTED, models.VIS_ADMIN) else DEFAULT_VISIBILITY
+
+
 def get_or_create_service(db: Session, name: str, kind: str = "elog") -> Service:
     svc = db.query(Service).filter(Service.name == name).first()
     if svc is None:
-        svc = Service(name=name, kind=kind, visibility=DEFAULT_VISIBILITY)
+        svc = Service(name=name, kind=kind, visibility=first_visibility(name))
         db.add(svc)
         db.flush()
     return svc
