@@ -36,3 +36,6 @@
 # python packaging leftovers
 **/*.egg-info/
 /lilak_portal_auth/build/
+
+# retired service folders kept aside (not in git)
+/_archive/
