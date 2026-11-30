@@ -83,6 +83,12 @@ if [ "$PRUNE" -eq 1 ]; then
   "${DOCKER[@]}" image prune -f
 fi
 
+# Every build leaves ~6-7 GB of BuildKit cache (the frontend stage reruns after
+# any change); keep only the last three days. A failed prune never fails the build.
+echo "==> Pruning build cache older than 72h"
+"${DOCKER[@]}" builder prune -f --filter until=72h >/dev/null \
+  || echo "warning: docker builder prune failed (build is fine)" >&2
+
 echo "==> Current status"
 "${DOCKER[@]}" compose "${PROFILE_ARGS[@]}" ps
 

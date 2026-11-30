@@ -6,8 +6,8 @@ import { Panel, Row, Pill } from './Field'
 import StoreView from './StoreView'
 import RackView from './RackView'
 import DataView from './DataView'
+import { cardKey, projectRowHidden } from './groupcards'
 
-const cardKey = (c) => (c.builtin ? '@' + c.builtin : c.project_card ? `${c.name}/${c.project_card}` : c.name)
 
 /**
  * HomeView — what the panel shows when nothing is open: a search first, the
@@ -56,7 +56,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
     if (!c.multi_project) rows.push({ ...base, key: c.name, proj: '', running: !!c.running, enter: c.can_enter !== false })
     else for (const p of projs[c.name] || []) {
       const own = c.project_card && groupOf[`${c.name}/${p.name}`]     // each project card has its own group
-      if (own?.hidden) continue
+      if (own?.hidden || projectRowHidden(c, p, cards)) continue      // a card hidden from the bar is not on Home either
       rows.push({ ...base, ...(c.project_card ? { group: groupName(own), gid: own?.id || '', ckey: `${c.name}/${p.name}` } : {}), key: `${c.name}/${p.name}`, proj: p.name, label: p.label,
         // The name the sidebar shows: the project card's (with this account's own name for it), else the project's.
         shown: (cards || []).find((x) => x.name === c.name && x.project_card === p.name)?.label || p.label || p.name, running: !!p.running, enter: !!p.can_enter })

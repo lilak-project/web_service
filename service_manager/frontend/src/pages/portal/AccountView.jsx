@@ -20,6 +20,7 @@ import GroupMark from './GroupMark'
 import ExpandBox from './ExpandBox'
 import PasskeysPanel from './PasskeysPanel'
 import HomePlace from './HomePlace'
+import NewAccount from './NewAccount'
 
 const LANG_NAMES = { ko: '한국어', en: 'English', ja: '日本語', zh: '中文' }
 
@@ -446,6 +447,7 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
   const Accounts = (
     <>
       {Requests}
+      <NewAccount onMade={load} />
       <Panel bare title={tr("p_accounts")} hint={`${shownUsers.length}`}
         right={
           <Select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} style={{ ...input, maxWidth: 200 }}>

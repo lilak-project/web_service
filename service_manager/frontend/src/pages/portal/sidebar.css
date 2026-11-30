@@ -469,59 +469,8 @@
    the one thing that says where you are vanished exactly when the screen was
    too small to find your way back. */
 
-/* ── group bands ─────────────────────────────────────────────────────────── */
-/* The band covers the bar's full width, gutters included: an indented box made
-   the collapsed 64px bar wider, which is why the strip won. */
-/* The whole group is one tinted region spanning the bar's full width, gutters
-   included, and its cards sit INSIDE it. Tinting only the title read as a
-   heading with some indented rows under it, not as a container. */
-.pl-group {
-  flex: 0 0 auto;
-  /* The bottom margin is what tells a band's last card from the first loose one
-     below it — without it the two rows read as one list. */
-  margin: 4px -10px 6px;
-  padding-bottom: 10px;
-  /* The site's ground: the same as a rack service's and NEON's behind their panels. */
-  background: var(--pl-ground, #f4f4f9);
-  border: 0 solid var(--divider);
-  border-top-width: 1px;
-  border-bottom-width: 1px;
-}
-.pl-band { flex: 0 0 auto; }
-/* The 24px caret box is centred on x=32 too (the band starts at x=0). */
-/* Shorter than a card on purpose: the title is a label for the band, not another
-   row in it. (The height is the same in both bar widths — changing it per state
-   is what once made every icon below jump as the bar opened.) */
-.pl-grp {
-  display: flex; align-items: center; gap: 8px;
-  width: 100%; height: 32px; padding: 0 20px 0 20px;
-}
-/* The box stays put and only the caret inside it turns, so the title does not
-   shift as a group opens. */
-.pl-gchev {
-  flex-shrink: 0;
-  width: 24px; height: 24px;
-  display: grid; place-items: center;
-  transition: transform .12s;
-}
-.pl-gchev.open { transform: rotate(90deg); }
-.pl-grp .pl-txt { font-weight: var(--rack-weight, 500); color: var(--dock-text-secondary); }
+/* ── group card count (#55 group cards are at the end of this file) ───────── */
 .pl-gcount { flex-shrink: 0; font-size: var(--fs-tiny); font-family: var(--font-mono); color: var(--dock-text-muted); }
-.pl-grp:focus-visible { outline: none; }
-.pl-grp:focus-visible .pl-gchev {
-  border-radius: var(--radius-md, 3px);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, .35);
-}
-/* Collapsed: drop the fill, keep the top rule and the caret box so groups can
-   still be opened from the 64px bar. COLOURS only — changing the padding here
-   made a shut group a different height in the two states, so every icon below it
-   jumped as the bar opened. */
-.pl-root.mini .pl-group { background: transparent; border-bottom-color: transparent; }
-.pl-root.mini .pl-grp .pl-txt, .pl-root.mini .pl-gcount { opacity: 0; pointer-events: none; }
-
-/* A group's members are not indented — only projects are. The padding puts them
-   back on the nav's 10px gutter, which the full-bleed region gave up. */
-.pl-projs.pl-gitems { margin: 0; padding: 0 10px; }
 
 /* ── level 2: the settings bar ───────────────────────────────────────────── */
 /* The same geometry as the service bar — 10px gutters, 4px gaps — on a deeper
@@ -670,14 +619,6 @@
   background: #7c3aed;
 }
 .pl-card.off { opacity: .5; }
-.pl-group.drop { background: var(--dock-info-bg); }
-/* A share set's band refuses a dragged card: tinted, with an X over its title. */
-.pl-group.nodrop { background: var(--dock-danger-bg); position: relative; }
-.pl-group.nodrop::after {
-  content: "✕"; position: absolute; top: 4px; right: 14px;
-  font-size: var(--fs-plate); font-weight: 700; color: var(--dock-danger-text);
-  pointer-events: none;
-}
 .pl-gempty {
   margin: 2px 0 2px;
   padding: 10px; text-align: center;
@@ -723,21 +664,16 @@
    manage mode. A tint was tried twice (amber, then lilac) and neither earned
    its place: recolouring the whole bar is a lot of noise for a state the manage
    bar at the top, the grips and the open bands already announce. */
-.pl-root.managing .pl-card,
-.pl-root.managing .pl-group { border-style: dashed; }
+.pl-root.managing .pl-card { border-style: dashed; }
 
 /* Manage mode: what you are editing. The dashed edges say "everything here is
    editable", so the one you picked has to say more than that — a solid edge in
-   the mode's own violet, on the card and on the band alike. */
-.pl-root.managing .pl-card.on,
-.pl-root.managing .pl-group.on {
+   the mode's own violet, on a service's card and a group's alike. */
+.pl-root.managing .pl-card.on {
   border-style: solid;
   border-color: #7c3aed;
   box-shadow: 0 0 0 1px #7c3aed;
 }
-/* A band runs the bar's full width, so it is drawn with top and bottom rules
-   only — the picked one needs the sides as well to read as one box. */
-.pl-root.managing .pl-group.on { border-left-width: 1px; border-right-width: 1px; }
 
 /* Signed out: the panel is the login card, centred on the same ground the rest
    of the portal's own pages use. */
@@ -812,19 +748,9 @@
 .pl-b2tray:has(> svg) { flex-direction: row; align-items: flex-start; gap: 8px; padding: 9px 11px; }
 .pl-b2tray.live { border-color: var(--dock-border-focus); }
 .pl-b2tray.over { border-color: var(--dock-border-focus); background: rgba(59, 130, 246, .08); }
-.pl-b2chip {
-  display: flex; align-items: center; gap: 8px; padding: 3px;
-  border: 1px solid var(--divider); background: var(--bg-primary, #fff);
-  color: var(--dock-text-primary); cursor: grab;
-}
-.pl-b2chip .pl-av { width: 24px; height: 24px; }
+.pl-b2chip { cursor: grab; }   /* a .pl-card: the same card as the group list's */
 .pl-b2chip.dragging, .pl-card.parked { opacity: .4; }
 
-/* A band being moved: the line goes along the edge it would land against. */
-.pl-group.gbefore { box-shadow: 0 -3px 0 #7c3aed; }
-.pl-group.gafter { box-shadow: 0 3px 0 #7c3aed; }
-.pl-group.off, .pl-group.dragging { opacity: .5; }
-.pl-root.managing .pl-band[draggable="true"] { cursor: grab; }
 
 /* The account's "compact" service bar (data-portal-bar on <html>, set from its
    preferences): narrower, tighter cards, the host over the build in place of
@@ -888,7 +814,6 @@
 /* A group made from a share set: a small link mark beside its name. */
 .pl-gset { display: inline-flex; align-items: center; flex-shrink: 0; margin-left: 2px; color: var(--accent, #2563eb); }
 .pl-root.mini .pl-gset { display: none; }
-.pl-grp .pl-txt { font-weight: 600; }   /* every group name, set-made or not */
 
 /* Beside a NEON page in its dark theme (SidebarPortal `neonDark`), the sidebar
    takes NEON dark's colours, so the bar and the DAQ screen read as one dark
@@ -896,7 +821,7 @@
 /* …and the cover's own pages (home, settings) in the panel, with no frame over
    them: the whole root, so they take the same dark (NEON's greys; the kit's
    dark for the meanings — danger, info, warning). */
-.pl-root.neon-dark .pl-main, .pl-root.neon-dark .pl-bar2 {
+.pl-root.neon-dark .pl-main, .pl-root.neon-dark .pl-bar2, .pl-root.neon-dark .pl-fly {
   --dock-app-bg: #0a0a0f;
   --dock-surface: #12121a;
   --dock-surface-2: #0a0a0f;
@@ -1027,18 +952,8 @@
   box-shadow: inset 0 0 0 2px var(--dock-info-text); background: var(--dock-info-bg) !important; color: var(--dock-text-primary);
 }
 /* The bar (sidebar's mode) or the panel (service's mode) is ringed while its keys are on. */
-.pl-root.cmd .pl-side, .pl-root.cmd .pl-bar2 { box-shadow: inset 0 0 0 2px var(--dock-info-text); }
+.pl-root.cmd .pl-side, .pl-root.cmd .pl-bar2, .pl-root.cmd .pl-fly { box-shadow: inset 0 0 0 2px var(--dock-info-text); }
 .pl-root.svc-cmd .pl-main { box-shadow: inset 0 0 0 2px var(--dock-warning-text, #d97706); }
-/* The mode in words, with its keys: bottom left of the panel, never in the way of a click. */
-.pl-cmdchip {
-  position: fixed; bottom: 14px; z-index: 50; pointer-events: none; max-width: min(560px, calc(100vw - 120px));
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px;
-  font-size: var(--fs-small); background: var(--dock-surface); color: var(--dock-text-secondary);
-  border: 2px solid var(--dock-info-text); border-radius: var(--rack-radius, 0); box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
-}
-.pl-cmdchip b { color: var(--dock-info-text); font-weight: 700; }
-.pl-cmdchip.svc { border-color: var(--dock-warning-text, #d97706); }
-.pl-cmdchip.svc b { color: var(--dock-warning-text, #d97706); }
 /* Which command mode is on, told by the lilak mark alone (no words over the page):
    blue = the sidebar's, amber = the service's. */
 .pl-mark { transition: color .15s; }
@@ -1047,4 +962,69 @@
 .pl-badge.pl-issues { background: #7c3aed; }   /* issues: violet, apart from the inbox's red */
 
 /* vim on in the service in view (the note's editor): the bars step back, the page is where the keys go. */
-.pl-root.vim :is(.pl-side, .pl-bar2) { filter: grayscale(1) opacity(.45); transition: filter .15s; }
+.pl-root.vim :is(.pl-side, .pl-bar2, .pl-fly) { filter: grayscale(1) opacity(.45); transition: filter .15s; }
+
+/* ── group cards (#55) ───────────────────────────────────────────────────────
+   In group mode a group is one card like a service's, its tile the first four of
+   its services in a 2×2 (a grey square where it has none). Pressed, its services
+   stand in a column beside the bar (.pl-fly), over the page. */
+.pl-av.pl-gtile {
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px;
+  place-items: stretch; background: transparent;
+}
+.pl-gtile > i {
+  display: grid; place-items: center; min-width: 0; min-height: 0;
+  border-radius: var(--radius-md, 2px);
+}
+.pl-gtile > i.none { background: var(--dock-surface-3); box-shadow: inset 0 0 0 1px var(--dock-border-default); }
+/* Folded and at rest the rail is grey: the four squares go grey with it. */
+.pl-root.mini .pl-side:not(:hover):not(:focus-within) .pl-nav .pl-av.pl-gtile { background: transparent !important; }
+.pl-root.mini .pl-side:not(:hover):not(:focus-within) .pl-nav .pl-gtile > i {
+  background: color-mix(in srgb, var(--dock-surface-3, #e5e7eb) 62%, var(--dock-text-muted, #6b7280)) !important;
+}
+.pl-gcard .pl-gcount { margin-left: auto; }
+.pl-root.mini .pl-gcard .pl-gcount { display: none; }
+/* Shut, but the service in the panel is one of its own: an edge in the selection colour. */
+.pl-gcard.inside:not(.on) { border-color: var(--dock-border-focus); }
+.pl-gcard.inside:not(.on) .pl-gtile { box-shadow: 0 0 0 2px var(--dock-border-focus); border-radius: var(--radius-md, 3px); }
+/* Dragging in manage mode: a card over a group takes it, a share set's group refuses it. */
+.pl-gcard.drop { background: var(--dock-info-bg); }
+.pl-gcard.nodrop { background: var(--dock-danger-bg); position: relative; }
+.pl-gcard.nodrop::after {
+  content: "✕"; position: absolute; top: 50%; right: 10px; transform: translateY(-50%);
+  font-size: var(--fs-plate); font-weight: 700; color: var(--dock-danger-text); pointer-events: none;
+}
+.pl-gcard.gbefore { box-shadow: 0 -3px 0 #7c3aed; }
+.pl-gcard.gafter { box-shadow: 0 3px 0 #7c3aed; }
+
+/* The open group's column: the second bar's look and width, but laid over the page. */
+.pl-fly {
+  position: absolute; top: 0; bottom: 0; left: var(--fly-left, var(--b2w)); z-index: 3;
+  width: var(--b2w);
+  display: flex; flex-direction: column;
+  background: var(--dock-surface-3);
+  border-right: 1px solid var(--divider);
+  box-shadow: 6px 0 16px rgba(15, 23, 42, .12);
+  animation: pl-fly-in .18s cubic-bezier(.2, .8, .2, 1);
+}
+@keyframes pl-fly-in { from { transform: translateX(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.pl-fly .pl-b2head { gap: 8px; }
+.pl-fly .pl-b2head .pl-gcount { margin-left: auto; }
+/* Folded, the bar's own rules would shrink these cards to the rail's squares. */
+.pl-root.mini .pl-fly .pl-card { background: var(--dock-surface); border-color: var(--dock-border-strong); }
+.pl-root.mini .pl-fly .pl-card.on { border-color: var(--dock-border-focus); }
+.pl-root.mini .pl-fly .pl-row { flex: 1; width: auto; padding: 7px 9px 7px 6px; }
+.pl-root.mini .pl-fly .pl-plist { display: block; }
+/* A phone: the column takes what is left of the screen. */
+@media (max-width: 640px) { .pl-fly { width: auto; right: 0; } }
+
+/* Manage sidebar in group mode: the hide target is one line, and the picked
+   group's cards take the room below it. */
+/* As tall as the empty tray above it (two lines of hint), so the two targets read as a pair. */
+.pl-b2drop.slim { flex: none; min-height: 52px; }
+/* It takes the room left and only its card list scrolls; below 150px the whole bar scrolls instead. */
+.pl-b2grp { flex: 1 1 0; min-height: 150px; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.pl-b2grphead { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 4px; }
+.pl-b2grphead .pl-txt { font-weight: var(--rack-weight, 500); color: var(--dock-text-secondary); }
+.pl-b2grp > .pl-gitems { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.pl-b2grp > .pl-gitems > * { flex-shrink: 0; }

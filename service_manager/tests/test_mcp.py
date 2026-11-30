@@ -1302,6 +1302,32 @@ class Gates(unittest.TestCase):
             self.assertTrue(call(tok, "add_file", **bad)["isError"], bad)
         self.assertTrue(call(self.issue(write=False), "add_file", name="a.svg", text="x")["isError"])
 
+    def test_a_file_on_this_computer_goes_up_once_its_folder_is_approved(self):
+        import os, tempfile
+        from app import config
+        from app.routers import reach
+        tok = self.issue()
+        d = os.path.realpath(tempfile.mkdtemp())
+        for n in ("a.png", "b.png"):
+            Path(d, n).write_bytes(b"\x89PNG")
+        self.assertTrue(call(tok, "add_file", path=f"{d}/a.png")["isError"])      # not approved: refused
+        with reach._lock:
+            r = reach._read()
+            reach._svc(r, "mcp")["paths"].append({"path": d, "status": "approved", "by": "t", "at": 0, "why": ""})
+            reach._write(r)
+        got = json.loads(call(tok, "add_file", path=f"{d}/a.png")["content"][0]["text"])
+        self.assertIn("embed", got)
+        self.assertEqual(self.calls[-1][:2], ("POST", "file"))
+        got = json.loads(call(tok, "add_file", paths=[f"{d}/a.png", f"{d}/b.png"])["content"][0]["text"])
+        self.assertEqual(len(got["files"]), 2)
+        os.makedirs(f"{d}/.hide")
+        Path(d, ".hide", "c.png").write_bytes(b"x")
+        for bad in ({"path": f"{d}/.hide/c.png"}, {"path": f"{d}/none.png"}, {"path": f"{d}/a.png", "text": "x"},
+                    {"paths": [f"{d}/a.png"], "name": "x.png"}, {"path": str(config.DATA_ROOT / "x")},
+                    {"path": f"{d}/../{os.path.basename(d)}/.hide/c.png"}):
+            self.assertTrue(call(tok, "add_file", **bad)["isError"], bad)
+        self.assertTrue(call(self.issue(write=False), "add_file", path=f"{d}/a.png")["isError"])
+
     def test_a_set_is_made_from_a_template_in_one_go(self):
         from app import registry
         for name, m in (("note", {"kind": "note", "capabilities": {"multi_project": True, "tags": True}}),

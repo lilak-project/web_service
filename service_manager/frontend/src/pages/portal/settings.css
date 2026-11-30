@@ -135,7 +135,15 @@
   background: none; border: 0; padding: 0; margin: 0;
   font: inherit; color: inherit; cursor: pointer;
 }
-.set-bar .set-fold svg { transition: transform .2s; flex-shrink: 0; }
+/* The caret is a small framed key, in the text's own colour, so "this folds" and which way
+   it is now read at a glance (it was a thin grey mark that was easy to miss). */
+.set-bar .set-fold svg {
+  transition: transform .2s; flex-shrink: 0;
+  width: 20px; height: 20px; padding: 2px; box-sizing: border-box;
+  border: 1px solid var(--dock-border-strong); background: var(--dock-surface);
+  color: var(--dock-text-primary);
+}
+.set-bar.set-foldbar:hover .set-fold svg { border-color: var(--dock-text-secondary); }
 .set-bar .set-fold.open svg { transform: rotate(90deg); }
 .set-foldbody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .2s ease; }
 .set-foldbody.open { grid-template-rows: 1fr; }
@@ -245,6 +253,33 @@
 /* No card inside a card: the rows revealed under an open record belong to the
    panel that holds the list, so they get no edge of their own. */
 .set-list .set-card { border: 0; border-radius: 0; }
+
+/* ── RecList: records in columns, a line opens to its details (RecList.jsx) ── */
+.rec-list { container-type: inline-size; }
+.rec-list .rec-line { grid-template-columns: var(--rec-cols); gap: 10px; }
+.rec-list .rec-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-list .rec-line[role="button"] { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.rec-list .rec-line[role="button"]:hover { background: var(--dock-surface-2); }
+.rec-list .rec-line[role="button"]:focus-visible { outline: 2px solid var(--dock-border-focus); outline-offset: -2px; }
+.rec-list .rec-caret { color: var(--dock-text-secondary); transition: transform .2s ease; }
+.rec-list .rec.on .rec-caret { transform: rotate(90deg); color: var(--dock-text-primary); }
+.rec-list .rec.dim .rec-line { opacity: .6; }
+.rec-list .rec-body {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 8px 13px 12px 43px;
+  border-top: 1px solid var(--dock-border-default);
+}
+.rec-list .rec-body .acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rec-list .rec-body .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 14px; color: var(--dock-text-secondary); }
+.rec-list .rec-body .facts > :nth-child(even) { color: var(--dock-text-primary); overflow-wrap: anywhere; }
+/* A heading line between records (a service over its paths). */
+.rec-list .rec-group { background: var(--dock-surface-2); font-weight: var(--rack-weight, 600); }
+/* Narrow: the columns marked wide step out, the rest share the line. */
+@container (max-width: 560px) {
+  .rec-list .rec-line { grid-template-columns: var(--rec-cols-narrow); }
+  .rec-list .rec-wide { display: none; }
+  .rec-list .rec-body { padding-left: 13px; }
+}
 
 /* ── the page's own heading and its width ────────────────────────────────── */
 /* The page's name is the same rank as "lilak portal" and "Settings" — the three

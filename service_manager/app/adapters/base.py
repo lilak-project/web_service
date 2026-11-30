@@ -111,7 +111,25 @@ def stopped_by_hand(key: str) -> bool:
 # later grabs that port, the stale `.port` would proxy to the wrong service.
 # So we also record the spawned PID in a sibling `.pid`; a port is only "ours"
 # if that PID is still alive.
+def valid_pid(pid) -> bool:
+    """A number that can only name one process. 0, -1 and negatives make kill() signal a
+    group or every process, and a too-big one (four .pid values run together) overflows
+    to -1 in a shell's kill: 2026-11-30, every user process on the Mac got SIGTERM."""
+    return isinstance(pid, int) and 1 < pid < 2 ** 31
+
+
+def read_pid(pid_file: Path) -> Optional[int]:
+    """The PID a `.pid` file names, or None when it is missing or not a valid_pid."""
+    try:
+        pid = int(pid_file.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return pid if valid_pid(pid) else None
+
+
 def _pid_alive(pid: int) -> bool:
+    if not valid_pid(pid):
+        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -194,7 +212,7 @@ def _not_the_service(pid: int, port: int, since: Optional[float] = None) -> bool
 
 
 def write_pid(port_file: Path, pid: int) -> None:
-    (port_file.parent / ".pid").write_text(str(pid))
+    (port_file.parent / ".pid").write_text(f"{pid}\n")    # a line: `cat a/.pid b/.pid` stays apart
 
 
 #: How long a `.port` with no `.pid` beside it is taken to be a start in
@@ -246,8 +264,8 @@ def read_running_port(port_file: Path) -> Optional[int]:
         return None
     if pid_file.exists():
         try:
-            pid = int(pid_file.read_text().strip())
-            if not _pid_alive(pid) or _not_the_service(pid, port, pid_file.stat().st_mtime):
+            pid = read_pid(pid_file)
+            if pid is None or not _pid_alive(pid) or _not_the_service(pid, port, pid_file.stat().st_mtime):
                 _clear()
                 return None
         except Exception:

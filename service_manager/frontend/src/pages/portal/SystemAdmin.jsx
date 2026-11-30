@@ -4,6 +4,7 @@ import { launcher } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Field, FieldActions, Pill, fieldInput, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
+import RecList from './RecList'
 
 const input = { ...fieldInput, width: 100 }
 
@@ -103,41 +104,49 @@ export function McpTokens({ onChanged }) {
           <span style={fieldMuted}>{tr('p_mcp_once')}</span>
         </Field>
       )}
-      {/* One block a token, in words: what it is, where it reaches and whose it is, when it lapses
-          and was last used. Spread over lines rather than squeezed into one. */}
-      {(rows || []).length > 0 && (
+      {/* One line a token in columns; opened, its reach in full and the buttons (as the inbox's list). */}
+      {rows && (
         <div style={{ gridColumn: '1 / -1', padding: 0, display: 'block', color: 'inherit' }}>
-          {rows.map((t) => {
-            const reach = t.scope_label ? `${opts.find(([k]) => k === t.scope_label)?.[1] || t.scope_label} (${t.scope_label})` : tr('p_mcp_all')
-            return (
-              <div key={t.id} className="set-row" style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 12px', alignItems: 'start',
-                opacity: t.revoked ? 0.65 : 1 }}>
-                <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <b className="mono" style={{ fontWeight: 'var(--rack-weight, 600)' }}>{t.name}</b>
-                  {state(t)}
-                  <Pill>{t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')}</Pill>
-                </span>
-                <span style={{ display: 'inline-flex', gap: 6, gridRow: 'span 3' }}>
-                  {!t.revoked && edit?.id !== t.id && sure !== t.id && <>
-                    <Button variant="secondary" onClick={() => setEdit({ id: t.id, scope: t.scope_label || '' })}>{tr('p_mcp_scope_edit')}</Button>
-                    <Button variant="dangerSoft" onClick={() => setSure(t.id)}>{tr('p_mcp_revoke')}</Button>
-                  </>}
-                  {sure === t.id && <>
-                    <Button variant="primary" onClick={() => revoke(t.id)}>{tr('p_mcp_revoke_confirm')}</Button>
-                    <Button variant="secondary" onClick={() => setSure(null)}>{tr('p_cancel')}</Button>
-                  </>}
-                </span>
-                {edit?.id === t.id
-                  ? <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <ScopePick id={`mcp-scope-${t.id}`} opts={opts} value={edit.scope} onChange={(scope) => setEdit({ ...edit, scope })} />
-                      <Button variant="primary" onClick={rescope}>{tr('p_save')}</Button>
-                      <Button variant="secondary" onClick={() => setEdit(null)}>{tr('p_cancel')}</Button>
-                    </span>
-                  : <span className="sub">{tr('p_mcp_say_reach', reach)} · {tr('p_mcp_say_owner', t.owner)}</span>}
-                <span className="sub">{tr('p_mcp_until')} {t.expires_at.slice(0, 10)} · {tr('p_mcp_used')} {day(t.last_used_at)}</span>
-              </div>
-            )
-          })}
+          <RecList cols={[{ label: tr('p_rec_name'), w: 'minmax(0, 1.6fr)' }, { label: tr('p_rec_reach') }, { label: tr('p_rec_owner'), w: 'minmax(0, .8fr)', wide: true },
+            { label: tr('p_rec_expires'), w: 'max-content', wide: true }, { label: tr('p_rec_used'), w: 'max-content', wide: true },
+            { label: tr('p_rec_state'), w: 'max-content' }]}
+            rows={rows.map((t) => {
+              const reach = t.scope_label ? `${opts.find(([k]) => k === t.scope_label)?.[1] || t.scope_label} (${t.scope_label})` : tr('p_mcp_all')
+              return {
+                key: t.id, dim: t.revoked,
+                cells: [<span key="n" className="mono">{t.name}{t.can_write ? ' ✎' : ''}</span>, t.scope_label || tr('p_mcp_all'), t.owner,
+                  t.expires_at.slice(0, 10), day(t.last_used_at), state(t)],
+                detail: (
+                  <>
+                    <div className="facts">
+                      <span>{tr('p_rec_reach')}</span><span>{reach}</span>
+                      <span>{tr('p_rec_access')}</span><span>{t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')}</span>
+                      <span>{tr('p_rec_owner')}</span><span>{t.owner}</span>
+                      <span>{tr('p_rec_expires')}</span><span>{t.expires_at.slice(0, 10)}</span>
+                      <span>{tr('p_rec_used')}</span><span>{day(t.last_used_at)}</span>
+                    </div>
+                    {edit?.id === t.id && (
+                      <div className="acts">
+                        <ScopePick id={`mcp-scope-${t.id}`} opts={opts} value={edit.scope} onChange={(scope) => setEdit({ ...edit, scope })} />
+                        <Button variant="primary" onClick={rescope}>{tr('p_save')}</Button>
+                        <Button variant="secondary" onClick={() => setEdit(null)}>{tr('p_cancel')}</Button>
+                      </div>
+                    )}
+                    {!t.revoked && edit?.id !== t.id && (
+                      <div className="acts">
+                        {sure !== t.id ? <>
+                          <Button variant="secondary" onClick={() => setEdit({ id: t.id, scope: t.scope_label || '' })}>{tr('p_mcp_scope_edit')}</Button>
+                          <Button variant="dangerSoft" onClick={() => setSure(t.id)}>{tr('p_mcp_revoke')}</Button>
+                        </> : <>
+                          <Button variant="primary" onClick={() => revoke(t.id)}>{tr('p_mcp_revoke_confirm')}</Button>
+                          <Button variant="secondary" onClick={() => setSure(null)}>{tr('p_cancel')}</Button>
+                        </>}
+                      </div>
+                    )}
+                  </>
+                ),
+              }
+            })} />
         </div>
       )}
     </Panel>

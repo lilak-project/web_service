@@ -65,20 +65,6 @@
       "en": "SMC JXC91 actuator control over EtherNet/IP"
     },
     {
-      "name": "actuator_monitoring",
-      "dir": "actuator_monitoring",
-      "pip": [
-        "../lilak_daq"
-      ],
-      "repo": "",
-      "label": "Actuator Monitoring",
-      "icon": "eye",
-      "color": "#4c6ef5",
-      "needs_kit": false,
-      "ko": "액추에이터 위치 읽기 전용 미러",
-      "en": "Read-only mirror of the actuator positions"
-    },
-    {
       "name": "hv",
       "dir": "hv_control_monitoring",
       "pip": [
@@ -145,20 +131,6 @@
       "needs_kit": false,
       "ko": "MTE DAQ 제어 — 런을 소유하고 elog 에 push",
       "en": "MTE DAQ control — owns the run, pushes to elog"
-    },
-    {
-      "name": "mte_monitoring",
-      "dir": "mte_monitoring",
-      "pip": [
-        "../lilak_daq"
-      ],
-      "repo": "",
-      "label": "MTE Monitoring",
-      "icon": "eye",
-      "color": "#5f3dc4",
-      "needs_kit": false,
-      "ko": "MTE 카운터 읽기 전용 미러",
-      "en": "Read-only mirror of the MTE counters"
     },
     {
       "name": "ganil_daq_monitoring",

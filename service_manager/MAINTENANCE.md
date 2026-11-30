@@ -74,6 +74,7 @@
 - [ ] 로컬 `run.sh`의 `--reload`(개발용 자동 재시작)는 개발 때만. 공식 운영은 Docker(이미 reload 없음)
 - [x] 맥 포털을 뒤에서 돌릴 때: `nohup ./run.sh < /dev/null > logs/portal.log 2>&1 & disown`. 포털이 띄우는 서비스는 stdin을 `DEVNULL`로 받으므로(테스트 `tests/test_spawn_stdin.py`) 터미널을 닫아도 서비스가 500으로 죽지 않음 (2026-11-29)
 - [x] 일회용 포털(데이터 폴더가 `web_service/data`가 아닌 포털)이 서비스를 켜면, `portal-serve.sh`는 화면을 `<그 데이터 폴더>/_dist/<서비스>`에 따로 빌드해서 그것을 보여 준다. 실서비스의 `dist/`는 다시 빌드하지 않는다. 따로 빌드한 것이 아직 없고 빌드도 실패하면, 실서비스 `dist/`를 읽기만 해서 보여 준다. 쓰는 법은 그대로다(`PORTAL_DATA_ROOT`만 일회용 폴더로). 실서비스에 화면을 내보내려면 서비스 폴더에서 `npm run build`를 직접 한다. 테스트 `tests/test_sandbox_dist.py` (2026-11-29)
+  - 일회용 포털을 끌 때는 그 포트를 듣는 pid(`lsof -nP -t -iTCP:<포트> -sTCP:LISTEN`)만, 명령줄을 확인한 뒤 kill한다. `.pid` 파일을 cat해서 kill에 넘기지 않는다: 2026-11-30 줄바꿈 없이 붙은 값이 -1이 되어 맥의 사용자 프로세스가 전부 죽었다. 포털은 이제 `.pid`를 한 줄로 쓰고, 읽을 때 `1 < pid < 2^31`만 받는다(`tests/test_pid_file.py`)
 - [ ] 쓰지 않는 프로젝트 프로세스를 N분 뒤 자동 종료(지금은 계속 떠 있어 메모리를 먹음)
 - [ ] rack 서비스가 시작할 때마다 `npm run build`: 느리면 시작 시간 초과. 미리 빌드하기
 

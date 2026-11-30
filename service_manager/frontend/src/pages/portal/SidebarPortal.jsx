@@ -20,11 +20,9 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel, MyGroupPanel } from './MyLayoutPanels'
+import { cardKey, firstFour, holdsSel, staysOpen } from './groupcards'
 import './sidebar.css'
 
-/** A card's stable key — the same one the cover and the saved order use, so a
- *  builtin ("@links") and a service ("elog") can share one list. */
-const cardKey = (c) => (c.builtin ? '@' + c.builtin : c.project_card ? `${c.name}/${c.project_card}` : c.name)
 /** The card a selection is on. A service split into project cards has none of its
  *  own: {svc, proj} is the card of that project. */
 const cardAt = (cards, sel) => (cards || []).find((c) => cardKey(c) === sel?.svc)
@@ -110,19 +108,10 @@ function movedOrder(base, key, target, after) {
 const MINI_KEY = 'portal-mini'
 const ARCHIVE_KEY = '#archive'
 const PIN_KEY = 'portal-pin'
-const SHUT_KEY = 'portal-groups-shut'
 const WIDE = 900          // below this the bar collapses on its own
 // Narrow enough that one open bar fills the screen: the bar still stands, it
 // just starts folded and folds again whenever something opens beside it.
 const PHONE = 640
-
-const readSet = (key) => {
-  try { const a = JSON.parse(store.get(key) || '[]'); return new Set(Array.isArray(a) ? a : []) }
-  catch { return new Set() }
-}
-const writeSet = (key, set) => {
-  store.set(key, JSON.stringify([...set]))
-}
 
 /** Every tile is filled with its colour and carries a white glyph; the PICKED one
  *  is told apart by SHAPE — its plate rounds into a circle. A shape survives what
@@ -156,6 +145,23 @@ export function Tile({ icon, color, on, badge, busy }) {
       <Icon name={icon} size={19} weight="fill" color="#fff" />
       {badge > 0 && <b className="pl-badge">{badge > 99 ? '99+' : badge}</b>}
       {busy && <i className="pl-busy" title={tr("p_service_busy")} />}
+    </span>
+  )
+}
+
+/** A group's tile (#55): the first four of its services in a 2×2, a grey square
+ *  for each place it has no service for. Same 30px box as a service's Tile. */
+export function GroupTile({ items, iconFor }) {
+  return (
+    <span className="pl-av pl-gtile">
+      {firstFour(items).map((c, i) => {
+        if (!c) return <i key={i} className="none" />
+        return (
+          <i key={i} style={{ background: c.color || 'var(--dock-text-secondary)' }}>
+            <Icon name={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} size={9} weight="fill" color="#fff" />
+          </i>
+        )
+      })}
     </span>
   )
 }
@@ -468,7 +474,12 @@ export default function SidebarPortal({
   const flat = !groupView
   const saveView = (v) => { setGroupView(v === 'group'); launcher.put('/account/prefs', { homeView: v }).catch(() => {}) }
   const setFlat = (fn) => saveView(fn(flat) ? 'list' : 'group')
-  const [shut, setShut] = useState(() => readSet(SHUT_KEY))
+  // The group open beside the bar (#55): its card key (`#g:<id>`), one at a time, not
+  // remembered. In manage mode it is the group whose cards the manage bar lists.
+  const [fly, setFly] = useState(null)
+  // Where the column stands: the bar's right edge, measured (the bar's width depends on
+  // folded/compact and animates).
+  const [flyLeft, setFlyLeft] = useState(0)
   // Manage mode: the bar becomes editable (drag to arrange, a button to make a
   // group) and picking a card shows its settings in the panel instead of running it.
   const [manage, setManage] = useState(false)
@@ -525,7 +536,6 @@ export default function SidebarPortal({
     // not reveal a list the user last saw minutes ago.
     if (mini) setOpenSvcs(new Set())
   }, [mini])
-  useEffect(() => { writeSet(SHUT_KEY, shut) }, [shut])
   // A restored manage page lights its menu page again (?m=), as when it was opened.
   useEffect(() => { if (manageLink && readMenu()) onSettingsTab?.(readMenu()) }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -616,6 +626,10 @@ export default function SidebarPortal({
   const sendVim = (v) => {
     const w = frameRef.current?.contentWindow
     if (!w) return false
+    // Close the chat and hand the focus to the frame first, inside the user's own keypress:
+    // the note can then focus its editor (Safari blocks a frame taking focus by itself).
+    setChatOpen(false)
+    try { frameRef.current.focus() } catch { /* gone */ }
     w.postMessage({ lilakVim: v }, '*')
     return true
   }
@@ -644,12 +658,21 @@ export default function SidebarPortal({
     return () => { ro.disconnect(); window.removeEventListener('resize', at) }
   }, [chatOpen])
   const sideRef = useRef(null)
+  useEffect(() => {
+    const el = sideRef.current
+    if (!el || !fly) return undefined
+    const at = () => setFlyLeft(Math.round(el.getBoundingClientRect().right))
+    at()
+    const ro = new ResizeObserver(at)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [fly])
   const offRef = useRef(() => {})
   // ── command mode (the user's note "명령모드") ──────────────────────────────
   // Esc once: the SERVICE's command mode (the page in the panel takes the keys;
   // told by `lilak:cmd`). Esc again, or `: the SIDEBAR's — vi keys move a
   // highlight (j/k, gg/G; l into the settings menu, h back), Enter opens it,
-  // Space opens the chat, 1-4 the services opened last, t theme, o/u open/fold
+  // Space opens the chat, 1-4 the services opened last, t theme, u folds
   // every group, 0 the account. ` again folds the bar and leaves.
   const [svcCmd, setSvcCmd] = useState(false)
   const svcCmdRef = useRef(false)
@@ -661,10 +684,11 @@ export default function SidebarPortal({
   const gPending = useRef(0)                           // the first g of gg
   const sideItems = () => [...(sideRef.current?.querySelectorAll('.pl-card[data-key]') || [])].filter((n) => n.offsetParent)
   const menuItems = () => [...(document.querySelectorAll('.pl-bar2 .pl-c2') || [])].filter((n) => n.offsetParent)
+  const flyItems = () => [...(document.querySelectorAll('.pl-fly .pl-card[data-key]') || [])]
   const paint = () => {
     document.querySelectorAll('.cmd-at').forEach((n) => n.classList.remove('cmd-at'))
     const a = at.current
-    const n = a.zone === 'menu' ? menuItems()[a.i] : sideItems().find((x) => x.dataset.key === a.key)
+    const n = a.zone === 'menu' ? menuItems()[a.i] : a.zone === 'fly' ? flyItems()[a.i] : sideItems().find((x) => x.dataset.key === a.key)
     if (n) { n.classList.add('cmd-at'); n.scrollIntoView?.({ block: 'nearest' }) }
   }
   // The bar's fold as it was before either command mode: going back to the
@@ -735,6 +759,12 @@ export default function SidebarPortal({
       // and the keys mean the bar again.
       if (typing) { try { el.blur() } catch { /* gone already */ } }
       if (chatRef.current) { setChatOpen(false); return }   // Esc closes the chat first
+      // An open group (#55) closes next; in command mode the keys go back to its card.
+      if (fly && !manageRef.current) {
+        setFly(null)
+        if (cmd && at.current.zone === 'fly') { at.current = { zone: 'side', key: at.current.key, i: 0 }; setTimeout(paint, 0) }
+        return
+      }
       // From the sidebar's mode Esc goes back to the service's (or out, with none).
       if (cmd) { if (frameRef.current && view === 'service' && cmdReady()) enterSvcCmd(); else { leaveCmd(); restoreFold() } return }
       // A service in the panel takes the first Esc; the second (or none) is the bar's.
@@ -772,11 +802,11 @@ export default function SidebarPortal({
     }
     if (!cmd) return
     const a = at.current
-    const list = a.zone === 'menu' ? menuItems() : sideItems()
-    const idx = a.zone === 'menu' ? a.i : Math.max(0, list.findIndex((n) => n.dataset.key === a.key))
+    const list = a.zone === 'menu' ? menuItems() : a.zone === 'fly' ? flyItems() : sideItems()
+    const idx = a.zone !== 'side' ? a.i : Math.max(0, list.findIndex((n) => n.dataset.key === a.key))
     const go = (i) => {
       const j = Math.max(0, Math.min(list.length - 1, i))
-      if (a.zone === 'menu') at.current = { ...a, i: j }
+      if (a.zone !== 'side') at.current = { ...a, i: j }
       else at.current = { ...a, key: list[j]?.dataset.key || '' }
       paint()
     }
@@ -786,6 +816,19 @@ export default function SidebarPortal({
     if (k === 'j' || k === 'ArrowDown') { e.preventDefault(); go(idx + 1); return }
     if (k === 'k' || k === 'ArrowUp') { e.preventDefault(); go(idx - 1); return }
     if (k === 'G') { e.preventDefault(); go(list.length - 1); return }
+    // On a group's card l (or Enter) opens it beside the bar and the keys go into it; h comes back.
+    if ((k === 'l' || k === 'ArrowRight' || k === 'Enter') && a.zone === 'side' && a.key.startsWith('#g:') && !manage) {
+      e.preventDefault()
+      setFly(a.key)
+      setTimeout(() => { at.current = { zone: 'fly', key: a.key, i: 0 }; paint() }, 0)
+      return
+    }
+    if ((k === 'h' || k === 'ArrowLeft') && a.zone === 'fly') {
+      e.preventDefault()
+      setFly(null)
+      at.current = { zone: 'side', key: a.key, i: 0 }
+      setTimeout(paint, 0); return
+    }
     if ((k === 'l' || k === 'ArrowRight') && a.zone === 'side' && menuItems().length) {
       e.preventDefault()
       const m = menuItems()
@@ -815,8 +858,7 @@ export default function SidebarPortal({
       launcher.put('/account/prefs', { theme: next }).catch(() => {})
       return
     }
-    if (k === 'o') { e.preventDefault(); setShut(new Set()); setTimeout(paint, 0); return }
-    if (k === 'u') { e.preventDefault(); setShut(new Set(bands.map((b) => b.g?.id).filter(Boolean))); setOpenSvcs(new Set()); setTimeout(paint, 0); return }
+    if (k === 'u') { e.preventDefault(); setFly(null); setOpenSvcs(new Set()); setTimeout(paint, 0); return }
     const press = (sel2) => {
       // The whole bar, not the card list: the account card sits outside it, and
       // looking only in .pl-nav found nothing and did nothing.
@@ -868,7 +910,11 @@ export default function SidebarPortal({
     const on = (e) => foldKey.current(e)
     window.addEventListener('keydown', on)
     // A click is you pointing at what you want; the keys are not needed for it.
-    const off = () => { setCmd(false); if (svcCmdRef.current) { setSvcCmd(false); tellCmd(false) } }
+    const off = (e) => {
+      setCmd(false); if (svcCmdRef.current) { setSvcCmd(false); tellCmd(false) }
+      // A press outside the open group (and its card) closes it; managing keeps it.
+      if (!manageRef.current && !e?.target?.closest?.('.pl-fly, .pl-gcard')) setFly(null)
+    }
     offRef.current = off
     window.addEventListener('mousedown', off)
     return () => { window.removeEventListener('keydown', on); window.removeEventListener('mousedown', off) }
@@ -1030,10 +1076,12 @@ export default function SidebarPortal({
   const toggleProj = (name) => setOpenSvcs((o) => {
     const n = new Set(o); n.has(name) ? n.delete(name) : n.add(name); return n
   })
-  const groupOpen = (gid) => !shut.has(gid)
-  const toggleGroup = (gid) => setShut((s) => {
-    const n = new Set(s); n.has(gid) ? n.delete(gid) : n.add(gid); return n
-  })
+  // Picking a service shuts the open group (#55) — not a multi-project service whose
+  // project list just opened inside it.
+  useEffect(() => {
+    if (manageRef.current) return
+    if (!staysOpen(cardAt(cards, sel), sel, view)) setFly(null)
+  }, [sel?.svc, sel?.proj, view])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cards laid out as bands: each group in its order, then whatever belongs to no
   // group. `cards` arrives in the cover's saved order and holds BUILTINS too
@@ -1160,7 +1208,7 @@ export default function SidebarPortal({
       // In the gap between a band's cards the line goes to the nearest gap, not the
       // whole band: only the band's title (or an empty band) means "to its end".
       const cs = e.target.closest?.('.pl-gitems') && [...e.currentTarget.querySelectorAll('.pl-card[data-key]')]
-        .filter((n) => n.closest('.pl-group') === e.currentTarget && !n.parentElement.closest('.pl-card[data-key]'))
+        .filter((n) => n.closest('.pl-b2grp') === e.currentTarget && !n.parentElement.closest('.pl-card[data-key]'))
       if (cs?.length) {
         const c = cs.find((n) => { const r = n.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 })
         return moveDrop(c ? { key: c.dataset.key, after: false } : { key: cs[cs.length - 1].dataset.key, after: true })
@@ -1229,20 +1277,26 @@ export default function SidebarPortal({
   // Holding a card near the bar's top or bottom edge scrolls it — slowly at
   // the rim of the zone, faster toward the edge. The bar is taller than the window.
   const dragging = drag || dragG
+  // The manage bar's group list (#55) scrolls the same way while a card is held over it.
+  const mgListRef = useRef(null)
   useEffect(() => {
     if (!dragging) return
-    const nav = navRef.current
-    if (!nav) return
     const E = 56
-    let v = 0
+    let v = 0, el = null
     const over = (e) => {
-      const r = nav.getBoundingClientRect()
-      const top = e.clientY - r.top, bot = r.bottom - e.clientY
-      v = e.clientX < r.left || e.clientX > r.right ? 0
-        : top > -E && top < E ? -(E - Math.max(top, 0)) / E
-        : bot > -E && bot < E ? (E - Math.max(bot, 0)) / E : 0
+      v = 0; el = null
+      for (const n of [navRef.current, mgListRef.current]) {
+        if (!n) continue
+        const r = n.getBoundingClientRect()
+        if (e.clientX < r.left || e.clientX > r.right) continue
+        const top = e.clientY - r.top, bot = r.bottom - e.clientY
+        // The bar also scrolls from just past its edge; the list only from inside it (the tray sits just above).
+        const out = n === navRef.current ? -E : 0
+        const s = top > out && top < E ? -(E - Math.max(top, 0)) / E : bot > out && bot < E ? (E - Math.max(bot, 0)) / E : 0
+        if (s) { v = s; el = n; break }
+      }
     }
-    const t = setInterval(() => { if (v) nav.scrollTop += v * 7 }, 16)
+    const t = setInterval(() => { if (v && el) el.scrollTop += v * 7 }, 16)
     window.addEventListener('dragover', over)
     return () => { window.removeEventListener('dragover', over); clearInterval(t) }
   }, [dragging])
@@ -1263,7 +1317,7 @@ export default function SidebarPortal({
         if (!dragG) { p.onDragOver?.(e); return }
         if (!movable(g) || gkey(g) === dragG) return
         e.preventDefault(); e.stopPropagation()
-        const r = e.currentTarget.closest('.pl-group').getBoundingClientRect()
+        const r = e.currentTarget.getBoundingClientRect()
         // One gap, one line: "below this band" is said as "above the next one",
         // and a gap next to the dragged band itself is no move, so no line.
         const order = bands.filter((b) => b.g && movable(b.g)).map((b) => gkey(b.g))
@@ -1305,15 +1359,9 @@ export default function SidebarPortal({
   const dropLine = (key, after) =>
     (dropAt?.key === key && !!dropAt.after === after ? <div className="pl-dropline" /> : null)
 
-  // One button, two jobs: while anything is open it closes everything; once
-  // everything is shut it becomes the way back. (Opening deliberately only
-  // reopens the BANDS — reopening every project list too buries the bar.)
-  const bandIds = bands.map((b) => b.g?.id).filter(Boolean)
-  const anyOpen = bandIds.some((id) => !shut.has(id)) || openSvcs.size > 0
-  const foldAll = () => {
-    if (anyOpen) { setShut(new Set(bandIds)); setOpenSvcs(new Set()) }
-    else setShut(new Set())
-  }
+  // Shuts the open group and every project list (#55: groups are not remembered open).
+  const anyOpen = !!fly || openSvcs.size > 0
+  const foldAll = () => { setFly(null); setOpenSvcs(new Set()) }
 
   /** Manage on/off. Leaving it drops back to the empty panel rather than framing
    *  whatever card you happened to be editing.
@@ -1323,6 +1371,7 @@ export default function SidebarPortal({
   const toggleManage = () => {
     leaveSettings()
     setParked([])
+    setFly(null)
     setManage((m) => {
       const next = !m
       setSel(null)
@@ -1368,7 +1417,8 @@ export default function SidebarPortal({
     setManage(p.manage); setSel(p.sel); setView(p.view)
     if (p.view === 'settings') onSettingsTab?.(p.settingsTab)
   }
-  const openManageGroup = (g) => { setSel({ svc: `#g:${g.id}`, proj: '' }); setView('manage') }
+  // …and the manage bar lists its cards (#55).
+  const openManageGroup = (g) => { setSel({ svc: `#g:${g.id}`, proj: '' }); setView('manage'); setFly(gkey(g)) }
 
   const enterLive = () => {
     leaveSettings()
@@ -1507,7 +1557,7 @@ export default function SidebarPortal({
     )
   }
 
-  const serviceCard = (s) => {
+  const serviceCard = (s, inFly = false) => {
     const key = cardKey(s)
     // its key while command mode is on: 1-4 are the services opened last
     const hot = cmd ? [0, 1, 2, 3].findIndex((n) => recentKeyOf(n) === key) : -1
@@ -1522,7 +1572,8 @@ export default function SidebarPortal({
     // The project list is hidden at 64px (.pl-root.mini .pl-plist), so a card
     // marked open while the bar is folded is a card that says it is showing
     // something it is not. One condition drives the chevron AND the list.
-    const listOpen = multi && projOpen(key) && !mini
+    // In the open group's column (#55) the list has room whatever the bar's width.
+    const listOpen = multi && projOpen(key) && (!mini || inFly)
     // Lit when it is in the panel, or when its project list is SHOWN. Not when it
     // is merely in openSvcs: a card with no list (one project nominated, as
     // jobboard) never leaves that set, and stayed lit beside the one in the panel.
@@ -1560,8 +1611,8 @@ export default function SidebarPortal({
               setSel({ svc: key, proj: '' })
               setView('service')
               // Collapsed, the project list is invisible — asking for it expands
-              // the bar rather than doing nothing you can see.
-              if (mini) setMini(false)
+              // the bar rather than doing nothing you can see (the group's column has room).
+              if (mini && !inFly) setMini(false)
               setOpenSvcs((o) => new Set(o).add(key))
             }}>
             {/* Always rendered, opened by manage mode: mounting it moved every
@@ -1588,6 +1639,51 @@ export default function SidebarPortal({
       </div>
     )
   }
+
+  /** A group as one card (#55): its first four services in a 2×2 tile, its name and
+   *  count. Pressed, its services open in a column beside the bar (`fly`); in manage
+   *  mode it opens the group's settings and the manage bar lists its cards. Cards
+   *  dropped on it go into the group; it is dragged by itself to reorder groups. */
+  const groupCard = (g, items) => {
+    const k = gkey(g)
+    const name = g.label || g.name || tr("p_group")
+    // The service in the panel is one of this group's: the card says so while it is shut.
+    const inside = !manage && view === 'service' && holdsSel(items, sel)
+    const picked = manage ? sel?.svc === `#g:${g.id}` : fly === k
+    return (
+      <div key={k} data-key={k} data-gid={g.id}
+        className={`pl-card pl-gcard${picked ? ' on' : ''}${inside ? ' inside' : ''}${manage ? ' mg' : ''}`
+          + `${dropAt?.gid === (g.fixed ? SYSTEM_ID : g.loose ? null : g.id) ? ' drop' : ''}`
+          + `${dropAt?.no === g.id ? ' nodrop' : ''}`
+          + `${dropAt?.band === k ? (dropAt.after ? ' gafter' : ' gbefore') : ''}`
+          + `${g.hidden ? ' off' : ''}${dragG === k ? ' dragging' : ''}`}
+        {...bandDrop(g)} {...bandGrip(g)}>
+        <button type="button" className="pl-row" aria-expanded={!manage ? fly === k : undefined}
+          title={inside ? tr('p_group_inside', name) : undefined}
+          onClick={() => {
+            if (manage) { openManageGroup(g); return }
+            setFly((f) => (f === k ? null : k))
+          }}>
+          <span className={`pl-grip${manage && movable(g) ? ' on' : ''}`} title={tr("p_drag_to_arrange")}>
+            <Icon name="drag-handle" size={14} color="var(--dock-text-muted)" />
+          </span>
+          <GroupTile items={items} iconFor={iconFor} />
+          <span className="pl-txt">{name}</span>
+          {/* Made from a share set (Share sets → Make/Update group): its projects share tags and links. */}
+          {g.share_set && (
+            <span className="pl-gset" title={tr('p_group_from_set', g.share_set)}>
+              <Icon name="link" size={13} weight="bold" />
+            </span>
+          )}
+          <span className="pl-gcount">{items.length > 99 ? '99+' : items.length}</span>
+        </button>
+      </div>
+    )
+  }
+  // The open group's band: its cards for the column beside the bar, or the manage bar's list.
+  const flyBand = fly ? bands.find((b) => b.g && gkey(b.g) === fly) : null
+  // The chat starts past the open group's column (214px, --b2w), not under it.
+  const pcAt = flyBand && !manage ? Math.max(pcLeft, flyLeft + 214 + 8) : pcLeft
 
   /** Manage mode's right side: everything the classic cover shows inside an
    *  opened card, minus the card. A group selected in the bar shows the group's
@@ -1626,6 +1722,16 @@ export default function SidebarPortal({
       </>
     )
   }
+  // The manage bar's hide target: dropped here, a card or a group is hidden (or shown again).
+  const hideTarget = (
+    <div className={`pl-b2drop${flat ? '' : ' slim'}${dragging ? ' live' : ''}${dropAt?.hide ? ' over' : ''}`}
+      onDragOver={(e) => { if (!dragging) return; e.preventDefault(); moveDrop({ hide: true }) }}
+      onDragLeave={() => setDropAt((d) => (d?.hide ? null : d))}
+      onDrop={(e) => { e.preventDefault(); dragG ? hideDroppedG() : hideDropped() }}>
+      <Icon name={dragHidden ? 'eye' : 'eye-off'} size={14} />
+      <span>{tr(dragHidden ? "p_drop_to_show" : "p_drop_a_card_here_to")}</span>
+    </div>
+  )
   const managePanel = (() => {
     // Arranging one's own bar: a card has its own name and can be hidden; a group
     // has a name, can be hidden or removed. Nothing here touches anyone else's.
@@ -1748,10 +1854,10 @@ export default function SidebarPortal({
             }}>
             <Icon name={neonPick === 'dark' ? 'sun' : 'moon'} size={14} color="var(--dock-text-secondary)" />
           </button>
-          <button type="button" className="pl-fold"
-            title={anyOpen ? tr("p_collapse_all") : tr("p_expand_all")}
-            onClick={foldAll}>
-            <Icon name={anyOpen ? 'caret-up' : 'caret-down'} size={14} color="var(--dock-text-secondary)" />
+          {/* Shuts the open group and every project list; nothing open, nothing to do. */}
+          <button type="button" className="pl-fold" disabled={!anyOpen}
+            title={tr("p_collapse_all")} onClick={foldAll}>
+            <Icon name="caret-up" size={14} color="var(--dock-text-secondary)" />
           </button>
         </div>
 
@@ -1770,48 +1876,10 @@ export default function SidebarPortal({
           clearTimeout(th._fade)
           th._fade = setTimeout(() => th.classList.remove('on'), 900)
         }}>
-          {bands.map(({ g, items }) => (g ? (
-            /* A group is one tinted REGION spanning the bar's full width, with its
-               cards inside it — a tinted title alone left the members looking like
-               they had simply been indented under a heading. */
-            <div key={g.id} data-gid={g.id} className={`pl-group${g.fixed || g.loose ? ' auto' : ''}`
-                + `${sel?.svc === `#g:${g.id}` && view === 'manage' ? ' on' : ''}`
-                + `${dropAt?.gid === (g.fixed ? SYSTEM_ID : g.loose ? null : g.id) ? ' drop' : ''}`
-                + `${dropAt?.no === g.id ? ' nodrop' : ''}`
-                + `${dropAt?.band === gkey(g) ? (dropAt.after ? ' gafter' : ' gbefore') : ''}`
-                + `${g.hidden ? ' off' : ''}${dragG === gkey(g) ? ' dragging' : ''}`}
-              {...bandDrop(g)}>
-              <div className="pl-band" {...bandGrip(g)}>
-                <button type="button" className="pl-grp"
-                  onClick={() => (manage ? openManageGroup(g) : toggleGroup(g.id))}>
-                  {/* Manage mode forces every band open (you cannot drop into a
-                      band you cannot see), so the caret has to say so too. */}
-                  <span className={`pl-gchev${groupOpen(g.id) || (manage) ? ' open' : ''}`}>
-                    <Icon name="caret-right" size={14} weight="bold" color="var(--dock-text-secondary)" />
-                  </span>
-                  <span className="pl-txt">{g.label || g.name || tr("p_group")}</span>
-                  {/* Made from a share set (Share sets → Make/Update group): its projects share tags and links. */}
-                  {g.share_set && (
-                    <span className="pl-gset" title={tr('p_group_from_set', g.share_set)}>
-                      <Icon name="link" size={13} weight="bold" />
-                    </span>
-                  )}
-                  <span className="pl-gcount">{items.length > 99 ? '99+' : items.length}</span>
-                </button>
-              </div>
-              {/* A shut group hides everything in it, the selected service
-                  included — leaving that one behind made the band look broken. */}
-              <Slider open={groupOpen(g.id) || (manage)} className="pl-gitems">
-                {items.map(serviceCard)}
-                {manage && items.length === 0 && (
-                  <div className="pl-gempty" {...bandDrop(g)}>{tr("p_drop_things_here")}</div>
-                )}
-              </Slider>
-            </div>
-          ) : (
+          {bands.map(({ g, items }) => (g ? groupCard(g, items) : (
             <div key="ungrouped" style={{ display: 'contents' }}
               {...(manage ? bandProps(null) : {})}>
-              {items.map(serviceCard)}
+              {items.map((c) => serviceCard(c))}
             </div>
           )))}
         </div>
@@ -1864,6 +1932,21 @@ export default function SidebarPortal({
         )}
       </aside>
 
+      {/* The open group (#55): a column beside the bar, over the page rather than
+          pushing it, with the group's services one under another. */}
+      {flyBand && !manage && (
+        <aside className="pl-fly" style={{ '--fly-left': `${flyLeft}px` }} role="dialog" aria-label={flyBand.g.label || flyBand.g.name || tr("p_group")}>
+          <div className="pl-b2head">
+            <b>{flyBand.g.label || flyBand.g.name || tr("p_group")}</b>
+            <span className="pl-gcount">{flyBand.items.length}</span>
+          </div>
+          <div className="pl-nav2">
+            {flyBand.items.map((c) => serviceCard(c, true))}
+            {flyBand.items.length === 0 && <div className="pl-gempty">{tr('p_group_empty')}</div>}
+          </div>
+        </aside>
+      )}
+
       {/* Live takes the whole right side — no panel inset, because a wall wants
           every pixel it can get. */}
       {/* Settings is a SECOND bar of the same shape one step in, not a page that
@@ -1912,7 +1995,7 @@ export default function SidebarPortal({
               const id = await onCreateGroup?.()
               if (!id) return
               openManageGroup({ id })
-              requestAnimationFrame(() => document.querySelector(`.pl-group[data-gid="${CSS.escape(String(id))}"]`)
+              requestAnimationFrame(() => document.querySelector(`[data-gid="${CSS.escape(String(id))}"]`)
                 ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
             }}>
               <Icon name="folder-plus" size={15} />
@@ -1932,6 +2015,8 @@ export default function SidebarPortal({
                 already holding something is a place you drop things wrong.
                 Dropping here is the Hide button, reached by the hand that is
                 already holding the card. */}
+            {/* Group mode: the hide target first, the tray under it, then the group's cards (#55). */}
+            {!flat && hideTarget}
             {/* A tray to set a card down, scroll the bar, and pick it up again. */}
             <div className={`pl-b2tray${drag ? ' live' : ''}${dropAt?.park ? ' over' : ''}`}
               onDragOver={(e) => { if (!drag) return; e.preventDefault(); moveDrop({ park: true }) }}
@@ -1942,25 +2027,39 @@ export default function SidebarPortal({
                 const c = (cards || []).find((x) => cardKey(x) === k)
                 if (!c) return null
                 return (
-                  <div key={k} className={`pl-b2chip${drag === k ? ' dragging' : ''}`} draggable
+                  // Drawn as the cards in the list below are (same parts, same size), only parked.
+                  <div key={k} className={`pl-card mg pl-b2chip${drag === k ? ' dragging' : ''}`} draggable
                     onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = 'move' }}
                     onDragEnd={() => { setDrag(null); setDropAt(null) }}>
-                    <Tile icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} />
-                    <span className="pl-txt">{c.label || c.name}</span>
+                    <span className="pl-row">
+                      <span className="pl-grip on"><Icon name="drag-handle" size={14} color="var(--dock-text-muted)" /></span>
+                      <Tile icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} />
+                      <span className="pl-txt">{c.label || c.name}</span>
+                    </span>
                   </div>
                 )
               })}
             </div>
-            <div className={`pl-b2drop${dragging ? ' live' : ''}${dropAt?.hide ? ' over' : ''}`}
-              onDragOver={(e) => { if (!dragging) return; e.preventDefault(); moveDrop({ hide: true }) }}
-              onDragLeave={() => setDropAt((d) => (d?.hide ? null : d))}
-              onDrop={(e) => { e.preventDefault(); dragG ? hideDroppedG() : hideDropped() }}>
-              <Icon name={dragHidden ? 'eye' : 'eye-off'} size={14} />
-              <span>{tr(dragHidden ? "p_drop_to_show" : "p_drop_a_card_here_to")}</span>
-            </div>
-
-            {/* Last of all, like Log out in the settings bar: leaving is not
-                one of the things you do while you are here. */}
+            {flat && hideTarget}
+            {/* Group mode (#55): the group picked in the bar, its cards to arrange, hide or
+                drag onto another group's card. Drops in its gaps land in this group. */}
+            {!flat && (flyBand ? (
+              <div className="pl-b2grp" data-gid={flyBand.g.id} {...bandDrop0(flyBand.g)}>
+                <div className="pl-b2grphead">
+                  <span className="pl-txt">{flyBand.g.label || flyBand.g.name || tr("p_group")}</span>
+                  <span className="pl-gcount">{flyBand.items.length}</span>
+                </div>
+                {/* Only this list scrolls (the bar's buttons, targets and the group's name stay put). */}
+                <div className="pl-gitems" ref={mgListRef}>
+                  {flyBand.items.map((c) => serviceCard(c, true))}
+                  {flyBand.items.length === 0 && <div className="pl-gempty">{tr("p_drop_things_here")}</div>}
+                </div>
+              </div>
+            ) : <div className="pl-b2none">{tr('p_group_pick')}</div>)}
+          </div>
+          {/* Last of all, like Log out in the settings bar, and pinned at the foot: it
+              stays in sight however far the bar above it scrolls. */}
+          <div className="pl-nav2 pl-nav2foot">
             <div className="pl-sep" />
             <button type="button" className="pl-c2 out" onClick={toggleManage}>
               <Icon name="close" size={15} />
@@ -2052,13 +2151,6 @@ export default function SidebarPortal({
       </StepOut>
 
       <main className="pl-main" ref={mainRef}>
-        {/* Which command mode is on, and its keys, in words (#40): the mark's colour alone was missed. */}
-        {(cmd || (svcCmd && view === 'service')) && (
-          <div className={`pl-cmdchip${cmd ? '' : ' svc'}`} role="status" style={{ left: pcLeft + 4 }}>
-            <b>{tr(cmd ? 'p_cmd_side' : 'p_cmd_svc')}</b>
-            <span>{tr(cmd ? 'p_cmd_side_keys' : 'p_cmd_svc_keys')}</span>
-          </div>
-        )}
         <div className={`pl-panel${view === 'settings' && MANAGER_PAGES.has(settingsTab) ? ' mgrpage' : ''}`}>
           {trailN > 0 && (view === 'settings' || view === 'manage') && (
             <button type="button" className="pl-back" onClick={goBack} title={tr('p_back')}>
@@ -2189,7 +2281,7 @@ export default function SidebarPortal({
       </main>
       {ctxMenu()}
       {!signedOut && user && (
-        <div style={{ display: 'contents', '--pc-left': `${pcLeft}px` }}>
+        <div style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
           <PortalChat open={chatOpen} onClose={() => setChatOpen(false)} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
             cards={cards || []} onVim={sendVim} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
         </div>

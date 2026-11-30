@@ -99,7 +99,10 @@ def resolve(url: str) -> str:
     except (OSError, ValueError):
         raise PeerError(f"'{address}' is not running") from None
     try:
-        os.kill(int((where / ".pid").read_text().strip()), 0)
+        pid = int((where / ".pid").read_text().strip())
+        if not 1 < pid < 2 ** 31:          # 0 / -1 / an overflow would signal a group or everyone
+            raise ValueError(pid)
+        os.kill(pid, 0)
     except (OSError, ValueError) as err:
         if not isinstance(err, PermissionError) and (where / ".pid").exists():
             raise PeerError(f"'{address}' is not running (its process is gone)") from None

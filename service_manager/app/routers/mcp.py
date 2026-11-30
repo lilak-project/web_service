@@ -234,9 +234,13 @@ TOOLS = [
                     "![[name]]. text: the file's text (an SVG, a CSV, ...); data: its bytes in base64 (a small PNG); or "
                     "job + file: a file from a Jobboard job's output (a plot it made), copied over without passing "
                     "through you, the way to bring a large picture. name may then be left out. "
+                    "path / paths: files on the portal's own computer (a figure a session drew), read by the portal; "
+                    "only folders a manager approved on Outside paths (service mcp), a path not yet approved is left "
+                    "waiting there. paths gives one result per file, named after the file. "
                     "A name already taken gets a number, never overwritten. note: a tex note's id, to put it in that "
                     "manuscript's own folder instead.",
-     "inputSchema": _schema([], name=_STR, text=_STR, data=_STR, job=_STR, file=_STR, note=_STR)},
+     "inputSchema": _schema([], name=_STR, text=_STR, data=_STR, job=_STR, file=_STR, note=_STR, path=_STR,
+                            paths={"type": "array", "items": _STR})},
     {"name": "update_note", "write": True,
      "description": "Replace a note's body and/or title, or turn it into slides and back (mode). base_version is "
                     "the version get_note returned; if the note changed since, nothing is written and you must "
@@ -713,16 +717,55 @@ async def _job_file(request, grant, args) -> bytes:
     return r.content
 
 
+HOST_FILE_MAX = 20 << 20      # bytes a file read from disk may have
+HOST_FILES_MAX = 40           # files one add_file call may read
+
+
+def _host_file(path: str) -> tuple:
+    """(name, bytes) of a file on this portal's computer, if a manager approved its folder for `mcp`
+    (reach, the Outside paths page). Never the portal's own data folder, never a hidden one (.ssh, ...)."""
+    from . import reach
+    try:
+        real = os.path.realpath(reach._norm(path))
+    except ValueError as e:
+        raise ToolError(str(e))
+    data = os.path.realpath(config.DATA_ROOT)
+    if real == data or real.startswith(data + "/") or any(x.startswith(".") for x in real.split("/") if x):
+        raise ToolError(f"{path}: 포털 데이터 폴더나 숨은 폴더의 파일은 올릴 수 없습니다.")
+    got = reach.decide("mcp", real, "MCP add_file 로 노트에 올릴 파일")
+    if not got["allowed"]:
+        why = {"waiting": "관리자 승인을 기다립니다(계정 메뉴 → 바깥 경로, 서비스 mcp)",
+               "held": "관리자가 보류했습니다(바깥 경로에서 의견을 보세요)",
+               "outside": "홈 폴더 밖이라 관리자가 바깥 경로에 직접 넣어야 합니다"}.get(got["status"], "막힌 경로입니다")
+        raise ToolError(f"{path}: {why}.")
+    if not os.path.isfile(real):
+        raise ToolError(f"{path}: 파일이 없습니다.")
+    if os.path.getsize(real) > HOST_FILE_MAX:
+        raise ToolError(f"{path}: {HOST_FILE_MAX >> 20} MB 보다 큽니다.")
+    with open(real, "rb") as f:
+        return os.path.basename(real), f.read()
+
+
 async def _add_file(request, grant, args):
+    if args.get("paths"):
+        ps = [str(x) for x in args["paths"]]
+        if len(ps) > HOST_FILES_MAX or any(k in args for k in ("path", "text", "data", "job", "name")):
+            raise ToolError(f"paths 는 {HOST_FILES_MAX}개까지, 그리고 혼자만(path·text·data·job·name 없이) 줍니다.")
+        return {"files": [await _add_file(request, grant, {**args, "paths": None, "path": p}) for p in ps]}
+    args = {k: v for k, v in args.items() if k != "paths"}
     import base64
+    if args.get("path"):
+        args["name"] = args.get("name") or os.path.basename(str(args["path"]).rstrip("/"))
     if args.get("job"):
         args = {**args, "name": args.get("name") or args.get("file") or ""}
     name = str(args.get("name") or "").strip()
     if not name or "/" in name or "\\" in name or name.startswith("."):
         raise ToolError("파일 이름에 / 나 \\ 를 쓸 수 없고 . 으로 시작할 수 없습니다.")
-    if sum(k in args for k in ("text", "data", "job")) != 1:
-        raise ToolError("text, data, job 중 하나만 주세요.")
-    if "job" in args:
+    if sum(k in args for k in ("text", "data", "job", "path")) != 1:
+        raise ToolError("text, data, job, path(또는 paths) 중 하나만 주세요.")
+    if "path" in args:
+        raw = _host_file(str(args["path"]))[1]
+    elif "job" in args:
         raw = await _job_file(request, grant, args)
     else:
         try:

@@ -2,8 +2,9 @@ import Select from 'lilak-ui/components/Select.jsx'
 import { useEffect, useState } from 'react'
 import { Button, tr } from 'lilak-ui'
 import { launcher } from '../../api'
-import { Panel, Row, Pill, Field, FieldActions, fieldInput, fieldMuted } from './Field'
+import { Panel, Pill, Field, FieldActions, fieldInput, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
+import RecList from './RecList'
 
 /**
  * PathsAdmin — the host paths, outside the portal's data folder, each service may use
@@ -38,6 +39,25 @@ export default function PathsAdmin({ onChanged }) {
     </Select>
   )
   const waiting = d.services.flatMap((s) => s.paths.filter((p) => p.status === 'waiting').map((p) => ({ ...p, service: s.name })))
+  const waitCols = [{ label: tr('p_rec_service'), w: 'minmax(80px, 160px)' }, { label: tr('p_paths_path') }, { label: tr('p_rec_why'), wide: true }]
+  const pathCols = [{ label: tr('p_paths_path'), w: 'minmax(0, 2fr)' }, { label: tr('p_rec_state'), w: 'max-content' }, { label: tr('p_rec_why'), wide: true }]
+  // What an opened line shows, and its buttons — the same as the rows had before.
+  const facts = (p) => (
+    <div className="facts">
+      <span>{tr('p_rec_service')}</span><span>{p.service}</span>
+      <span>{tr('p_paths_path')}</span><span className="mono">{p.path}</span>
+      <span>{tr('p_rec_state')}</span><span><Pill tone={TONE[p.status]}>{word[p.status] || p.status}</Pill></span>
+      {p.why && <><span>{tr('p_rec_why')}</span><span>{p.why}</span></>}
+      {p.by && <><span>{tr('p_rec_by')}</span><span>{p.by}</span></>}
+    </div>
+  )
+  const acts = (svc, p, canDrop) => (
+    <div className="acts">
+      {p.status !== 'approved' && <Button variant={p.status === 'waiting' ? 'primary' : 'secondary'} onClick={() => put(svc, p.path, 'approved')}>{tr('p_approve')}</Button>}
+      {p.status !== 'blocked' && <Button variant="secondary" onClick={() => put(svc, p.path, 'blocked')}>{tr('p_paths_block')}</Button>}
+      {canDrop && <Button variant="dangerSoft" onClick={() => drop(svc, p.path)}>{tr('p_remove_2')}</Button>}
+    </div>
+  )
 
   return (
     <div>
@@ -51,16 +71,11 @@ export default function PathsAdmin({ onChanged }) {
 
       {waiting.length > 0 && (
         <Panel bare title={tr('p_paths_waiting')} hint={String(waiting.length)}>
-          {waiting.map((p) => (
-            <Row key={p.service + p.path}>
-              <Pill>{p.service}</Pill>
-              <span className="mono">{p.path}</span>
-              {p.why && <span className="sub">{p.why}</span>}
-              <span className="sp" />
-              <Button variant="primary" onClick={() => put(p.service, p.path, 'approved')}>{tr('p_approve')}</Button>
-              <Button variant="secondary" onClick={() => put(p.service, p.path, 'blocked')}>{tr('p_paths_block')}</Button>
-            </Row>
-          ))}
+          <RecList cols={waitCols} rows={waiting.map((p) => ({
+            key: p.service + p.path,
+            cells: [p.service, <span key="p" className="mono">{p.path}</span>, p.why || ''],
+            detail: <>{facts(p)}{acts(p.service, p, false)}</>,
+          }))} />
         </Panel>
       )}
 
@@ -81,24 +96,25 @@ export default function PathsAdmin({ onChanged }) {
         </FieldActions>
       </Panel>
 
-      {d.services.map((s) => (
-        <Panel bare key={s.name} title={s.label === s.name ? s.name : `${s.label} · ${s.name}`} hint={String(s.paths.length)}
-          right={modes(s.mode, (m) => mode(s.name, m), s.name)}>
-          {s.paths.length === 0 && <Row className="empty">{tr('p_paths_none')}</Row>}
-          {s.paths.map((p) => (
-            <Row key={p.path}>
-              <span className="mono">{p.path}</span>
-              <Pill tone={TONE[p.status]}>{word[p.status] || p.status}</Pill>
-              <span className="sub">{[p.why, p.by].filter(Boolean).join(' · ')}</span>
+      {/* Every service's paths in one list, the service's name (and its mode) over its own. */}
+      <Panel bare title={tr('p_paths_by_service')} hint={String(d.services.reduce((n, x) => n + x.paths.length, 0))}>
+        <RecList cols={pathCols} empty={tr('p_paths_nobody')} rows={d.services.flatMap((s) => [
+          { key: `#${s.name}`, group: (
+            <>
+              <span>{s.label === s.name ? s.name : `${s.label} · ${s.name}`}</span>
+              <span className="sub">{s.paths.length || tr('p_paths_none')}</span>
               <span className="sp" />
-              {p.status !== 'approved' && <Button variant="secondary" onClick={() => put(s.name, p.path, 'approved')}>{tr('p_approve')}</Button>}
-              {p.status !== 'blocked' && <Button variant="secondary" onClick={() => put(s.name, p.path, 'blocked')}>{tr('p_paths_block')}</Button>}
-              <Button variant="dangerSoft" onClick={() => drop(s.name, p.path)}>{tr('p_remove_2')}</Button>
-            </Row>
-          ))}
-        </Panel>
-      ))}
-      {d.services.length === 0 && <Panel bare title={tr('p_paths_title')}><Row className="empty">{tr('p_paths_nobody')}</Row></Panel>}
+              {modes(s.mode, (m) => mode(s.name, m), tr('p_paths_mode_of', s.name))}
+            </>
+          ) },
+          ...s.paths.map((p) => ({
+            key: `${s.name}\n${p.path}`, dim: p.status === 'blocked',
+            cells: [<span key="p" className="mono">{p.path}</span>, <Pill key="s" tone={TONE[p.status]}>{word[p.status] || p.status}</Pill>,
+              [p.why, p.by].filter(Boolean).join(' · ')],
+            detail: <>{facts({ ...p, service: s.name })}{acts(s.name, p, true)}</>,
+          })),
+        ])} />
+      </Panel>
     </div>
   )
 }

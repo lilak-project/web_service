@@ -697,6 +697,49 @@ def _end_sessions(u: models.User, admin: models.User) -> None:
         prefs.put(u, sessions_after=time.time())
 
 
+class AdminCreateBody(BaseModel):
+    username: str
+    password: str
+    display_name: str = ""
+    email: str = ""
+    role: str = "user"
+
+
+@router.post("/api/admin/users", status_code=201)
+def admin_create_user(body: AdminCreateBody, admin: models.User = Depends(require_portal_admin), db: Session = Depends(get_db)):
+    """A manager makes an account by hand (Settings → Accounts → New account). Same name rules
+    as sign-up; reserved names stay closed, except the built-in `admin` while no account has
+    it (a portal set up before it existed, or one whose admin was deleted). The manager types
+    the password; the email, if given, counts as verified — the manager vouches for it."""
+    from .auth import _EMAIL_RE, _NAME_RE, RESERVED_NAMES, SUPERUSER
+    name = (body.username or "").strip()
+    if not _NAME_RE.fullmatch(name):
+        raise HTTPException(400, "아이디는 글자·숫자·._- 로 2~32자입니다.")
+    if name.lower() in RESERVED_NAMES and name != SUPERUSER:
+        raise HTTPException(400, "예약된 이름은 쓸 수 없습니다.")
+    if name_taken(db, name):
+        raise HTTPException(400, "이미 사용 중인 아이디입니다.")
+    if len(body.password or "") < config.PASSWORD_MIN_LENGTH:
+        raise HTTPException(400, f"비밀번호는 최소 {config.PASSWORD_MIN_LENGTH}자 이상이어야 합니다.")
+    if body.role not in ("user", "manager"):
+        raise HTTPException(400, "role은 user 또는 manager 여야 합니다.")
+    email = (body.email or "").strip() or None
+    if email:
+        if not _EMAIL_RE.match(email):
+            raise HTTPException(400, "올바른 이메일 주소를 입력하세요.")
+        if db.query(models.User).filter(models.User.email == email).first():
+            raise HTTPException(400, "이미 사용 중인 이메일입니다.")
+    display = clean_display(db, body.display_name, own=name) or name
+    u = models.User(username=name, display_name=display, email=email, role=body.role, is_active=True,
+                    email_verified=True, email_verified_at=datetime.utcnow(),
+                    password_hash=security.hash_password(body.password))
+    db.add(u)
+    db.commit()
+    db.refresh(u)
+    print(f"[accounts] {datetime.now():%Y-%m-%d %H:%M:%S} account '{u.username}' ({u.role}) made by '{admin.username}'", flush=True)
+    return _account_view(db, u)
+
+
 class AdminPwBody(BaseModel):
     new_password: str
 

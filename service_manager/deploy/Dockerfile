@@ -14,25 +14,38 @@
 # ── 1) Frontend builder — build every dist against the shared kit ─────────────
 FROM node:20-slim AS frontend
 WORKDIR /src
-# Whole stack SOURCE — .dockerignore keeps it lean (no node_modules/.git/dist/data).
-COPY . .
 ENV LILAK_UI_PATH=/src/lilak_ui
+# Installs first, from package.json + package-lock.json alone: those layers stay
+# cached until a dependency changes, so a source change no longer reinstalls (and
+# re-stores) every node_modules. The npm download cache is a BuildKit cache mount,
+# kept out of the layers. `COPY . .` below merges the sources in; .dockerignore
+# drops node_modules from the context, so the installed ones stay.
 # The kit is consumed as SOURCE (vite alias → lilak_ui/src). Its OWN bare imports
 # (@phosphor-icons/react, react, …) resolve from lilak_ui/node_modules, so install
 # them here. Vite dedups react, so no double-react.
-RUN cd lilak_ui                  && npm install --no-audit --no-fund
+COPY lilak_ui/package.json lilak_ui/package-lock.json lilak_ui/
+RUN --mount=type=cache,target=/root/.npm cd lilak_ui && npm install --no-audit --no-fund
 # NEON (neon_ui), the DAQ screens' kit, is consumed the same way (@neon alias);
 # its own install gives its sources their react/uplot types.
-RUN cd neon_ui                   && npm install --no-audit --no-fund
-RUN cd lilak_elog/frontend       && npm install --no-audit --no-fund && npm run build
-RUN cd service_manager/frontend  && npm install --no-audit --no-fund && npm run build
-RUN cd asset_manager             && npm install --no-audit --no-fund && npm run build
+COPY neon_ui/package.json neon_ui/package-lock.json neon_ui/
+RUN --mount=type=cache,target=/root/.npm cd neon_ui && npm install --no-audit --no-fund
+COPY lilak_elog/frontend/package.json lilak_elog/frontend/package-lock.json lilak_elog/frontend/
+RUN --mount=type=cache,target=/root/.npm cd lilak_elog/frontend && npm install --no-audit --no-fund
+COPY service_manager/frontend/package.json service_manager/frontend/package-lock.json service_manager/frontend/
+RUN --mount=type=cache,target=/root/.npm cd service_manager/frontend && npm install --no-audit --no-fund
+COPY asset_manager/package.json asset_manager/package-lock.json asset_manager/
+RUN --mount=type=cache,target=/root/.npm cd asset_manager && npm install --no-audit --no-fund
+# Whole stack SOURCE — .dockerignore keeps it lean (no node_modules/.git/dist/data).
+COPY . .
+RUN cd lilak_elog/frontend       && npm run build
+RUN cd service_manager/frontend  && npm run build
+RUN cd asset_manager             && npm run build
 
 # Scaffolded services (admin "create empty service"): build EVERY deploy/seed/<name>
 # that ships uniform code (web_service/<name>/frontend on the kit, <name>/backend on
 # the shared venv), then assemble each one's backend + built dist into /out for a
 # single runtime COPY. New services thus deploy automatically once committed.
-RUN set -e; mkdir -p /out; \
+RUN --mount=type=cache,target=/root/.npm set -e; mkdir -p /out; \
     for seed in service_manager/deploy/seed/*/; do \
       name=$(basename "$seed"); \
       case "$name" in elog|asset_manager) continue ;; esac; \
@@ -50,7 +63,7 @@ RUN set -e; mkdir -p /out; \
 # The rack services (lilak_rack: one checkout, installed together): each built
 # against the kit, the checkout kept whole at /app/lilak_rack — its services sit
 # beside racklist/, the frame they are built on (their seeds say /app/lilak_rack/<name>).
-RUN set -e; \
+RUN --mount=type=cache,target=/root/.npm set -e; \
     for d in lilak_rack/*/; do \
       [ -f "$d/package.json" ] && [ -d "$d/src-lilak" ] || continue; \
       echo "→ rack service: $d"; \
@@ -61,7 +74,7 @@ RUN set -e; \
 
 # The log services (lilak_log): drawn with lilak_rack's racklist (../../lilak_rack),
 # built and installed on their own, kept whole at /app/lilak_log.
-RUN set -e; \
+RUN --mount=type=cache,target=/root/.npm set -e; \
     for d in lilak_log/*/; do \
       [ -f "$d/package.json" ] && [ -d "$d/src-lilak" ] || continue; \
       echo "→ log service: $d"; \
@@ -72,7 +85,7 @@ RUN set -e; \
 
 # Live scaffolding also runs in the RUNTIME container, so prebuild a shared
 # node_modules every generated service can reuse (identical deps → offline, fast).
-RUN node scripts/new-service.mjs --name svctmpl --out /tmp/tmpl --data-service --lilak-ui /src/lilak_ui \
+RUN --mount=type=cache,target=/root/.npm node scripts/new-service.mjs --name svctmpl --out /tmp/tmpl --data-service --lilak-ui /src/lilak_ui \
  && cd /tmp/tmpl/svctmpl/frontend && LILAK_UI_PATH=/src/lilak_ui npm install --no-audit --no-fund
 
 # ── 2) Runtime — python + both backends + every built dist ────────────────────
