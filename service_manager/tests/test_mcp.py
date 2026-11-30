@@ -1327,6 +1327,20 @@ class Gates(unittest.TestCase):
                     {"path": f"{d}/../{os.path.basename(d)}/.hide/c.png"}):
             self.assertTrue(call(tok, "add_file", **bad)["isError"], bad)
         self.assertTrue(call(self.issue(write=False), "add_file", path=f"{d}/a.png")["isError"])
+        db = SessionLocal()                                           # not a manager: refused, nothing left waiting
+        try:
+            u = models.User(username="pathuser", email="pu@x.org", password_hash=mcp.security.hash_password("pw-pathuser-1"),
+                            role="user", is_active=True, email_verified=True)
+            db.add(u)
+            db.commit()
+            r = call(mcp_tokens.issue(db, "pu", u, True, 30), "add_file", path=f"{d}/a.png")
+            self.assertTrue(r["isError"])
+            self.assertIn("403", r["content"][0]["text"])
+            r = call(mcp_tokens.issue(db, "pu2", u, True, 30), "add_file", path=f"{d}2/x.png")
+            self.assertTrue(r["isError"])
+            self.assertFalse(any(e["path"] == f"{d}2/x.png" for e in reach._read()["services"]["mcp"]["paths"]))
+        finally:
+            db.close()
 
     def test_a_set_is_made_from_a_template_in_one_go(self):
         from app import registry

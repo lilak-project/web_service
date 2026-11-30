@@ -234,7 +234,8 @@ TOOLS = [
                     "![[name]]. text: the file's text (an SVG, a CSV, ...); data: its bytes in base64 (a small PNG); or "
                     "job + file: a file from a Jobboard job's output (a plot it made), copied over without passing "
                     "through you, the way to bring a large picture. name may then be left out. "
-                    "path / paths: files on the portal's own computer (a figure a session drew), read by the portal; "
+                    "path / paths (a manager's token only): files on the portal's own computer (a figure a session "
+                    "drew), read by the portal; "
                     "only folders a manager approved on Outside paths (service mcp), a path not yet approved is left "
                     "waiting there. paths gives one result per file, named after the file. "
                     "A name already taken gets a number, never overwritten. note: a tex note's id, to put it in that "
@@ -746,7 +747,17 @@ def _host_file(path: str) -> tuple:
         return os.path.basename(real), f.read()
 
 
+def _owner_is_manager(grant: Grant) -> bool:
+    with SessionLocal() as db:
+        t = db.get(models.McpToken, grant.tid)
+        u = db.get(models.User, t.user_id) if t else None
+        return bool(u and permissions.is_admin(u))
+
+
 async def _add_file(request, grant, args):
+    if (args.get("path") or args.get("paths")) and not _owner_is_manager(grant):
+        # Reading this computer's files is a manager's: refused before anything is asked of Outside paths.
+        raise ToolError("403: path·paths(이 컴퓨터의 파일 읽기)는 매니저 계정의 토큰만 쓸 수 있습니다. text·data·job 을 쓰세요.")
     if args.get("paths"):
         ps = [str(x) for x in args["paths"]]
         if len(ps) > HOST_FILES_MAX or any(k in args for k in ("path", "text", "data", "job", "name")):
