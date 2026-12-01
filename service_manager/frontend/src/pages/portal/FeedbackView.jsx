@@ -354,6 +354,8 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
 function IssueSync({ L, folded }) {
   const [st, setSt] = useState(null)
   const [url, setUrl] = useState('')
+  const [older, setOlder] = useState(false)
+  const [sure, setSure] = useState(false)   // two-step: the first click asks
   const load = () => launcher.get('/admin/issues').then((r) => setSt(r.data)).catch(() => {})
   useEffect(() => { load() }, [])
   async function run(p, ok) { try { await p; if (ok) notify(ok, 'ok'); await load() } catch (e) { notify(e?.response?.data?.detail || 'failed', 'bad') } }
@@ -382,7 +384,11 @@ function IssueSync({ L, folded }) {
               <Button variant="dangerSoft" onClick={() => run(launcher.delete('/admin/issues/link'), L('연결을 끊었습니다', 'Unlinked'))}>{L('끊기', 'Unlink')}</Button></div>
           : <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://portal.stellarpiece.com" style={{ ...fieldInput, flex: 1, minWidth: 220 }} />
-              <Button variant="primary" onClick={() => run(launcher.post('/admin/issues/link', { url }), L('요청했습니다 — main 관리자에게 확인 번호를 알려 주세요', 'Asked — tell main\'s admin the pin'))}>{L('main 에 연결 요청', 'Ask main')}</Button>
+              {/* Off: only issues filed from now on go up. On: this portal's issues so far go too. */}
+              <label style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+                <input type="checkbox" checked={older} onChange={() => setOlder((v) => !v)} /> {tr("p_issue_send_older")}
+              </label>
+              <Button variant="primary" onClick={() => run(launcher.post('/admin/issues/link', { url, older }), L('요청했습니다 — main 관리자에게 확인 번호를 알려 주세요', 'Asked — tell main\'s admin the pin'))}>{L('main 에 연결 요청', 'Ask main')}</Button>
               {st.pending && <span>{st.pending.url} · {L('확인 번호', 'pin')} <b>{st.pending.pin}</b> · {st.pending.held ? L('보류', 'held') : st.pending.status}
                 {(st.pending.comments || []).map((m, j) => <span key={j}> · {m.by}: {m.text}</span>)}</span>}
             </div>)}
@@ -397,7 +403,18 @@ function IssueSync({ L, folded }) {
             {L('이슈를 보내는 포털', 'Sends issues here')}: <b>{s.name}</b> {s.url}
             <Button variant="dangerSoft" onClick={() => run(launcher.delete(`/admin/issues/subs/${encodeURIComponent(s.name)}`), L('끊었습니다', 'Removed'))}>{L('끊기', 'Remove')}</Button>
           </div>))}
-        <div><Button variant="ghost" onClick={() => run(launcher.post('/admin/issues/sync'), L('보냈습니다', 'Synced'))}>{L('지금 동기화', 'Sync now')}</Button></div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <Button variant="ghost" onClick={() => run(launcher.post('/admin/issues/sync'), L('보냈습니다', 'Synced'))}>{L('지금 동기화', 'Sync now')}</Button>
+          {/* Linked without `older`: the issues from before stayed here; this sends them once. */}
+          {/* One fixed-width place for the button and its question, so asking does not reflow the row. */}
+          {st.older > 0 && <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', width: '30em', maxWidth: '100%' }}>
+            {sure
+              ? <><span style={{ flex: 1, minWidth: 0 }}>{tr("p_issue_older_ask", st.older, where)}</span>
+                  <Button variant="primary" onClick={() => { setSure(false); run(launcher.post('/admin/issues/older'), tr("p_issue_older_sending")) }}>{tr("p_send")}</Button>
+                  <Button variant="ghost" onClick={() => setSure(false)}>{tr("p_cancel")}</Button></>
+              : <Button variant="ghost" onClick={() => setSure(true)}>{tr("p_issue_older_btn", st.older)}</Button>}
+          </span>}
+        </div>
       </div>
     </Panel>
   )

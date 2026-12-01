@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Avatar, Icon, MANAGER_COLOR, avatarFor, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
 import { openIssue } from './FeedbackView'
-import { CMDS, OPTS, REF_RE, cmdOf, dueMark, parseReport, vimMessage } from './chatcmd'
+import { CMDS, OPTS, REF_RE, cmdOf, dragTo, dueMark, onScreen, parseReport, vimMessage } from './chatcmd'
 import './chat.css'
 
 // An author's colour: their account icon's (a manager's is black).
@@ -26,7 +26,9 @@ const colourOf = (m) => (m.author_admin ? MANAGER_COLOR : (m.author_color || ava
 // Where the chat sits and how big it is: the viewer's own, kept in this browser.
 // Corners are named the vi way: h left, l right, k up, j down (hj = bottom left).
 const LAY_KEY = 'lilak-chat-layout'
-const LAY0 = { pos: 'hj', size: 'm', height: 'normal' }
+// `at`: where it was dragged to by its grip ({ x, y }: from the left, and from the bottom for a
+// j corner or the top for a k one, so it grows the way its corner does); null = the corner itself.
+const LAY0 = { pos: 'hj', size: 'm', height: 'normal', at: null }
 const readLay = () => { try { return { ...LAY0, ...JSON.parse(localStorage.getItem(LAY_KEY) || '{}') } } catch { return LAY0 } }
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } },
@@ -591,9 +593,34 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     onDrop: (e) => { e.preventDefault(); setDropping(false); const f = [...(e.dataTransfer?.files || [])]; if (f.length) addFiles(f) },
   }
 
+  // Dragged by its grip (atomx issue #5): the whole chat follows the pointer, kept on screen.
+  const wrapRef = useRef(null)
+  const grab = (e) => {
+    const w = wrapRef.current
+    if (!w || e.button !== 0) return
+    e.preventDefault()
+    const r0 = w.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, low = lay.pos.endsWith('j')
+    const move = (ev) => setLay((l) => ({ ...l, at: dragTo(r0, ev.clientX - x0, ev.clientY - y0, low, window.innerWidth, window.innerHeight) }))
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  // Placed where it was left, but on screen now: a window made smaller since (while the chat
+  // was shut, or now) does not leave it outside. The saved place itself is not changed.
+  const [, setVw] = useState(0)
+  useEffect(() => {
+    const f = () => setVw(window.innerWidth * 1e5 + window.innerHeight)
+    window.addEventListener('resize', f)
+    return () => window.removeEventListener('resize', f)
+  }, [])
+  const { x: ax, y: ay } = lay.at ? onScreen(lay.at, wrapRef.current?.offsetWidth || 0, wrapRef.current?.offsetHeight || 0,
+    window.innerWidth, window.innerHeight) : {}
+  const placed = lay.at ? { left: ax, right: 'auto', [lay.pos.endsWith('j') ? 'bottom' : 'top']: ay,
+    [lay.pos.endsWith('j') ? 'top' : 'bottom']: 'auto', '--pc-left': `${ax}px` } : undefined
+
   if (!open) return null
   return (
-    <div className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}`} onKeyDown={onKey} {...dropProps}>
+    <div ref={wrapRef} style={placed} className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${lay.at ? ' moved' : ''}${dropping ? ' dropping' : ''}`} onKeyDown={onKey} {...dropProps}>
     <div className="pc-root">
       <div className="pc-list" ref={listRef}>
         {view.length === 0 && <div className="pc-line pc-empty">{tr('pc_empty', roomLabel(room))}</div>}
@@ -606,6 +633,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       </div>
       <div className="pc-input">
         <div className="pc-bar">
+          {/* Drag to move the chat anywhere; a double click puts it back in its corner. */}
+          <button type="button" className="pc-icon pc-grip" title={tr('pc_grip')} aria-label={tr('pc_grip')}
+            onPointerDown={grab} onDoubleClick={() => setLay((l) => ({ ...l, at: null }))}><Icon name="drag-handle" size={13} /></button>
           <button type="button" className="pc-room" onClick={() => setPicking((p) => !p)} title={tr('pc_room_pick')}>
             {roomLabel(room)} <Icon name="caret-down" size={10} />
             {Object.keys(counts.rooms || {}).some((k) => k !== room) && <i className="pc-dot2" />}
@@ -621,7 +651,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             <span className="pc-lay-k">{tr('pc_lay_pos')}</span>
             <span className="pc-corners">{['hk', 'lk', 'hj', 'lj'].map((p) => (
               <button key={p} type="button" className={lay.pos === p ? 'on' : ''} title={tr('pc_opt_move_' + p)}
-                onClick={() => setLay((l) => ({ ...l, pos: p }))}><i className={'c-' + p} /></button>
+                onClick={() => setLay((l) => ({ ...l, pos: p, at: null }))}><i className={'c-' + p} /></button>
             ))}</span>
             <span className="pc-lay-k">{tr('pc_lay_size')}</span>
             <span className="pc-seg">{OPTS.size.map((o) => (

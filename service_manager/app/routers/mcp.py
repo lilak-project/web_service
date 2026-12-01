@@ -22,7 +22,7 @@ import time
 import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 from urllib.parse import quote, unquote, urlsplit
 
 import httpx
@@ -87,6 +87,7 @@ SLIDES = (" A slide deck: slide 1 is the note's title and the first line under i
           "16x9 or 1x1. A tex note cannot be slides. numbered: true numbers its headings (1, 1.1, …), false stops; "
           "how it is shown, so a locked note takes it too.")
 _DECK = {"mode": {"type": "string", "enum": ["slide", "note"]},
+         "favorite": {"type": "boolean"},           # the note's ★ (true: on, false: off)
          "ratio": {"type": "string", "enum": ["4x3", "16x9", "1x1"]},
          "numbered": {"type": "boolean"}}
 # How strong a job's evidence is (jobboard's Evidence); its state is a person's to raise, never an agent's.
@@ -135,7 +136,7 @@ TOOLS = [
                     "in the inbox and it is submitted, as theirs, when a person approves it there. "
                     "project is the job's project (a name, or a sub-path like AToM-X/ihm) and must exist: if it does "
                     "not, a person makes it first. params are the recipe's, by name; server may be left out when "
-                    "there is one. why is shown to the person deciding. Returns the candidate's id: get_record with "
+                    "there is one. why (the board's background field, on the job's Decision tab: why this job is put forward, from the conversation with the person before it, so it reads on its own) is shown to the person deciding. Returns the candidate's id: get_record with "
                     "service inbox and that id shows status (waiting, approved, discarded) and, once approved, "
                     "made.id, the job's id. Then write goal and why with update_job. 쓰는 법은 guide.",
      "inputSchema": _schema(["recipe", "project", "why"], recipe=_STR, project=_STR, why=_STR, server=_STR, revise=_REVISE, reply=_REPLY,
@@ -225,6 +226,20 @@ TOOLS = [
      "inputSchema": _schema([], id={"type": "integer"}, reply=_STR, resolved={"type": "boolean"},
                             reason={"type": "string", "enum": ["completed", "not_planned"]},
                             labels={"type": "array", "items": _STR})},
+    {"name": "add_issue", "write": True,
+     "description": "File a new portal issue, as on the Issues screen (sent on to GitHub like any other): subject "
+                    "and body (Markdown), kind bug | recommendation | inquiry (default) | local. A manager's token "
+                    "only, as reply_issue. Returns its id; answer and close it later with reply_issue.",
+     "inputSchema": _schema(["subject"], subject=_STR, body=_STR,
+                            kind={"type": "string", "enum": ["bug", "recommendation", "inquiry", "local"]})},
+    {"name": "make_set", "write": True,
+     "description": "Start a project's share set: a new set `name` made from a template (jobboard, manage, "
+                    "lilak flow), one project per service (named `project`, else the set's name), as on the portal's "
+                    "share-set screen; a manager's or project admin's token. Only a new set: an existing name is "
+                    "refused. The new set is outside this connection's reach until a person widens a token to it; "
+                    "the answer's `next` says how, to pass on to them word for word.",
+     "inputSchema": _schema(["template", "name"], template={"type": "string", "enum": ["jobboard", "manage", "lilak flow"]},
+                            name=_STR, project=_STR)},
     {"name": "add_note", "write": True,
      "description": "Create a note dated today. Tags are `#tag` words in the body. Returns its id and version. "
                     "mode: slide makes it a slide deck." + SLIDES,
@@ -243,7 +258,8 @@ TOOLS = [
      "inputSchema": _schema([], name=_STR, text=_STR, data=_STR, job=_STR, file=_STR, note=_STR, path=_STR,
                             paths={"type": "array", "items": _STR})},
     {"name": "update_note", "write": True,
-     "description": "Replace a note's body and/or title, or turn it into slides and back (mode). base_version is "
+     "description": "Replace a note's body and/or title, turn it into slides and back (mode), or star it "
+                    "(favorite: true / false). base_version is "
                     "the version get_note returned; if the note changed since, nothing is written and you must "
                     "read it again." + SLIDES,
      "inputSchema": _schema(["id", "base_version"], id=_STR, base_version=_STR, body=_STR, title=_STR, **_DECK)},
@@ -269,7 +285,7 @@ TOOLS = [
                     "Returns the set's id and value count.",
      "inputSchema": _schema(["text"], text=_STR, format=_STR, title=_STR, name=_STR, project=_STR)},
     {"name": "update_job", "write": True,
-     "description": "Write what a Jobboard job is for and what came of it: goal, why, references ((old) free memo; new "
+     "description": "Write what a Jobboard job is for and what came of it: goal, why (the board's background field, on the job's Decision tab: why this job is put forward, from the conversation with the person before it, so it reads on its own), references ((old) free memo; new "
                     "evidence goes in add_evidence), report, "
                     "briefing (the next step's proposal), note, run, the parameters ids it used, tags to add or "
                     "remove, and inputs: the jobs it was built from (ids or 6-hex short ids; [] clears), which draws "
@@ -577,6 +593,7 @@ async def _list_issues(request, grant, args):
 
 
 async def _create_service(request, grant, args):
+    _not_agent_run(grant, "create_service")
     body = {k: args[k] for k in ("name", "service", "brand", "icon", "color", "tabs", "settings") if k in args}
     return _admin(await _self(request, grant, "POST", "/api/admin/services/scaffold", json=body))
 
@@ -600,6 +617,7 @@ def _admin(r: httpx.Response) -> dict:
 
 
 async def _reply_issue(request, grant, args):
+    _not_agent_run(grant, "reply_issue")
     rid = args.get("id")
     if not isinstance(rid, int) or isinstance(rid, bool):
         raise ToolError("id 는 이슈 번호(정수)입니다.")
@@ -617,6 +635,38 @@ async def _reply_issue(request, grant, args):
         out = _ok(await _self(request, grant, "PUT", f"/api/admin/reports/{rid}/labels",
                               json={"labels": [str(x) for x in args["labels"]]}))
     return {k: out.get(k) for k in ("id", "number", "status", "state_reason", "labels")} | {"comments": len(out.get("comments") or [])}
+
+
+async def _add_issue(request, grant, args):
+    _not_agent_run(grant, "add_issue")
+    if not _owner_is_manager(grant):
+        raise ToolError("매니저만 쓸 수 있습니다.")
+    subject = str(args.get("subject") or "").strip()
+    if not subject:
+        raise ToolError("subject(제목)가 필요합니다.")
+    out = _ok(await _self(request, grant, "POST", "/api/reports",
+                          json={"kind": args.get("kind") or "inquiry", "subject": subject, "body": str(args.get("body") or "")}))
+    return {k: out.get(k) for k in ("id", "number", "kind", "status", "labels", "subject")}
+
+
+async def _make_set(request, grant, args):
+    _not_agent_run(grant, "make_set")
+    name = str(args.get("name") or "").strip()
+    if any(st.get("name") == name for st in registry.share_sets()[0]):
+        raise ToolError(f"'{name}' 세트가 이미 있습니다. 새 이름을 주세요(있는 세트는 화면에서 채웁니다).")
+    tpl = next((t for t in _admin(await _self(request, grant, "GET", "/api/share-sets/templates"))
+                if t["name"] == args.get("template")), None)
+    if not tpl or not tpl["services"]:
+        raise ToolError("template 은 jobboard, manage, lilak flow 중 하나이고, 이 포털에 그 서비스들이 있어야 합니다.")
+    got = _admin(await _self(request, grant, "POST", "/api/share-sets/make",
+                             json={"name": name, "services": tpl["services"], "project": str(args.get("project") or "")}))
+    members = next((st.get("members") for st in got["sets"] if st.get("name") == name), {})
+    return {"set": name, "members": members, "made": got.get("made", []), "missing": tpl.get("missing", []),
+            "guideline": got.get("guideline") or "",      # the note the set's note project starts with (jobboard sets)
+            "next": f"이 세트는 아직 어느 MCP 연결에도 닿지 않습니다. 사용자가 포털의 MCP 메뉴에서 둘 중 하나를 합니다. "
+                    f"(가) 쓰던 토큰에 더하기: 토큰을 펼쳐 '범위 바꾸기'에 set:{name} 을 넣고 저장(다시 연결할 필요 없음). "
+                    f"(나) 따로 두기: '세트별 MCP'의 {name} 칸에서 새 토큰을 만들고 'MCP 이름 바꾸기'로 lilak-{name} 을 붙인 뒤, "
+                    f"'연결 명령'을 복사해 <token> 자리에 토큰을 넣어 실행하고 세션을 다시 엽니다."}
 
 
 async def _note_units(request, grant, args):
@@ -677,12 +727,13 @@ def _deck(args: dict, fields: dict) -> dict:
     if fields.get("format") == "tex" and args.get("mode") == "slide":
         raise ToolError("tex 노트는 슬라이드가 될 수 없습니다.")
     out = dict(fields)
-    if "numbered" in args:                       # as the screen does: true, or the key gone
-        if not isinstance(args["numbered"], bool):
-            raise ToolError("numbered 는 true 나 false 입니다.")
-        out.pop("numbered", None)
-        if args["numbered"]:
-            out["numbered"] = True
+    for k in ("numbered", "favorite"):           # as the screen does: true, or the key gone
+        if k in args:
+            if not isinstance(args[k], bool):
+                raise ToolError(f"{k} 는 true 나 false 입니다.")
+            out.pop(k, None)
+            if args[k]:
+                out[k] = True
     if args.get("mode") == "note":
         out.pop("mode", None)
         out.pop("ratio", None)
@@ -694,7 +745,7 @@ def _deck(args: dict, fields: dict) -> dict:
 
 
 async def _add(request, grant, args):
-    fields = _deck(args, {}) if args.get("mode") or "numbered" in args else None
+    fields = _deck(args, {}) if args.get("mode") or "numbered" in args or "favorite" in args else None
     n = _ok(await _note(request, grant, "POST", "notes", json={"title": args["title"]}))
     # The service makes a note empty, then the body is saved like any edit.
     saved = await _note(request, grant, "PUT", _note_path(n),
@@ -747,6 +798,13 @@ def _host_file(path: str) -> tuple:
         return os.path.basename(real), f.read()
 
 
+def _not_agent_run(grant: Grant, what: str) -> None:
+    """A platform agent run's token (agent-run-<id>) is for its project only: nothing that reaches past it
+    (a public GitHub issue, a new set, a new service), whoever owns it — a note it read may be steering it."""
+    if re.fullmatch(r"agent-run-\d+", grant.who or ""):
+        raise ToolError(f"{what}은(는) 플랫폼 agent 실행 토큰으로 쓸 수 없습니다. 사람이 쓰는 연결에서 하세요.")
+
+
 def _owner_is_manager(grant: Grant) -> bool:
     with SessionLocal() as db:
         t = db.get(models.McpToken, grant.tid)
@@ -789,10 +847,10 @@ async def _add_file(request, grant, args):
 
 
 async def _update(request, grant, args):
-    if not any(k in args for k in ("body", "title", "mode", "ratio", "numbered")):
-        raise ToolError("body, title, mode, numbered 중 하나는 있어야 합니다.")
+    if not any(k in args for k in ("body", "title", "mode", "ratio", "numbered", "favorite")):
+        raise ToolError("body, title, mode, numbered, favorite 중 하나는 있어야 합니다.")
     body = {"baseVersion": args["base_version"], **{k: args[k] for k in ("body", "title") if k in args}}
-    if "mode" in args or "ratio" in args or "numbered" in args:
+    if "mode" in args or "ratio" in args or "numbered" in args or "favorite" in args:
         # The other fields (a tex note's format, …) stay: they are read and sent back whole.
         cur = _ok(await _note(request, grant, "GET", _note_path(args)))
         body["fields"] = _deck(args, cur.get("fields") or {})
@@ -1950,7 +2008,7 @@ HANDLERS = {"tags": _tags, "find": _find, "related": _related, "my_tasks": _my_t
             "chat_rooms": _chat_rooms, "chat_read": _chat_read, "chat_send": _chat_send,
             "approve_job": _approve_job, "job_recipes": _job_recipes, "submit_job": _submit_job,
             "job_status": _job_status, "add_evaluation": _add_evaluation,
-            "note_units": _note_units, "list_issues": _list_issues, "reply_issue": _reply_issue, "create_service": _create_service, "service_job": _service_job, "add_review": _add_review, "lock_note": _lock_note, "my_proposals": _my_proposals, "register_sender": _register_sender, "unlock_note": _unlock_note, "reply_review": _reply_review, "guide": _guide}
+            "note_units": _note_units, "list_issues": _list_issues, "reply_issue": _reply_issue, "add_issue": _add_issue, "make_set": _make_set, "create_service": _create_service, "service_job": _service_job, "add_review": _add_review, "lock_note": _lock_note, "my_proposals": _my_proposals, "register_sender": _register_sender, "unlock_note": _unlock_note, "reply_review": _reply_review, "guide": _guide}
 PROPOSERS = {"propose_note": _propose_note, "propose_activity": _propose_activity, "propose_tags": _propose_tags}
 
 
@@ -2044,6 +2102,72 @@ def _seen(request: Request, grant: Grant, method: str, params: dict) -> str:
     return sid
 
 
+# ── which connection reaches what: every client is this one server with its own token, so an agent tells
+# them apart only by the name in its config (McpToken.client) and the token's reach ──
+def _live_tokens(db: Session) -> list:
+    now = mcp_tokens._now()
+    return [t for t in db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None)).order_by(models.McpToken.id)
+            if t.expires_at > now]
+
+
+def _reach_words(scope: str) -> str:
+    return ", ".join(mcp_tokens.expand(scope)) or "everything its owner may enter"
+
+
+def routes_to(db: Session, svc: str, proj: str = "") -> list:
+    """The named connections (a client set) that reach svc (/proj), the most specific first, writers before
+    readers. An unnamed token (an agent run's, a one-off) is no place to send anyone."""
+    out = []
+    for t in _live_tokens(db):
+        owner = db.get(models.User, t.user_id)
+        if not t.client or not owner or not mcp_tokens.allowed(t.scope, svc, proj) \
+                or (proj and not permissions.can_enter_project(db, owner, svc, proj)):
+            continue
+        parts = mcp_tokens.expand(t.scope)
+        rank = 0 if f"{svc}/{proj}" in parts else 1 if svc in parts or any(p.startswith(svc + "/") for p in parts) else 2
+        out.append(((rank, not t.can_write, t.id),
+                    {"client": t.client or "", "token": t.name, "write": t.can_write, "scope": mcp_tokens.label(t.scope)}))
+    return [x for _, x in sorted(out, key=lambda r: r[0])]
+
+
+def _instructions(grant: Grant) -> str:
+    """Sent at initialize; Claude Code puts it in the session's prompt, so an agent knows from the start which
+    of its lilak-* connections holds which project."""
+    with SessionLocal() as db:
+        rows = _live_tokens(db)
+    me = next((t for t in rows if t.id == grant.tid), None)
+    name = lambda t: t.client or f"(token {t.name})"
+    lines = [f"LILAK portal MCP. Every lilak-* connection is this same server with its own token; they differ only in "
+             f"which service/project they reach."]
+    if me:
+        lines.append(f"This connection: {name(me)} ({'write' if me.can_write else 'read'}) reaches: {_reach_words(me.scope)}.")
+    others = [t for t in rows if t.client and me and t.id != me.id and t.user_id == me.user_id]   # its owner's own
+    if others:
+        lines.append("Other connections on this portal (use their tools, mcp__<name>__..., for what only they reach):")
+        lines += [f"- {t.client} ({'write' if t.can_write else 'read'}): {_reach_words(t.scope)}" for t in others]
+    lines.append("list_services shows this connection's services and projects; a project's settings page in the "
+                 "portal shows which connection reaches it.")
+    return "\n".join(lines)
+
+
+@router.get("/api/mcp-route")
+def mcp_route(svc: str, proj: str = "", user: models.User = Depends(require_portal_user),
+              db: Session = Depends(get_db)) -> dict:
+    """Which MCP connection (its name in the Claude / Codex config) reaches this service / project:
+    shown on service settings and a rack's edit tab, so a person can tell an agent where to look."""
+    if not registry.valid_name(svc) or (proj and not registry.valid_name(proj)):
+        raise HTTPException(400, "서비스·프로젝트 이름이 올바르지 않습니다.")
+    if not (permissions.can_enter_project(db, user, svc, proj) if proj
+            else permissions.is_admin(user) or permissions.has_any_grant(db, user.id, svc)):
+        raise HTTPException(403, "이 프로젝트에 들어갈 수 없습니다.")
+    routes = routes_to(db, svc, proj)
+    if not permissions.is_admin(user):
+        # Someone else's token is theirs: a non-manager sees the names of their own connections only.
+        mine = {t.name for t in db.query(models.McpToken).filter(models.McpToken.user_id == user.id)}
+        routes = [{"client": r["client"], "write": r["write"]} for r in routes if r["token"] in mine]
+    return {"service": svc, "project": proj, "url": f"{config.BASE_URL}/mcp", "routes": routes}
+
+
 @router.post("/mcp")
 async def mcp(request: Request, authorization: str = Header(default="")):
     token = security.bearer(authorization)
@@ -2068,7 +2192,8 @@ async def mcp(request: Request, authorization: str = Header(default="")):
         asked = params.get("protocolVersion")
         r = reply(rid, {"protocolVersion": asked if asked in VERSIONS else VERSIONS[0],
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "lilak-rack", "version": "1"}})
+                        "serverInfo": {"name": "lilak-rack", "version": "1"},
+                        "instructions": await run_in_threadpool(_instructions, grant)})
         r.headers["Mcp-Session-Id"] = sid        # the client sends it back, so later calls find its name
         return r
     if method == "ping":
@@ -2096,7 +2221,7 @@ class NewToken(BaseModel):
 
 def _token_row(db: Session, t: models.McpToken) -> dict:
     owner = db.get(models.User, t.user_id)
-    return {"id": t.id, "name": t.name, "owner": owner.username if owner else "?", "can_write": t.can_write,
+    return {"id": t.id, "name": t.name, "client": t.client or "", "owner": owner.username if owner else "?", "can_write": t.can_write,
             "scope": t.scope, "scope_label": mcp_tokens.label(t.scope),
             "expires_at": t.expires_at.isoformat(), "revoked": bool(t.revoked_at),
             "expired": t.expires_at <= mcp_tokens._now(),
@@ -2140,7 +2265,8 @@ def new_token(body: NewToken, user: models.User = Depends(require_portal_admin),
 
 
 class TokenScope(BaseModel):
-    scope: str = ""
+    scope: Optional[str] = None       # left out: unchanged
+    client: Optional[str] = None      # the name in the Claude / Codex config; "" clears it
 
 
 @router.put("/api/admin/mcp-tokens/{token_id}")
@@ -2151,15 +2277,21 @@ def rescope_token(token_id: int, body: TokenScope, _: models.User = Depends(requ
     t = db.get(models.McpToken, token_id)
     if not t or t.revoked_at:
         raise HTTPException(404, "그 토큰이 없습니다.")
-    scope = ",".join(p.strip() for p in body.scope.split(",") if p.strip())
-    if len(scope) > 512:
-        raise HTTPException(400, "범위가 너무 깁니다.")
-    try:
-        t.scope = mcp_tokens.bind_sets(scope)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
+    if body.client is not None:
+        client = body.client.strip()
+        if not re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_.-]{0,63})?", client):
+            raise HTTPException(400, "MCP 이름은 영문·숫자로 시작하고 영문·숫자·- _ . 로 64자까지입니다.")
+        t.client = client
+    if body.scope is not None:
+        scope = ",".join(p.strip() for p in body.scope.split(",") if p.strip())
+        if len(scope) > 512:
+            raise HTTPException(400, "범위가 너무 깁니다.")
+        try:
+            t.scope = mcp_tokens.bind_sets(scope)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     db.commit()
-    return {"ok": True, "scope_label": mcp_tokens.label(t.scope)}
+    return {"ok": True, "scope_label": mcp_tokens.label(t.scope), "client": t.client}
 
 
 @router.delete("/api/admin/mcp-tokens/{token_id}")

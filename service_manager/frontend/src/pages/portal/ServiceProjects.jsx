@@ -8,6 +8,7 @@ import LogBox from './LogBox'
 import SyncPanel from './SyncPanel'
 import AdminEditor from './AdminEditor'
 import ProjectFiles from './ProjectFiles'
+import McpLine from './McpLine'
 import { downloadFrom } from './download'
 
 /**
@@ -301,6 +302,7 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                 </div>
               </Row>
             )}
+            {canManage && manage && <McpLine svc={svc} proj={p.name} />}
             {filesOf === p.name && <ProjectFiles svc={svc} proj={p.name} files={pfiles} />}
             {logOf === p.name && <div className="pl-projadm"><LogBox url={`/services/${svc}/projects/${p.name}/log`} /></div>}
             {syncOf === p.name && (

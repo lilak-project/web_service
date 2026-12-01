@@ -159,9 +159,9 @@ def _build_frontend(job_id: str, repo_dir: Path, needs_kit: bool) -> bool:
     env = {"LILAK_UI_PATH": str(LILAK_UI_PATH)} if needs_kit else {}
     if not _ensure_neon(job_id, fe, npm):
         return False
-    if not (fe / "node_modules").exists():
-        if _stream(job_id, [npm, "install", "--no-audit", "--no-fund"], cwd=fe, env_extra=env) != 0:
-            return False
+    install = "ci" if (fe / "package-lock.json").is_file() else "install"
+    if _stream(job_id, [npm, install, "--no-audit", "--no-fund"], cwd=fe, env_extra=env) != 0:
+        return False
     return _stream(job_id, [npm, "run", "build"], cwd=fe, env_extra=env) == 0
 
 
@@ -463,9 +463,10 @@ def _run_build_portal(job_id: str, pull: bool) -> None:
     if not npm:
         return _set(job_id, status="error", error="npm을 찾을 수 없습니다.")
     env = {"LILAK_UI_PATH": str(LILAK_UI_PATH)}
-    if not (fe / "node_modules").exists():
-        if _stream(job_id, [npm, "install", "--no-audit", "--no-fund"], cwd=fe, env_extra=env) != 0:
-            return _set(job_id, status="error", error="npm install 실패")
+    # Every time, as for a service (_build_frontend): a package added since the last install.
+    install = "ci" if (fe / "package-lock.json").is_file() else "install"
+    if _stream(job_id, [npm, install, "--no-audit", "--no-fund"], cwd=fe, env_extra=env) != 0:
+        return _set(job_id, status="error", error="npm install 실패")
     if _stream(job_id, [npm, "run", "build"], cwd=fe, env_extra=env) != 0:
         return _set(job_id, status="error", error="포털 빌드 실패")
     # dist is read per-request (FileResponse), so the new build serves immediately;

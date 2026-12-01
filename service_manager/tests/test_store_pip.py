@@ -1,4 +1,4 @@
-"""A service's `pip` packages in store_catalog.json: `../lilak_daq` resolves beside the
+"""A service's `pip` packages in store_catalog.json, and its frontend's npm step: `../lilak_daq` resolves beside the
 service's checkout, a missing package fails the job with a line saying which and where
 (not silently), and every catalog entry whose backend imports lilak_daq lists it.
 
@@ -69,4 +69,19 @@ for e in cat:
         assert ((d / "../lilak_daq").resolve() / "pyproject.toml").exists(), e["name"]
         checked += 1
 assert checked >= 1 or not (WS / "lilak_daq").is_dir(), "no DAQ service found in this checkout"
-print(f"store pip ok ({checked} DAQ services install ../lilak_daq)")
+
+# 4. The frontend's packages are installed every time, node_modules or not (atomx issue #1: a package
+# added since the last install was missing and the build failed). With a lock: npm ci.
+store._tool = lambda name: name
+store._ensure_neon = lambda *a: True
+for lock, want in ((True, "ci"), (False, "install")):
+    fe = TMP / f"fe-{want}" / "frontend"
+    (fe / "node_modules").mkdir(parents=True)
+    (fe / "package.json").write_text("{}")
+    if lock:
+        (fe / "package-lock.json").write_text("{}")
+    ran.clear()
+    assert store._build_frontend(job(), fe.parent, False)
+    assert [a[1] for a in ran] == [want, "run"], ran
+
+print(f"store pip ok ({checked} DAQ services install ../lilak_daq; npm ci/install before every build)")

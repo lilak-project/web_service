@@ -90,6 +90,9 @@
   color: var(--dock-text-primary); max-height: 120px; field-sizing: content; padding: 3px 0; }
 .pc-icon { border: 0; background: none; padding: 3px; cursor: pointer; color: var(--dock-text-secondary); }
 .pc-icon:hover { color: var(--dock-text-primary); }
+/* The grip the whole chat is dragged by. */
+.pc-icon.pc-grip { cursor: grab; touch-action: none; }
+.pc-icon.pc-grip:active { cursor: grabbing; }
 .pc-err { color: var(--dock-danger-text); font-size: var(--fs-tiny); margin-top: 2px; }
 
 /* Unread messages while the chat is shut: a dot with the count on the account icon. */

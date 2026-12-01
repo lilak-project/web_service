@@ -19,7 +19,8 @@ Public repository: a post names only the writer's portal name and the server, ne
 detail; attachments go as portal links. Assignees are left out: portal accounts are not tied to GitHub ones.
 
 Only issues filed after the link was first made go up (after_id): the older ones were written for this
-portal's admins, not for a public repository. Kinds: bug, recommendation, inquiry go up by default, local
+portal's admins, not for a public repository — unless the admin asks for them too when linking (older:
+after_id 0, a new server whose first issues are its setup notes). Kinds: bug, recommendation, inquiry go up by default, local
 never; an admin changes that (data/_portal/issues.json, which also holds the pairing). Nothing configured:
 every sweep returns at once.
 """
@@ -690,7 +691,28 @@ def admin_state(_: models.User = Depends(require_portal_admin)):
             "pending": {k: (d.get("pending") or {}).get(k) for k in ("url", "pin", "status", "held", "comments")} if d.get("pending") else None,
             "requests": [{k: r.get(k) for k in ("id", "at", "from_url", "from_name", "by")} | {"pin": sync.pin(r["claim"])}
                          for r in d.get("requests") or [] if r.get("status") == "pending"],
-            "subs": [{k: s.get(k) for k in ("name", "url", "at")} for s in d.get("subs") or []]}
+            "subs": [{k: s.get(k) for k in ("name", "url", "at")} for s in d.get("subs") or []],
+            "older": _older_count()}
+
+
+def _older_count() -> int:
+    """Issues filed before the link that stayed here (after_id) and would go up on the button below."""
+    a, goes = int(_read().get("after_id") or 0), kinds()
+    if not a or mode() != "sub":                  # main (github): what stayed here stays off the public repo
+        return 0
+    with SessionLocal() as db:
+        return sum(1 for r in db.query(models.Report).filter(models.Report.ext_id.is_(None), models.Report.id <= a)
+                   if goes.get(r.kind, r.kind != "local"))
+
+
+@router.post("/api/admin/issues/older")
+def admin_send_older(_: models.User = Depends(require_portal_admin)):
+    """Already linked: send the issues filed before the link too (the link request's `older`, after the fact)."""
+    if mode() != "sub":
+        raise HTTPException(400, "main 포털에 연결된 포털에서만 보냅니다 (GitHub 로 바로 올리는 main 에서는 하나씩).")
+    _edit(lambda d: d.update(after_id=0))
+    kick()
+    return {"ok": True}
 
 
 class KindsBody(BaseModel):
@@ -752,6 +774,9 @@ def admin_drop_sub(name: str, _: models.User = Depends(require_portal_admin)):
 
 class LinkRequest(BaseModel):
     url: str
+    # Send the issues already here too, not only those filed after the link (e.g. a new server's
+    # setup notes). Off by default: older ones were written for this portal's admins only.
+    older: bool = False
 
 
 @router.post("/api/admin/issues/link")
@@ -767,8 +792,13 @@ def admin_link(b: LinkRequest, user: models.User = Depends(require_portal_admin)
         got = r.json()
     except Exception as e:                         # noqa: BLE001
         raise HTTPException(502, f"main 에 닿지 않거나 요청을 받지 않습니다: {e}")
-    _edit(lambda d: d.update(pending={"url": url, "id": got["id"], "claim": got["claim"], "pin": got["pin"],
-                                      "status": "pending"}))
+    def put(d):
+        d["pending"] = {"url": url, "id": got["id"], "claim": got["claim"], "pin": got["pin"], "status": "pending"}
+        if b.older:
+            d["after_id"] = 0                  # everything here goes up, old issues included
+        else:
+            d.pop("after_id", None)            # the first sweep after joining sets it (only newer ones go)
+    _edit(put)
     return {"url": url, "pin": got["pin"], "status": "pending"}
 
 

@@ -809,6 +809,49 @@ class Gates(unittest.TestCase):
             self.assertTrue(r["isError"])
             self.assertIn("잠긴 노트", r["content"][0]["text"])
 
+    def test_a_connection_says_what_it_and_the_others_reach(self):
+        admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"}).json()["access_token"]
+        h = {"Authorization": f"Bearer {admin}"}
+        a = mcp_tokens.issue(self.db, "route-a", self.user, True, 30, "note/notes-job")
+        b = mcp_tokens.issue(self.db, "route-b", self.user, False, 30, "note")
+        ids = {t.name: t.id for t in self.db.query(models.McpToken).filter(models.McpToken.name.in_(["route-a", "route-b"]))}
+        self.assertEqual(c.put(f"/api/admin/mcp-tokens/{ids['route-a']}", headers=h, json={"client": "lilak-jobx"}).status_code, 200)
+        self.assertEqual(c.put(f"/api/admin/mcp-tokens/{ids['route-b']}", headers=h, json={"client": "lilak-notex"}).status_code, 200)
+        self.assertEqual(c.put(f"/api/admin/mcp-tokens/{ids['route-a']}", headers=h, json={"client": "bad name"}).status_code, 400)
+        self.db.expire_all()
+        self.assertEqual(self.db.get(models.McpToken, ids["route-a"]).scope, "note/notes-job")      # client alone: scope kept
+        text = rpc(a, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]["instructions"]
+        self.assertIn("This connection: lilak-jobx (write) reaches: note/notes-job", text)
+        self.assertIn("- lilak-notex (read): note", text)
+        got = c.get("/api/mcp-route", headers=h, params={"svc": "note", "proj": "notes-job"}).json()
+        named = [r["client"] for r in got["routes"] if r["client"] in ("lilak-jobx", "lilak-notex")]
+        self.assertEqual(named, ["lilak-jobx", "lilak-notex"])                       # the exact project first
+        self.assertTrue(got["url"].endswith("/mcp"))
+        self.assertEqual(c.get("/api/mcp-route", params={"svc": "note"}).status_code, 401)
+        # someone else: no way into note = nothing; once in, only their own connections' names
+        from app import security
+        u = models.User(username="routeu", email="ru@x.org", password_hash=security.hash_password("pw-routeu-1"),
+                        role="user", is_active=True, email_verified=True)
+        self.db.add(u)
+        self.db.commit()
+        uh = {"Authorization": f"Bearer {c.post('/api/auth/login', json={'username': 'routeu', 'password': 'pw-routeu-1'}).json()['access_token']}"}
+        self.assertEqual(c.get("/api/mcp-route", headers=uh, params={"svc": "note"}).status_code, 403)
+        self.db.add(models.ServicePermission(user_id=u.id, service_name="note", project=""))
+        self.db.commit()
+        theirs = mcp_tokens.issue(self.db, "route-u", u, False, 30, "note")
+        tid = self.db.query(models.McpToken).filter(models.McpToken.name == "route-u").one().id
+        c.put(f"/api/admin/mcp-tokens/{tid}", headers=h, json={"client": "lilak-theirs"})
+        got = c.get("/api/mcp-route", headers=uh, params={"svc": "note"}).json()["routes"]
+        self.assertEqual(got, [{"client": "lilak-theirs", "write": False}])
+        # an agent is told about its owner's connections, not anyone else's
+        text = rpc(theirs, "initialize", {"protocolVersion": "2025-06-18"}).json()["result"]["instructions"]
+        self.assertNotIn("lilak-jobx", text)
+        self.assertEqual(c.put(f"/api/admin/mcp-tokens/{tid}", headers=h, json={"client": "-x"}).status_code, 400)
+        c.delete(f"/api/admin/mcp-tokens/{tid}", headers=h)
+        for t in ids.values():
+            c.delete(f"/api/admin/mcp-tokens/{t}", headers=h)
+        del b
+
     def test_reports_as_on_the_issues_screen(self):
         from app import security
         u = models.User(username="rep", email="rep@x.org", password_hash=security.hash_password("pw-rep-1234"),
@@ -835,6 +878,12 @@ class Gates(unittest.TestCase):
         self.assertNotIn(mine.id, [x["id"] for x in got["reports"]])                    # open only, by default
         self.assertTrue(call(mgr, "reply_issue", id=mine.id)["isError"])
         self.assertFalse(call(mgr, "list_reports")["isError"])                          # the old name still answers
+        r = json.loads(call(mgr, "add_issue", subject="MCP로 올린 이슈", body="본문", kind="bug")["content"][0]["text"])
+        made = self.db.get(models.Report, r["id"])
+        self.assertEqual((made.subject, made.body, made.kind, made.user_id), ("MCP로 올린 이슈", "본문", "bug", self.user.id))
+        self.assertTrue(call(plain, "add_issue", subject="x")["isError"])                  # a manager's, as reply_issue
+        self.assertTrue(call(self.issue(write=False), "add_issue", subject="x")["isError"])
+        self.assertTrue(call(mgr, "add_issue", subject=" ")["isError"])
 
     def test_propose_tags_leaves_one_candidate(self):
         left = []
@@ -1130,6 +1179,17 @@ class Gates(unittest.TestCase):
         self.assertFalse(call(tok, "add_note", title="t", body="b", numbered=True)["isError"])
         self.assertEqual(self.calls[-1][2]["fields"], {"numbered": True})
 
+    def test_a_note_is_starred_and_unstarred(self):
+        tok = self.issue()
+        self.calls.clear()
+        self.assertFalse(call(tok, "update_note", id="plain", base_version="1", favorite=True)["isError"])
+        self.assertEqual(self.calls[-1][2], {"baseVersion": "1", "fields": {"favorite": True}})
+        self.assertFalse(call(tok, "update_note", id="plain", base_version="1", favorite=False)["isError"])
+        self.assertNotIn("favorite", self.calls[-1][2]["fields"])                 # the key gone = off
+        self.assertTrue(call(tok, "update_note", id="plain", base_version="1", favorite="yes")["isError"])
+        self.assertFalse(call(tok, "add_note", title="t", body="b", favorite=True)["isError"])
+        self.assertEqual(self.calls[-1][2]["fields"], {"favorite": True})
+
     def test_a_token_bound_to_a_set_goes_to_its_projects(self):
         sets = [{"name": "jobboard", "members": {"note": "notes-job", "jobboard": "jobboard"}}]
         real = mcp.registry.share_sets
@@ -1342,6 +1402,96 @@ class Gates(unittest.TestCase):
         finally:
             db.close()
 
+    def test_a_first_make_keeps_only_its_own_set(self):
+        """Never saved: the derived sets are not stored along with the one made (atomx issue #3)."""
+        from app import registry
+        d = registry.service_dir("note")
+        (d / "projects" / "base").mkdir(parents=True, exist_ok=True)
+        (d / "service.json").write_text(json.dumps({"kind": "note", "capabilities": {"multi_project": True, "tags": True}}))
+        registry._share_file().unlink(missing_ok=True)
+        self.assertTrue(registry.default_share_sets())          # a derived set shows before anything is saved
+        admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"}).json()["access_token"]
+        r = c.post("/api/share-sets/make", headers={"Authorization": f"Bearer {admin}"},
+                   json={"name": "fresh", "project": "fresh", "services": ["note"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([s["name"] for s in registry.share_sets()[0]], ["fresh"])
+
+    def test_a_project_admin_cannot_make_a_set_of_projects_not_theirs(self):
+        """Review: a first Make checked 'already in a set' against nothing (never saved), and joined
+        a project already there without asking whether the maker administers it."""
+        from app import registry, security
+        d = registry.service_dir("note")
+        for pj in ("base", "loose", "mine"):
+            (d / "projects" / pj).mkdir(parents=True, exist_ok=True)
+        (d / "service.json").write_text(json.dumps({"kind": "note", "capabilities": {"multi_project": True, "tags": True}}))
+        real = registry.share_sets
+        registry.share_sets = lambda: ([{"name": "manage", "members": {"note": "base"}}], False)   # derived, never saved
+        self.addCleanup(lambda: setattr(registry, "share_sets", real))
+        db = SessionLocal()
+        try:
+            u = models.User(username="padmin", email="pa@x.org", password_hash=security.hash_password("pw-padmin-1"),
+                            role="user", is_active=True, email_verified=True, email_verified_at=datetime.utcnow())
+            db.add(u)
+            db.commit()
+            db.add(models.ServicePermission(user_id=u.id, service_name="note", project="mine", is_admin=True))
+            db.commit()
+        finally:
+            db.close()
+        h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"username": "padmin", "password": "pw-padmin-1"}).json()["access_token"]}
+        make = lambda pj: c.post("/api/share-sets/make", headers=h, json={"name": "own", "project": pj, "services": ["note"]}).status_code
+        self.assertEqual(make("base"), 400)          # in the derived manage set
+        self.assertEqual(make("loose"), 403)         # there already, not theirs
+        self.assertEqual(make("mine"), 200)          # theirs
+
+    def test_a_card_in_a_set_group_is_named_after_its_project(self):
+        from app import registry
+        d = registry.service_dir("board")
+        (d / "projects" / "main").mkdir(parents=True, exist_ok=True)
+        (d / "projects" / "main" / ".name").write_text("board (spirit)")
+        (d / "service.json").write_text(json.dumps({"kind": "rack", "label": "board", "capabilities": {"multi_project": True}}))
+        admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"}).json()["access_token"]
+        h = {"Authorization": f"Bearer {admin}"}
+        card = lambda: next(x for x in c.get("/api/services", headers=h).json() if x["name"] == "board")
+        self.assertEqual(card()["label"], "board")                                # outside a set: the service's name
+        self.assertEqual(c.put("/api/share-sets", headers=h, json={"sets": [{"name": "spirit", "members": {"board": "main"}}]}).status_code, 200)
+        got = card()
+        self.assertFalse(got.get("project_card"))                                 # one set: still one whole card
+        self.assertEqual((got["label"], got["service_label"]), ("board (spirit)", "board"))
+        (d / "projects" / "main" / ".name").unlink()            # no name of its own: the service's names stay
+        self.assertEqual((card()["label"], card().get("labels")), ("board", None) if not card().get("labels") else ("board", card()["labels"]))
+        self.assertFalse(card().get("service_label"))
+
+    def test_the_inbox_joins_a_set_off_the_cover_and_stays_in_the_inbox_menu(self):
+        from app import registry
+        from app.routers import home
+        d = registry.service_dir("inbox")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True, "inbox": True}}))
+        admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"}).json()["access_token"]
+        h = {"Authorization": f"Bearer {admin}"}
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "mailroom", "services": ["inbox"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("inbox", home.hidden_services())             # its card leaves the cover
+        src = c.get("/api/inbox/sources", headers=h).json()
+        self.assertIn({"svc": "inbox", "proj": "mailroom", "set": "mailroom"}, src)   # still read in the Inbox menu
+        # A portal whose set held the inbox before it was kept off the cover: hidden once, at start
+        from app.routers import project_mgmt
+        hd = home._read()
+        hd["hidden_services"] = [x for x in hd.get("hidden_services") or [] if x != "inbox"]
+        hd.pop("hidden_once", None)
+        home._write(hd)
+        project_mgmt.hide_joined_once()
+        self.assertIn("inbox", home.hidden_services())
+        hd = home._read()                                        # a person shows it again by hand
+        hd["hidden_services"] = [x for x in hd["hidden_services"] if x != "inbox"]
+        home._write(hd)
+        project_mgmt.hide_joined_once()
+        self.assertNotIn("inbox", home.hidden_services())        # not hidden over again
+        home._FILE.write_text("{ half written")                  # unreadable: left as it is, not written over
+        project_mgmt.hide_joined_once()
+        self.assertEqual(home._FILE.read_text(), "{ half written")
+        home._FILE.unlink()
+
     def test_a_set_is_made_from_a_template_in_one_go(self):
         from app import registry
         for name, m in (("note", {"kind": "note", "capabilities": {"multi_project": True, "tags": True}}),
@@ -1370,6 +1520,40 @@ class Gates(unittest.TestCase):
         self.assertEqual(c.post("/api/share-sets/make", json={"name": "y", "services": []}).status_code, 401)
         names = [t["name"] for t in c.get("/api/share-sets/templates", headers=h).json()]
         self.assertIn("jobboard", names)
+        # make_set: the same, from MCP; a new set only, a manager's (or project admin's) write token.
+        # A jobboard set's new note project starts with the agent guideline, starred.
+        d = registry.service_dir("jobboard")
+        (d / "projects" / "base").mkdir(parents=True, exist_ok=True)
+        (d / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True}}))
+        r = json.loads(call(self.issue(), "make_set", template="jobboard", name="startup")["content"][0]["text"])
+        self.assertEqual(r["members"], {"jobboard": "startup", "note": "startup", "project_manager": "startup"})
+        self.assertIn("set:startup", r["next"])
+        guide = registry.service_dir("note") / "projects" / "startup" / "notes" / f"{r['guideline']}.md"
+        text = guide.read_text("utf-8")
+        self.assertIn("favorite: true", text)
+        self.assertIn("title: 프로젝트 에이전트 가이드라인", text)
+        self.assertNotIn("#agent/portal", text)
+        self.assertNotIn("<!--", text)
+        self.assertTrue(call(self.issue(), "make_set", template="jobboard", name="startup")["isError"])      # exists
+        self.assertTrue(call(self.issue(), "make_set", template="nope", name="z")["isError"])
+        self.assertTrue(call(self.issue(), "make_set", template="jobboard", name="a,b")["isError"])     # a scope's comma
+        run = mcp_tokens.issue(self.db, "agent-run-999", self.user, True, 1, "")     # a platform run: its project only
+        for tool, a in (("make_set", {"template": "jobboard", "name": "zz"}), ("add_issue", {"subject": "s"}),
+                        ("reply_issue", {"id": 1, "reply": "x"}), ("create_service", {"name": "zz"})):
+            r = call(run, tool, **a)
+            self.assertTrue(r["isError"], tool)
+            self.assertIn("플랫폼 agent", r["content"][0]["text"])
+        self.assertTrue(call(self.issue(write=False), "make_set", template="jobboard", name="z")["isError"])
+        u = models.User(username="setless", email="sl@x.org", password_hash=mcp.security.hash_password("pw-setless-1"),
+                        role="user", is_active=True, email_verified=True)
+        self.db.add(u)
+        self.db.commit()
+        r = call(mcp_tokens.issue(self.db, "sl", u, True, 30), "make_set", template="jobboard", name="theirs")
+        self.assertTrue(r["isError"], r)
+        # what a template names but this portal lacks is listed as missing, not dropped (atomx issue #4)
+        flow = next(t for t in c.get("/api/share-sets/templates", headers=h).json() if t["name"] == "lilak flow")
+        self.assertIn("lilak_flow", flow["missing"])
+        self.assertNotIn("lilak_flow", flow["services"])
 
     def test_a_token_stays_bound_to_its_set_through_a_rename(self):
         from app import registry

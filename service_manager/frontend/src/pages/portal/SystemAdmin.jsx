@@ -4,6 +4,7 @@ import { launcher } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Field, FieldActions, Pill, fieldInput, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
+import { copyText } from './copyText'
 import RecList from './RecList'
 
 const input = { ...fieldInput, width: 100 }
@@ -58,6 +59,10 @@ export function McpTokens({ onChanged }) {
   const rescope = async () => {
     try { await launcher.put(`/admin/mcp-tokens/${edit.id}`, { scope: edit.scope }); setEdit(null); load() } catch (e) { fail(e) }
   }
+  const [named, setNamed] = useState(null)        // { id, client } of the token whose MCP name is being changed
+  const rename = async () => {
+    try { await launcher.put(`/admin/mcp-tokens/${named.id}`, { client: named.client }); setNamed(null); load() } catch (e) { fail(e) }
+  }
 
   const issue = async () => {
     try {
@@ -72,8 +77,8 @@ export function McpTokens({ onChanged }) {
     try { await launcher.delete(`/admin/mcp-tokens/${id}`); load() } catch (e) { fail(e) }
   }
   const copy = async () => {
-    try { await navigator.clipboard.writeText(made.token); notify(tr('p_mcp_copied'), 'ok') }
-    catch { notify(tr('p_mcp_copy_failed'), 'bad') }
+    const ok = await copyText(made.token)
+    notify(tr(ok ? 'p_mcp_copied' : 'p_mcp_copy_failed'), ok ? 'ok' : 'bad')
   }
   const state = (t) => (t.revoked ? <Pill tone="bad">{tr('p_mcp_revoked')}</Pill>
     : t.expired ? <Pill tone="warn">{tr('p_mcp_expired')}</Pill> : <Pill tone="ok">{tr('p_mcp_active')}</Pill>)
@@ -114,11 +119,12 @@ export function McpTokens({ onChanged }) {
               const reach = t.scope_label ? `${opts.find(([k]) => k === t.scope_label)?.[1] || t.scope_label} (${t.scope_label})` : tr('p_mcp_all')
               return {
                 key: t.id, dim: t.revoked,
-                cells: [<span key="n" className="mono">{t.name}{t.can_write ? ' ✎' : ''}</span>, t.scope_label || tr('p_mcp_all'), t.owner,
+                cells: [<span key="n" className="mono">{t.client || t.name}{t.can_write ? ' ✎' : ''}{t.client && <span style={fieldMuted}> · {t.name}</span>}</span>, t.scope_label || tr('p_mcp_all'), t.owner,
                   t.expires_at.slice(0, 10), day(t.last_used_at), state(t)],
                 detail: (
                   <>
                     <div className="facts">
+                      <span>{tr('p_mcp_client')}</span><span className="mono">{t.client || tr('p_mcp_no_client')}</span>
                       <span>{tr('p_rec_reach')}</span><span>{reach}</span>
                       <span>{tr('p_rec_access')}</span><span>{t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')}</span>
                       <span>{tr('p_rec_owner')}</span><span>{t.owner}</span>
@@ -132,10 +138,21 @@ export function McpTokens({ onChanged }) {
                         <Button variant="secondary" onClick={() => setEdit(null)}>{tr('p_cancel')}</Button>
                       </div>
                     )}
-                    {!t.revoked && edit?.id !== t.id && (
+                    {named?.id === t.id && (
+                      <div className="acts">
+                        <input style={{ ...fieldInput, width: 180 }} className="mono" placeholder="lilak-manage" aria-label={tr('p_mcp_client')}
+                          value={named.client} onChange={(e) => setNamed({ ...named, client: e.target.value })}
+                          onKeyDown={(e) => { if (e.key === 'Enter') rename() }} />
+                        <Button variant="primary" onClick={rename}>{tr('p_save')}</Button>
+                        <Button variant="secondary" onClick={() => setNamed(null)}>{tr('p_cancel')}</Button>
+                        <span style={fieldMuted}>{tr('p_mcp_client_hint')}</span>
+                      </div>
+                    )}
+                    {!t.revoked && edit?.id !== t.id && named?.id !== t.id && (
                       <div className="acts">
                         {sure !== t.id ? <>
                           <Button variant="secondary" onClick={() => setEdit({ id: t.id, scope: t.scope_label || '' })}>{tr('p_mcp_scope_edit')}</Button>
+                          <Button variant="secondary" onClick={() => setNamed({ id: t.id, client: t.client || '' })}>{tr('p_mcp_client_edit')}</Button>
                           <Button variant="dangerSoft" onClick={() => setSure(t.id)}>{tr('p_mcp_revoke')}</Button>
                         </> : <>
                           <Button variant="primary" onClick={() => revoke(t.id)}>{tr('p_mcp_revoke_confirm')}</Button>

@@ -86,6 +86,7 @@ def _migrate() -> None:
     if "portal_mcp_tokens" in names:
         add_missing("portal_mcp_tokens", {
             "scope": "ALTER TABLE portal_mcp_tokens ADD COLUMN scope VARCHAR(512) NOT NULL DEFAULT ''",
+            "client": "ALTER TABLE portal_mcp_tokens ADD COLUMN client VARCHAR(64) NOT NULL DEFAULT ''",
         })
 
     if "portal_reports" in names:

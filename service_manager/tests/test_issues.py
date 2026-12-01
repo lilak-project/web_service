@@ -90,6 +90,66 @@ class Issues(unittest.TestCase):
         self.assertEqual(issues.strip_post(issues._post_text("kim", "lab", "—")), "")
         self.assertEqual(issues.strip_post("**x** (y):\n\nsomeone else's"), "**x** (y):\n\nsomeone else's")
 
+    def test_link_sends_older_issues_only_when_asked(self):
+        """A sub links to main: by default only issues filed after joining go up; with `older`, those
+        already here go too (a new server's first issues are its setup notes)."""
+        class Resp:
+            def raise_for_status(self): pass
+            def json(self): return {"id": "r1", "claim": "c1", "pin": "1234"}
+        sent = []
+
+        class Up(FakeGitHub):
+            def open(self, db, r):
+                sent.append(r.id)
+                return 500 + r.id, None
+
+            def updates(self, since):
+                return {"reports": [], "comments": [], "cursor": since}
+        old_post, old_main = issues.httpx.post, issues._Main
+        issues.httpx.post = lambda *a, **k: Resp()
+        issues._Main = lambda m: Up()
+        joined = lambda: issues._edit(lambda d: d.update(main={"url": "https://main.lab", "token": "t"}, pending={}))
+        try:
+            a, b = self.report(subject="설치 메모 1")["id"], self.report(subject="설치 메모 2")["id"]
+            c.post("/api/admin/issues/link", headers=self.h, json={"url": "https://main.lab", "older": True})
+            self.assertEqual(issues._read().get("after_id"), 0)
+            joined()
+            self.assertEqual(issues.sweep(), "sub")
+            self.assertTrue({a, b} <= set(sent))                   # the ones from before went up
+            c.delete("/api/admin/issues/link", headers=self.h)
+
+            sent.clear()
+            d = self.report(subject="또 하나")["id"]
+            c.post("/api/admin/issues/link", headers=self.h, json={"url": "https://main.lab"})
+            self.assertNotIn("after_id", issues._read())
+            joined()
+            issues.sweep()
+            self.assertNotIn(d, sent)                              # default: what was here stays here
+            e = self.report(subject="연결 뒤")["id"]
+            issues.sweep()
+            self.assertIn(e, sent)
+
+            # linked without `older`: the button sends the ones from before, once
+            self.assertEqual(c.get("/api/admin/issues", headers=self.h).json()["older"], 1)
+            c.post("/api/admin/issues/older", headers=self.h)
+            issues.sweep()
+            self.assertIn(d, sent)
+            self.assertEqual(c.get("/api/admin/issues", headers=self.h).json()["older"], 0)
+            n = len(sent)
+            issues.sweep()
+            self.assertEqual(len(sent), n)                         # nothing goes twice
+            # a main posting to GitHub: no button, and the call is refused (its old issues stay off the public repo)
+            old_mode = issues.mode
+            issues.mode = lambda: "github"
+            try:
+                self.assertEqual(c.get("/api/admin/issues", headers=self.h).json()["older"], 0)
+                self.assertEqual(c.post("/api/admin/issues/older", headers=self.h).status_code, 400)
+            finally:
+                issues.mode = old_mode
+        finally:
+            issues.httpx.post, issues._Main = old_post, old_main
+            c.delete("/api/admin/issues/link", headers=self.h)
+
     def test_off_sends_nothing(self):
         self.report()
         self.assertEqual(issues.sweep(), "off")

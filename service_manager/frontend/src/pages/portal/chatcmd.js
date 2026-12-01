@@ -51,3 +51,17 @@ export const dueMark = (text, day) => text.replace(/(^|\s)(?:>>|»|📅)\s*(toda
     const [y, m, dd] = d.split('-')
     return `${sp}» ${y}-${m.padStart(2, '0')}-${dd.padStart(2, '0')}`
   })
+
+/** Where the chat lands when dragged by its grip: its box `r0` (left, top, height) moved by
+ *  (dx, dy), kept on a `vw`×`vh` screen. `x` from the left; `y` from the bottom for a j corner
+ *  (`low`) or from the top for a k one, so it keeps growing the way its corner does. */
+export const dragTo = (r0, dx, dy, low, vw, vh) => {
+  const x = Math.max(0, Math.min(vw - 120, r0.left + dx))
+  const top = Math.max(0, Math.min(vh - 60, r0.top + dy))
+  return { x: Math.round(x), y: Math.round(low ? Math.max(0, vh - (top + r0.height)) : top) }
+}
+
+/** A saved place ({x, y}, as dragTo gives it) kept on a screen of vw × vh for a w × h chat:
+ *  the window may have shrunk since it was dragged there. */
+export const onScreen = (at, w, h, vw, vh) =>
+  ({ x: Math.max(0, Math.min(at.x, vw - w)), y: Math.max(0, Math.min(at.y, vh - h)) })

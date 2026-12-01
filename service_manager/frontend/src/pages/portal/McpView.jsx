@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Button, tr } from 'lilak-ui'
 import { launcher } from '../../api'
-import { Panel, Field, Pill, fieldChip, fieldMuted } from './Field'
+import { Panel, Field, Pill, fieldChip, fieldInput, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
+import { copyText } from './copyText'
 import { McpTokens } from './SystemAdmin'
 
 // Manager-only: which Claude/Codex clients reach /mcp, from where, as whom, through which share set.
@@ -41,7 +42,22 @@ export default function McpView() {
             <Field key={sc || '*'} label={sc ? sc.replace(/^set:/, '') : tr('p_mcp_all')}>
               <Pill tone={tk.length ? 'ok' : undefined}>{tr('p_mcp_n_tokens', tk.length)}</Pill>
               <Pill tone={on.length ? 'ok' : undefined}>{tr('p_mcp_n_live', on.length)}</Pill>
-              {tk.map((t) => <span key={t.id} style={fieldChip}>{t.name}{t.can_write ? ' ✎' : ''}</span>)}
+              {tk.map((t) => <span key={t.id} style={fieldChip} className="mono" title={t.name}>{t.client || t.name}{t.can_write ? ' ✎' : ''}</span>)}
+            </Field>
+          )
+        })}
+      </Panel>
+
+      <Panel fold title={tr('p_mcp_add_cmd')} hint={tr('p_mcp_add_cmd_hint')}>
+        {usable.filter((t) => t.client).map((t) => {
+          const cmd = `claude mcp add --transport http ${t.client} ${location.origin}/mcp --header "Authorization: Bearer <token>"`
+          return (
+            <Field key={t.id} label={t.client}>
+              <span style={{ ...fieldMuted, minWidth: '4em', flex: 'none' }}>{t.scope_label ? t.scope_label.replace(/^set:/, '') : tr('p_mcp_all')}</span>
+              <input readOnly className="mono" style={{ ...fieldInput, flex: 1, minWidth: 240 }} value={cmd} aria-label={tr('p_mcp_add_cmd')}
+                onFocus={(e) => e.target.select()} />
+              <Button variant="secondary" onClick={() => copyText(cmd).then((ok) => notify(tr(ok ? 'p_mcp_copied' : 'p_mcp_copy_failed'), ok ? 'ok' : 'bad'))}>
+                {tr('p_mcp_copy')}</Button>
             </Field>
           )
         })}

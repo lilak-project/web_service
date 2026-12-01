@@ -140,12 +140,21 @@ def split_cards(rows: list[dict], user, db: Session) -> list[dict]:
     split = split_names()
     from .home import _read as _home
     by_set, sets = set(_home().get("hidden_by_set") or []), registry.share_sets()[0]
+    from .service_groups import _read as _groups
+    in_set_groups = {k for g in _groups().get("groups") or [] if g.get("share_set") for k in g.get("members") or []}
     out: list[dict] = []
     for r in rows:
         ps = pr.list_projects(r["name"]) if r["name"] in split and r["multi_project"] else []
         if not permissions.is_admin(user):
             ps = [p for p in ps if permissions.can_enter_project(db, user, r["name"], p["name"])]
         if not ps:
+            # A whole-service card in a set's group is that set's project: named after it, as the
+            # split cards beside it are ("notes (spirit)", not "jobboard"). Only in that group, and
+            # only when the project has a name of its own: else the service's names, every language.
+            proj = next((st["members"][r["name"]] for st in sets if (st.get("members") or {}).get(r["name"])), None)
+            own = pr.get_label(r["name"], proj) if proj and r["name"] in in_set_groups else None
+            if own:
+                r = {**r, "label": own, "labels": None, "service_label": r["label"], "service_labels": r["labels"]}
             out.append(r)
             continue
         if r.get("hidden") and r["name"] in by_set:

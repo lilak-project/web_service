@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
@@ -399,8 +400,10 @@ SET_TEMPLATES = [
     {"name": "lilak flow", "services": ["lilak_flow", "logbook", "note", "project_manager", "inbox"]},
 ]
 # Joined to a set but kept off the cover: project_manager holds the set's projects,
-# which every service's tags tab shows and edits now, so its own card is not opened.
-HIDDEN_IN_SETS = {"project_manager"}
+# which every service's tags tab shows and edits now, so its own card is not opened; the
+# inbox's waiting items are read in the account menu's Inbox (GET /api/inbox/sources, which
+# goes by the sets, not by the card).
+HIDDEN_IN_SETS = {"project_manager", "inbox"}
 
 
 def _sync_groups():
@@ -411,16 +414,43 @@ def _sync_groups():
 
 @router.get("/api/share-sets/templates")
 def share_set_templates(_: models.User = Depends(_set_maker)):
-    """The shapes a set can be made from: the named templates."""
+    """The shapes a set can be made from: the named templates. `missing`: what a template names
+    that this portal has not installed, said on screen rather than dropped silently (atomx: a
+    "lilak flow" set without lilak flow)."""
     have = set(registry.list_service_names())
-    shapes = SET_TEMPLATES
-    return [{**t, "services": [x for x in t["services"] if x in have and _racklist_service(x)]} for t in shapes]
+    ok = lambda x: x in have and _racklist_service(x)
+    return [{**t, "services": [x for x in t["services"] if ok(x)], "missing": [x for x in t["services"] if not ok(x)]}
+            for t in SET_TEMPLATES]
 
 
 class MakeSet(BaseModel):
     name: str
     services: list[str]
     project: str = ""
+
+
+GUIDELINE = Path(__file__).resolve().parent.parent / "set_guideline.md"
+
+
+def _seed_guideline(proj: str, user: models.User) -> str:
+    """A new jobboard set's note project gets the agent guideline as its first note, starred.
+    The text is app/set_guideline.md (a copy of the Mac's note/note one): `# title`, then the body."""
+    try:
+        lines = GUIDELINE.read_text("utf-8").splitlines()
+    except OSError:
+        return ""
+    lines = [l for l in lines if not l.startswith("<!--")]
+    title = next((l[2:].strip() for l in lines if l.startswith("# ")), "")
+    if not title:
+        return ""
+    body = "\n".join(lines[lines.index(f"# {title}") + 1:]).strip() + "\n"
+    today = date.today().isoformat()
+    d = pr.project_dir("note", proj) / "notes"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"{today}-{title.replace('/', '-')}.md"
+    owner = user.email or user.username
+    f.write_text(f"---\ntitle: {title}\ndate: {today}\nfavorite: true\nowner: {owner}\n---\n\n{body}", "utf-8")
+    return f.stem
 
 
 @router.post("/api/share-sets/make")
@@ -433,7 +463,12 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     proj = (body.project or name).strip()
     if not name or not registry.valid_name(proj):
         raise HTTPException(400, "세트 이름과, 영문자·숫자·_·- 로 된 프로젝트 이름이 필요합니다")
-    sets = copy.deepcopy(registry.share_sets()[0])
+    if len(name) > 64 or any(ch in name for ch in ",\n\r\t") or not name.isprintable():
+        raise HTTPException(400, "세트 이름은 64자까지, 쉼표·줄바꿈 없이 씁니다(토큰 범위 set:<이름> 에 들어갑니다).")
+    # Never saved yet: the sets on screen are only derived from the manifests. Making one keeps
+    # that one, not every derived set beside it (atomx: "lilak flow" made manage and jobboard too).
+    shown, stored = registry.share_sets()
+    sets = copy.deepcopy(shown) if stored else []
     target = next((s for s in sets if s.get("name") == name), None)
     if target is None:
         target = {"name": name, "members": {}}
@@ -443,9 +478,13 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     for svc in todo:                 # everything checked before anything is made
         if svc not in names or not _racklist_service(svc):
             raise HTTPException(400, f"'{svc}' 는 rack 서비스가 아닙니다")
-        owner = next((s["name"] for s in sets if (s.get("members") or {}).get(svc) == proj), None)
+        # Against the sets as shown: never saved, they are the derived ones, which still hold projects.
+        owner = next((s["name"] for s in (sets if stored else shown) if (s.get("members") or {}).get(svc) == proj), None)
         if owner:
             raise HTTPException(400, f"'{svc}/{proj}' 는 이미 '{owner}' 세트에 있습니다")
+        # A project that is there already joins only by its admin's hand (a manager's, or the project's).
+        if proj in _project_names(svc) and not (permissions.is_admin(user) or permissions.is_project_admin(db, user, svc, proj)):
+            raise HTTPException(403, f"'{svc}/{proj}' 프로젝트를 관리하지 않습니다.")
     made = []
     if not permissions.is_admin(user) and target["members"]:
         # A project admin fills up only a set that is theirs: every project in it theirs to administer.
@@ -462,7 +501,9 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     registry.write_share_sets(sets)
     _sync_groups()
     _hide_joined([svc for svc in todo if svc in HIDDEN_IN_SETS])
-    return {"sets": sets, "stored": True, "made": made, "joined": todo}
+    # A jobboard set's fresh note project starts with the guideline for the agents who will work in it.
+    guide = _seed_guideline(proj, user) if f"note/{proj}" in made and "jobboard" in target["members"] else ""
+    return {"sets": sets, "stored": True, "made": made, "joined": todo, "guideline": guide}
 
 
 # ── A set's admins: every project of the set at once ─────────────────────────
@@ -543,6 +584,26 @@ def _hide_joined(svcs: list[str]) -> None:
     hs.extend(s for s in svcs if s not in hs)
     by = hd.setdefault("hidden_by_set", [])          # so leaving every set can show it again
     by.extend(s for s in svcs if s not in by)
+    _home._write(hd)
+
+
+def hide_joined_once() -> None:
+    """Run at start: a HIDDEN_IN_SETS service that sat in a set before it joined that list (inbox,
+    2026-12-02) leaves the cover once, as a new join does. home.json `hidden_once` remembers which
+    were done, so a card a person shows again by hand stays shown. project_manager was in the list
+    from the start: every join already hid it."""
+    from . import home as _home
+    try:                                         # unreadable: leave it as it is rather than write over it
+        json.loads(_home._FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    done = set(_home._read().get("hidden_once") or ["project_manager"])
+    if HIDDEN_IN_SETS <= done:
+        return
+    joined = {svc for st in registry.share_sets()[0] for svc in (st.get("members") or {})}
+    _hide_joined(sorted((HIDDEN_IN_SETS - done) & joined))
+    hd = _home._read()
+    hd["hidden_once"] = sorted(done | HIDDEN_IN_SETS)
     _home._write(hd)
 
 

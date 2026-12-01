@@ -432,6 +432,13 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                 {label(v)}{hideSet.has(v) && onHideCards ? ` · ${tr('p_share_tpl_hidden')}` : ''}
               </label>
             ))}
+            {/* Named by the template but not on this portal: said, so a set made without it is not a surprise. */}
+            {(tpls[mk.tpl].missing || []).map((v) => (
+              <span key={v} title={tr('p_share_tpl_missing_hint')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px',
+                border: '1px dashed var(--dock-border-strong)', color: 'var(--dock-text-secondary)' }}>
+                {v.replace(/_/g, ' ')} · {tr('p_share_tpl_missing')}
+              </span>
+            ))}
           </Row>
         )}
       </Panel>

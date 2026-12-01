@@ -245,10 +245,11 @@
       "color": "#003180",
       "needs_kit": true,
       "bundle": [
-        "lilak_flow"
+        "lilak_flow",
+        "nptool_runner"
       ],
-      "ko": "LILAK 소프트웨어 묶음 — 매크로를 flow map으로 (rack 화면으로 그리므로 rack services를 먼저 설치, LILAK과 ROOT가 있는 곳에서)",
-      "en": "LILAK software — macros as flow maps (drawn with the rack frame: install rack services first; needs LILAK and ROOT on the host)"
+      "ko": "LILAK 소프트웨어 묶음 — 매크로를 flow map으로(lilak flow), nptool 런 실행(nptool runner) (rack 화면으로 그리므로 rack services를 먼저 설치, LILAK·ROOT·nptool이 있는 곳에서)",
+      "en": "LILAK software — macros as flow maps (lilak flow), nptool runs (nptool runner) (drawn with the rack frame: install rack services first; needs LILAK, ROOT and nptool on the host)"
     }
   ]
 }

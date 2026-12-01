@@ -158,6 +158,11 @@ async def _security_preflight():
         store.seed_capabilities()
     except Exception as e:                       # never blocks startup
         print(f"[store] seed capabilities: {e}", flush=True)
+    try:                                         # a service newly kept off the cover in sets: once
+        from .routers import project_mgmt
+        project_mgmt.hide_joined_once()
+    except Exception as e:                       # never blocks startup
+        print(f"[sets] hide joined once: {e}", flush=True)
     autostart.run()
 
     if warns:
