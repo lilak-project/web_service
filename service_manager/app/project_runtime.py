@@ -178,6 +178,7 @@ def start_project(svc: str, proj: str) -> dict:
             "PORT": str(port),
             "PORTAL_SERVICE_PORT": str(port),
             "PORTAL_SERVICE": svc,
+            "PORTAL_PYTHON": os.environ.get("PORTAL_PYTHON") or sys.executable,   # portal-serve.sh runs its backend on this
             "PORTAL_PROJECT": proj,
             "PORTAL_PROJECT_DATA": str(d),
             "PORTAL_DATA_ROOT": str(config.DATA_ROOT),

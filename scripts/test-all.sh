@@ -38,6 +38,7 @@ step "data size tests"            $PY -W ignore $ROOT/service_manager/tests/test
 step "data clean tests"           $PY -W ignore $ROOT/service_manager/tests/test_data_clean.py
 step "store pip tests"            $PY -W ignore $ROOT/service_manager/tests/test_store_pip.py
 step "admin new account tests"    $PY -W ignore $ROOT/service_manager/tests/test_admin_create_user.py
+step "serve python tests"         $PY -W ignore $ROOT/service_manager/tests/test_serve_python.py
 step "account home place tests"    $PY -W ignore $ROOT/service_manager/tests/test_home_place.py
 step "chat relay selftest"        $PY $ROOT/service_manager/scripts/chat_relay.py --selftest
 step "portal agent tests"         $PY -W ignore $ROOT/service_manager/tests/test_agent.py

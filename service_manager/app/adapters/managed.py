@@ -93,6 +93,7 @@ class ManagedAdapter(Adapter):
                 "PORT": str(port),
                 "PORTAL_SERVICE_PORT": str(port),
                 "PORTAL_SERVICE": name,
+                "PORTAL_PYTHON": os.environ.get("PORTAL_PYTHON") or sys.executable,   # portal-serve.sh runs its backend on this
                 "PORTAL_DATA_ROOT": str(config.DATA_ROOT),
                 "PORTAL_PORT": str(config.PORTAL_PORT),
             "PORTAL_SERVICE_KEY": security.service_key(name),   # asks /api/delegate as itself
