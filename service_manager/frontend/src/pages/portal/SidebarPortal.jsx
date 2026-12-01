@@ -20,7 +20,7 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel, MyGroupPanel } from './MyLayoutPanels'
-import { cardKey, firstFour, holdsSel, staysOpen } from './groupcards'
+import { cardKey, firstFour, holdsSel, staysOpen, noProjects } from './groupcards'
 import './sidebar.css'
 
 /** The card a selection is on. A service split into project cards has none of its
@@ -1087,7 +1087,7 @@ export default function SidebarPortal({
   // group. `cards` arrives in the cover's saved order and holds BUILTINS too
   // (@links, @store, …), so the two covers show the same things in the same order.
   const bands = useMemo(() => {
-    const list = (cards || []).filter((c) => !c.hidden || (manage))
+    const list = (cards || []).filter((c) => manage || !(c.hidden || noProjects(c)))
     // Signed out there is one kind of thing in the bar and no groups to read it
     // by, so it is a plain list whatever the reader's group-mode setting says.
     if (flat || signedOut) return [{ g: null, items: list }]

@@ -27,3 +27,8 @@ export const projectRowHidden = (c, p, cards) => {
   const pc = (cards || []).find((x) => x.name === c.name && x.project_card === p.name)
   return pc ? !!pc.hidden : !!p.can_enter
 }
+
+/** A multi-project service with no project yet (rack services all come in one install, most
+ *  unused on a given portal): the bar leaves its card out, even from a group, outside manage
+ *  mode — manage mode and Services still show it, to make the first project from. */
+export const noProjects = (c) => !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)

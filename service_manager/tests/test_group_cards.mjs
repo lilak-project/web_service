@@ -41,3 +41,13 @@ assert.equal(projectRowHidden(noteMine, proj('note'), [noteLm, noteMine]), false
 assert.equal(projectRowHidden(noteMine, proj('locked', false), [noteMine]), false)          // may not enter: no card, stays a locked row
 assert.equal(projectRowHidden({ name: 'elog', multi_project: true }, proj('exp1'), []), false)  // not split per project: every project
 console.log('home rows ok')
+
+// A multi-project service with no project is left out of the bar (rack services all install at once)
+import { noProjects } from '../frontend/src/pages/portal/groupcards.js'
+assert.equal(noProjects({ name: 'authors', multi_project: true, projects_count: 0 }), true)
+assert.equal(noProjects({ name: 'authors', multi_project: true, projects_count: 2 }), false)
+assert.equal(noProjects({ name: 'inventory', multi_project: true, projects_count: null }), true)    // fresh install: no projects folder
+assert.equal(noProjects({ name: 'elog', multi_project: false, projects_count: null }), false)   // one-project service
+assert.equal(noProjects({ name: '@store', builtin: 'store' }), false)
+assert.equal(noProjects({ name: 'note', multi_project: true, project_card: 'lm', projects_count: 0 }), false)
+console.log('no-project cards ok')
