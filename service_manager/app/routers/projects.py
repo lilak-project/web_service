@@ -159,7 +159,9 @@ def split_cards(rows: list[dict], user, db: Session) -> list[dict]:
             continue
         if r.get("hidden") and r["name"] in by_set:
             # Hidden because it joined a set: that is the set's project; its other projects stay on the cover.
-            ps = [{**p, "shown": not any((st.get("members") or {}).get(r["name"]) == p["name"] for st in sets)} for p in ps]
+            from .project_mgmt import set_hidden
+            ps = [{**p, "shown": not any((st.get("members") or {}).get(r["name"]) == p["name"] and r["name"] in set_hidden(st)
+                                         for st in sets)} for p in ps]
         out += [{**r, **({"hidden": False} if p.get("shown") else {}),
                  "project_card": p["name"], "entry_project": p["name"], "running": p["running"],
                  "label": p["label"] or p["name"], "labels": None,

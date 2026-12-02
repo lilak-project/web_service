@@ -36,7 +36,8 @@ def expand(scope: str) -> list:
             sets = sets if sets is not None else registry.share_sets()[0]
             hit = _set(sets, p[4:])
             # A set that is gone opens nothing (not everything): a placeholder no service has.
-            out += [f"{s}/{q}" for s, q in (hit or {}).get("members", {}).items()] or [f"{p}/-"]
+            # Only the members that share tags: a set's scope (shown with it) is no MCP tool's to reach.
+            out += [f"{s}/{q}" for s, q in (hit or {}).get("members", {}).items() if registry.shares_tags(s)] or [f"{p}/-"]
         elif p:
             out.append(p)
     return out
@@ -52,7 +53,7 @@ def home(scope: str) -> dict:
     from . import registry
     key = next((p.strip()[4:] for p in (scope or "").split(",") if p.strip().startswith("set:")), "")
     hit = _set(registry.share_sets()[0], key) if key else None
-    out = dict((hit or {}).get("members") or {})
+    out = {s: q for s, q in ((hit or {}).get("members") or {}).items() if registry.shares_tags(s)}
     # A scope that names one project of a service (`note/notes-job`, an agent run's token) goes there
     # by default too: the service's main project would be outside what the token may touch.
     for p in (x.strip() for x in (scope or "").split(",")):

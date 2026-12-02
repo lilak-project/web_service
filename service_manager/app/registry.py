@@ -309,18 +309,26 @@ def write_share_sets(sets: list[dict]) -> None:
     _atomic_write_text(_share_file(), json.dumps({"sets": sets}, ensure_ascii=False, indent=2))
 
 
+def shares_tags(svc: str) -> bool:
+    """Does this service share tags and links with its set (a rack service, or one with `capabilities.tags`)?
+    A set may also hold other multi-project services (scope): shown with it, but no tags pass to or from them."""
+    m = read_manifest(svc)
+    return m.get("kind") == "rack" or bool((m.get("capabilities") or {}).get("tags"))
+
+
 def share_for(svc: str, proj: str) -> dict[str, str]:
     """The {service: project} this project reads tags from and links into: its
     own set; for a project in none, the set of its service's main project, which
     it reads but which does not read it (as before sets existed)."""
     sets, _ = share_sets()
+    tagged = lambda m: {k: v for k, v in m.items() if shares_tags(k)}       # a set's tag-sharing members only
     for s in sets:
         if (s.get("members") or {}).get(svc) == proj:
-            return dict(s["members"])
+            return tagged(s["members"])
     main = link_project(svc)
     for s in sets:
         if main and (s.get("members") or {}).get(svc) == main:
-            return dict(s["members"])
+            return tagged(s["members"])
     return {}
 
 

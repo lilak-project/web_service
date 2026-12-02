@@ -234,11 +234,11 @@ TOOLS = [
                             kind={"type": "string", "enum": ["bug", "recommendation", "inquiry", "local"]})},
     {"name": "make_set", "write": True,
      "description": "Start a project's share set: a new set `name` made from a template (jobboard, manage, "
-                    "lilak flow), one project per service (named `project`, else the set's name), as on the portal's "
+                    "lilak flow, analysis; each keeps its own services off the portal's cover), one project per service (named `project`, else the set's name), as on the portal's "
                     "share-set screen; a manager's or project admin's token. Only a new set: an existing name is "
                     "refused. The new set is outside this connection's reach until a person widens a token to it; "
                     "the answer's `next` says how, to pass on to them word for word.",
-     "inputSchema": _schema(["template", "name"], template={"type": "string", "enum": ["jobboard", "manage", "lilak flow"]},
+     "inputSchema": _schema(["template", "name"], template={"type": "string", "enum": ["jobboard", "manage", "lilak flow", "analysis"]},
                             name=_STR, project=_STR)},
     {"name": "add_note", "write": True,
      "description": "Create a note dated today. Tags are `#tag` words in the body. Returns its id and version. "
@@ -657,9 +657,10 @@ async def _make_set(request, grant, args):
     tpl = next((t for t in _admin(await _self(request, grant, "GET", "/api/share-sets/templates"))
                 if t["name"] == args.get("template")), None)
     if not tpl or not tpl["services"]:
-        raise ToolError("template 은 jobboard, manage, lilak flow 중 하나이고, 이 포털에 그 서비스들이 있어야 합니다.")
+        raise ToolError("template 은 jobboard, manage, lilak flow, analysis 중 하나이고, 이 포털에 그 서비스들이 있어야 합니다.")
     got = _admin(await _self(request, grant, "POST", "/api/share-sets/make",
-                             json={"name": name, "services": tpl["services"], "project": str(args.get("project") or "")}))
+                             json={"name": name, "services": tpl["services"], "project": str(args.get("project") or ""),
+                                   "hidden": tpl.get("hidden", [])}))
     members = next((st.get("members") for st in got["sets"] if st.get("name") == name), {})
     return {"set": name, "members": members, "made": got.get("made", []), "missing": tpl.get("missing", []),
             "guideline": got.get("guideline") or "",      # the note the set's note project starts with (jobboard sets)
@@ -1266,7 +1267,7 @@ async def _list_services(request, grant, args):
                         "main": main if main in names else names[0], "projects": names})
     # The share sets this token reaches into, by name: what `set` takes.
     sets = [{"set": st.get("name"), "projects": {s: p for s, p in (st.get("members") or {}).items()
-                                                  if mcp_tokens.allowed(grant.scope, s, p)}}
+                                                  if registry.shares_tags(s) and mcp_tokens.allowed(grant.scope, s, p)}}
             for st in registry.share_sets()[0]]
     return out + [x for x in sets if x["projects"]]
 

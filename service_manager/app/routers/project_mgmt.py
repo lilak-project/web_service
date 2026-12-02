@@ -318,16 +318,17 @@ class ShareSet(BaseModel):
     name: str
     members: dict[str, str]
     id: str = ""                    # kept across renames; a new set gets one when written
+    hidden: list[str] | None = None  # its services kept off the cover; None: the old default (set_hidden)
 
 
 class ShareSets(BaseModel):
     sets: list[ShareSet]
 
 
-def _racklist_service(svc: str) -> bool:
-    m = registry.read_manifest(svc)
-    return bool((m.get("capabilities") or {}).get("multi_project")) and (
-        m.get("kind") == "rack" or bool((m.get("capabilities") or {}).get("tags")))
+def _set_service(svc: str) -> bool:
+    """May join a set: any multi-project service. Those that do not share tags (registry.shares_tags: scope,
+    a monitor) are members shown with the set — cover, sidebar group, hiding — and get no tags or links."""
+    return bool((registry.read_manifest(svc).get("capabilities") or {}).get("multi_project"))
 
 
 def _set_maker(user: models.User = Depends(require_portal_user), db: Session = Depends(get_db)) -> models.User:
@@ -356,14 +357,15 @@ def put_share_sets(body: ShareSets, _: models.User = Depends(require_portal_admi
         if not name:
             raise HTTPException(400, "세트 이름이 비어 있습니다")
         for svc, proj in st.members.items():
-            if svc not in names or not _racklist_service(svc):
-                raise HTTPException(400, f"'{svc}' 는 rack 서비스가 아닙니다")
+            if svc not in names or not _set_service(svc):
+                raise HTTPException(400, f"'{svc}' 는 여러 프로젝트 서비스가 아닙니다")
             if proj not in _project_names(svc):
                 raise HTTPException(400, f"'{svc}/{proj}' 프로젝트가 없습니다")
             if (svc, proj) in seen:
                 raise HTTPException(400, f"'{svc}/{proj}' 가 '{seen[(svc, proj)]}' 와 '{name}' 두 세트에 있습니다")
             seen[(svc, proj)] = name
-        out.append({"name": name, "members": dict(st.members), **({"id": st.id} if st.id else {})})
+        out.append({"name": name, "members": dict(st.members), **({"id": st.id} if st.id else {}),
+                    **({"hidden": sorted(set(st.hidden))} if st.hidden is not None else {})})
     # A set sent without its id (a page that loaded before ids, or never took one back) keeps the id
     # the set of that name has: a new id each save would unbind its tokens and its sidebar group.
     had = {s.get("name"): s.get("id") for s in registry.share_sets()[0] if s.get("id")}
@@ -393,17 +395,26 @@ def reset_share_sets(_: models.User = Depends(require_portal_admin)):
 
 # What a set is usually made of, so one is made in one go rather than service by service.
 # ponytail: three shapes named here; a manager's own templates can live in share_sets.json when wanted.
+# `hidden`: the services a set made from it keeps off the cover (saved in the set, changed on the set screen).
 SET_TEMPLATES = [
-    {"name": "jobboard", "services": ["jobboard", "project_manager", "inbox", "parameters", "reference_manager", "note"]},
+    {"name": "jobboard", "services": ["jobboard", "project_manager", "inbox", "parameters", "reference_manager", "note"],
+     "hidden": ["project_manager", "inbox"]},
     {"name": "manage", "services": ["project_manager", "inbox", "activities", "authors", "reference_manager",
-                                    "note"]},
-    {"name": "lilak flow", "services": ["lilak_flow", "logbook", "note", "project_manager", "inbox"]},
+                                    "note"], "hidden": ["project_manager", "inbox"]},
+    {"name": "lilak flow", "services": ["lilak_flow", "logbook", "note", "project_manager", "inbox"],
+     "hidden": ["project_manager", "inbox"]},
+    {"name": "analysis", "services": ["lilak_flow", "nptool_runner", "note", "logbook", "scope", "project_manager", "inbox"],
+     "hidden": ["logbook", "project_manager", "inbox"]},
 ]
-# Joined to a set but kept off the cover: project_manager holds the set's projects,
-# which every service's tags tab shows and edits now, so its own card is not opened; the
-# inbox's waiting items are read in the account menu's Inbox (GET /api/inbox/sources, which
-# goes by the sets, not by the card).
+# A set saved before sets had `hidden` keeps these off the cover, as every set did then: project_manager
+# holds the set's projects, which every service's tags tab shows and edits, so its own card is not opened;
+# the inbox's waiting items are read in the account menu's Inbox (GET /api/inbox/sources, by the sets).
 HIDDEN_IN_SETS = {"project_manager", "inbox"}
+
+
+def set_hidden(st: dict) -> set:
+    """The services this set keeps off the cover: its own `hidden`, else the old default."""
+    return set(st["hidden"]) if isinstance(st.get("hidden"), list) else set(HIDDEN_IN_SETS)
 
 
 def _sync_groups():
@@ -418,8 +429,9 @@ def share_set_templates(_: models.User = Depends(_set_maker)):
     that this portal has not installed, said on screen rather than dropped silently (atomx: a
     "lilak flow" set without lilak flow)."""
     have = set(registry.list_service_names())
-    ok = lambda x: x in have and _racklist_service(x)
-    return [{**t, "services": [x for x in t["services"] if ok(x)], "missing": [x for x in t["services"] if not ok(x)]}
+    ok = lambda x: x in have and _set_service(x)
+    return [{**t, "services": [x for x in t["services"] if ok(x)], "missing": [x for x in t["services"] if not ok(x)],
+             "hidden": [x for x in t["hidden"] if ok(x)]}
             for t in SET_TEMPLATES]
 
 
@@ -427,6 +439,7 @@ class MakeSet(BaseModel):
     name: str
     services: list[str]
     project: str = ""
+    hidden: list[str] | None = None   # kept off the cover (the template's); a new set saves it, None: the old default
 
 
 GUIDELINE = Path(__file__).resolve().parent.parent / "set_guideline.md"
@@ -473,11 +486,13 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     if target is None:
         target = {"name": name, "members": {}}
         sets.append(target)
+    if body.hidden is not None:
+        target["hidden"] = sorted(set(body.hidden))
     names = set(registry.list_service_names())
     todo = [svc for svc in dict.fromkeys(body.services) if svc not in target["members"]]
     for svc in todo:                 # everything checked before anything is made
-        if svc not in names or not _racklist_service(svc):
-            raise HTTPException(400, f"'{svc}' 는 rack 서비스가 아닙니다")
+        if svc not in names or not _set_service(svc):
+            raise HTTPException(400, f"'{svc}' 는 여러 프로젝트 서비스가 아닙니다")
         # Against the sets as shown: never saved, they are the derived ones, which still hold projects.
         owner = next((s["name"] for s in (sets if stored else shown) if (s.get("members") or {}).get(svc) == proj), None)
         if owner:
@@ -500,7 +515,6 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     db.commit()
     registry.write_share_sets(sets)
     _sync_groups()
-    _hide_joined([svc for svc in todo if svc in HIDDEN_IN_SETS])
     # A jobboard set's fresh note project starts with the guideline for the agents who will work in it.
     guide = _seed_guideline(proj, user) if f"note/{proj}" in made and "jobboard" in target["members"] else ""
     return {"sets": sets, "stored": True, "made": made, "joined": todo, "guideline": guide}
@@ -608,12 +622,14 @@ def hide_joined_once() -> None:
 
 
 def _show_left() -> None:
-    """A service this hid when it joined a set (hidden_by_set) and that is in no set now
-    goes back on the cover; one a manager hid by hand is not in that list and stays hidden."""
+    """The cover follows the sets: a service some set holds and keeps hidden (set_hidden) leaves it the
+    first time (hidden_by_set remembers, so a manager who shows it again by hand is not overruled), and one
+    no set hides any more comes back; one a manager hid by hand is not in that list and stays hidden."""
     from . import home as _home
+    want = {svc for st in registry.share_sets()[0] for svc in (st.get("members") or {}) if svc in set_hidden(st)}
+    _hide_joined(sorted(want - set(_home._read().get("hidden_by_set") or [])))
     hd = _home._read()
-    gone = [s for s in hd.get("hidden_by_set") or []
-            if not any(s in (st.get("members") or {}) for st in registry.share_sets()[0])]
+    gone = [s for s in hd.get("hidden_by_set") or [] if s not in want]
     if gone:
         hd["hidden_by_set"] = [s for s in hd["hidden_by_set"] if s not in gone]
         hd["hidden_services"] = [s for s in hd.get("hidden_services") or [] if s not in gone]

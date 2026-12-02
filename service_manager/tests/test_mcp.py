@@ -1550,6 +1550,35 @@ class Gates(unittest.TestCase):
         self.db.commit()
         r = call(mcp_tokens.issue(self.db, "sl", u, True, 30), "make_set", template="jobboard", name="theirs")
         self.assertTrue(r["isError"], r)
+        # what a set keeps off the cover is the template's, saved in the set; an older set keeps the old default
+        from app.routers import project_mgmt
+        tpl = {t["name"]: t for t in c.get("/api/share-sets/templates", headers=h).json()}
+        self.assertEqual(tpl["analysis"]["hidden"], ["project_manager"])          # of logbook, project_manager, inbox: the installed
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "ana", "project": "ana", "services": ["note", "project_manager"],
+                                                            "hidden": ["note"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(next(s["hidden"] for s in registry.share_sets()[0] if s["name"] == "ana"), ["note"])
+        self.assertIn("note", home.hidden_services())
+        self.assertEqual(project_mgmt.set_hidden({"members": {}}), {"project_manager", "inbox"})
+        sets = registry.share_sets()[0]
+        for st in sets:
+            st["hidden"] = []                                                    # no set hides anything now
+        c.put("/api/share-sets", headers=h, json={"sets": sets})
+        self.assertNotIn("note", home.hidden_services())
+        self.assertNotIn("project_manager", home.hidden_services())
+        # a multi-project service without tags (scope) joins a set as a member shown with it: no tags, no MCP reach
+        d = registry.service_dir("scope")
+        (d / "projects").mkdir(parents=True, exist_ok=True)
+        (d / "service.json").write_text(json.dumps({"kind": "monitor", "capabilities": {"multi_project": True}}))
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "withscope", "project": "ws", "services": ["note", "scope"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("scope/ws", r.json()["made"])
+        st = next(x for x in registry.share_sets()[0] if x["name"] == "withscope")
+        self.assertEqual(st["members"], {"note": "ws", "scope": "ws"})
+        self.assertEqual(registry.share_for("note", "ws"), {"note": "ws"})                 # tags pass between tag services only
+        self.assertEqual(mcp_tokens.expand(f"set:{st['id']}"), ["note/ws"])
+        self.assertIn("scope", {t["name"]: t for t in c.get("/api/share-sets/templates", headers=h).json()}["analysis"]["services"])
+        self.assertEqual(c.put("/api/share-sets", headers=h, json={"sets": registry.share_sets()[0]}).status_code, 200)
         # what a template names but this portal lacks is listed as missing, not dropped (atomx issue #4)
         flow = next(t for t in c.get("/api/share-sets/templates", headers=h).json() if t["name"] == "lilak flow")
         self.assertIn("lilak_flow", flow["missing"])

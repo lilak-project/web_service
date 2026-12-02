@@ -91,11 +91,9 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   const [tpls, setTpls] = useState([])
   const [mk, setMk] = useState({ tpl: 0, name: '', project: '', hide: null })   // hide: services ticked, null = default
   // Ticked to start hidden: a service whose cards this account already hides, all of them (the inbox, say).
-  const hideDefault = (svcs) => new Set(svcs.filter((v) => {
-    const own = (allCards || []).filter((c) => c.name === v)
-    return own.length > 0 && own.every((c) => c.hidden)
-  }))
-  const hideSet = mk.hide ?? hideDefault(tpls[mk.tpl]?.services || [])
+  // Ticked to start with: what the template keeps off the cover. Saved in the set (its `hidden`), and the
+  // cover follows it; the set's own row below changes it later.
+  const hideSet = mk.hide ?? new Set(tpls[mk.tpl]?.hidden || [])
   useEffect(() => {
     launcher.get('/share-sets/templates').then((r) => setTpls(r.data || [])).catch(() => {})
   }, [sets])
@@ -105,7 +103,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     const name = mk.name.trim() || t.name
     try {
       const project = mk.project.trim() || name.replace(/\s+/g, '_')
-      const r = await launcher.post('/share-sets/make', { name, project, services: t.services })
+      const r = await launcher.post('/share-sets/make', { name, project, services: t.services, hidden: t.services.filter((v) => hideSet.has(v)) })
       take(r.data)
       // The new project cards start hidden in this account's own bar where ticked.
       const hide = t.services.filter((v) => hideSet.has(v)).map((v) => `${v}/${project}`)
@@ -143,6 +141,8 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   // The name the portal gave the token (lilak-<set>, numbered when taken): the same in MCP menu and the agent's prompt.
   const mcpLine = (st, token, client) => `claude mcp add --transport http --scope user ${client || `lilak-${st.name}`} ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`
 
+  // What a set keeps off the cover: its own list, else (a set saved before sets had one) project_manager and inbox.
+  const setHidden = (st) => new Set(Array.isArray(st.hidden) ? st.hidden : ['project_manager', 'inbox'])
   const edit = (fn) => { if (readOnly) return; setSets((old) => fn(structuredClone(old))); setDirty(true); setMsg(null) }
   const setOf = (svc, proj) => (sets || []).findIndex((s) => s.members?.[svc] === proj)
 
@@ -428,10 +428,10 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
             {tpls[mk.tpl].services.map((v) => (
               <label key={v} title={tr('p_share_tpl_hide_hint')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px',
                 border: '1px solid var(--dock-border-default)', background: hideSet.has(v) ? 'var(--dock-surface-sunken, transparent)' : 'var(--dock-surface)',
-                color: hideSet.has(v) ? 'var(--dock-text-tertiary, var(--dock-text-secondary))' : 'var(--dock-text-primary)', cursor: onHideCards ? 'pointer' : 'default' }}>
-                {onHideCards && <input type="checkbox" checked={hideSet.has(v)}
+                color: hideSet.has(v) ? 'var(--dock-text-tertiary, var(--dock-text-secondary))' : 'var(--dock-text-primary)', cursor: readOnly ? 'default' : 'pointer' }}>
+                {!readOnly && <input type="checkbox" checked={hideSet.has(v)}
                   onChange={() => setMk((m) => { const n = new Set(m.hide ?? hideSet); if (n.has(v)) n.delete(v); else n.add(v); return { ...m, hide: n } })} />}
-                {label(v)}{hideSet.has(v) && onHideCards ? ` · ${tr('p_share_tpl_hidden')}` : ''}
+                {label(v)}{hideSet.has(v) ? ` · ${tr('p_share_tpl_hidden')}` : ''}
               </label>
             ))}
             {/* Named by the template but not on this portal: said, so a set made without it is not a surprise. */}
@@ -462,6 +462,25 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                   onClick={() => setTok(tok?.i === i ? null : { i, write: true })}>{tr('p_share_tok')}</button>}
               </span>
             )}>
+            {Object.keys(st.members || {}).length > 0 && (
+              <Row className="sub" style={{ flexWrap: 'wrap', gap: 6, height: 'auto', paddingTop: 4, paddingBottom: 4 }}>
+                <span title={tr('p_share_hidden_hint')}>{tr('p_share_hidden')}</span>
+                {Object.keys(st.members).map((v) => {
+                  const hid = setHidden(st).has(v)
+                  return (
+                    <label key={v} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px',
+                      border: '1px solid var(--dock-border-default)', cursor: readOnly ? 'default' : 'pointer',
+                      color: hid ? 'var(--dock-text-tertiary, var(--dock-text-secondary))' : 'var(--dock-text-primary)' }}>
+                      {!readOnly && <input type="checkbox" checked={hid} onChange={() => edit((all) => {
+                        const n = setHidden(all[i]); if (n.has(v)) n.delete(v); else n.add(v)
+                        all[i].hidden = [...n].sort(); return all
+                      })} />}
+                      {label(v)}
+                    </label>
+                  )
+                })}
+              </Row>
+            )}
             {mayIssue(st) && (
               <Row className="sub" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <span>{tr('p_share_tok_bound')}</span>
