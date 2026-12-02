@@ -91,12 +91,17 @@ def swap_card(keys: list[str], svc: str, projs: list[str], on: bool) -> list[str
 
 
 def split_members(svc: str, projs: list[str], on: bool) -> None:
-    """A card sits in one group: going back to one card, the first group keeps it."""
+    """A card sits in one group: going back to one card, the first group keeps it. Split, a share set's
+    fixed group takes only the project its set holds: the service's other projects are not the set's, and a
+    card in a fixed group cannot be dragged out (atomx: a new scope_daq landed in the analysis set's group)."""
     d = _read()
     seen = False
+    held = {st.get("id") or st.get("name"): (st.get("members") or {}).get(svc) for st in registry.share_sets()[0]}
     for g in d["groups"]:
         had = g.get("members", [])
-        new = swap_card(had, svc, projs, on)
+        key = g.get("share_set_id") or g.get("share_set")
+        mine = [p for p in projs if p == held.get(key)] if g.get("share_set") else projs
+        new = swap_card(had, svc, mine, on)
         if not on and svc in new:
             if seen:
                 new = [k for k in new if k != svc]

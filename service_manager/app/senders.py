@@ -15,7 +15,7 @@ import time
 
 from . import config, held, registry
 
-KINDS = ("note", "activity", "tags", "job", "note_delete", "record_delete")
+KINDS = ("note", "activity", "tags", "job", "note_delete", "record_delete", "file_delete")
 READS = ("schedule", "session", "never")      # at set times / only while its session runs / never
 _lock = threading.Lock()
 

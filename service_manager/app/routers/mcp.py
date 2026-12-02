@@ -329,7 +329,7 @@ TOOLS = [
     {"name": "register_sender", "write": False,
      "description": "Before leaving anything in an inbox (propose_*, submit_job), a token is registered as a sender. "
                     "name: what people see (e.g. 메일 정리); kinds: what it sends (note, activity, tags, job, "
-                    "note_delete, record_delete); reads: when it reads a held candidate's comments — schedule "
+                    "note_delete, record_delete, file_delete); reads: when it reads a held candidate's comments — schedule "
                     "(reads_at says when, e.g. 매일 10시·17시), session (only while a session runs) or never (its "
                     "candidates cannot be held, only approved or discarded). A manager approves, rejects or holds "
                     "the request in the portal's inbox: call this again to see its status and comments, and again "
@@ -337,7 +337,7 @@ TOOLS = [
      "inputSchema": _schema(["name", "reads"], name=_STR, reads_at=_STR,
                             reads={"type": "string", "enum": ["schedule", "session", "never"]},
                             kinds={"type": "array", "items": {"type": "string", "enum": [
-                                "note", "activity", "tags", "job", "note_delete", "record_delete"]}})},
+                                "note", "activity", "tags", "job", "note_delete", "record_delete", "file_delete"]}})},
     {"name": "my_proposals", "write": False,
      "description": "What this token proposed (propose_note, propose_activity, propose_tags, submit_job) and how "
                     "each stands: held (a person held it with comments: read `comments`, change it and send it "

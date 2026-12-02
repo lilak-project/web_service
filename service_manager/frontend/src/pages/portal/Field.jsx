@@ -34,14 +34,14 @@ export const FIELD_CARD_CLASS = 'set-card'
  * `danger` paints the strip red; use it once per page, at the bottom, for the
  * things that cannot be undone.
  */
-export function Panel({ title, hint, right, danger, bare, fold, open: openProp, strip, style, children }) {
+export function Panel({ title, hint, right, danger, bare, fold, open: openProp, strip, style, className, children, ...rest }) {
   // `fold`: the whole strip becomes the handle for its own body (what sits on its
   // right — a button, a select — keeps its own click). Local state, because
   // nothing outside the panel needs to know — and a panel you closed stays shut
   // while you work in the one below it.
   const [open, setOpen] = useState(openProp !== false)
   return (
-    <section className={`set-panel${danger ? ' danger' : ''}`} style={style}>
+    <section className={`set-panel${danger ? ' danger' : ''}${className ? ' ' + className : ''}`} style={style} {...rest}>
       {(title || hint || right || strip) && (
         <header className={`set-bar${strip ? ' tabs' : ''}${fold && !strip ? ' set-foldbar' : ''}`}
           onClick={fold && !strip ? () => setOpen((o) => !o) : undefined}>

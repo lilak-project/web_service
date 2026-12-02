@@ -122,6 +122,10 @@ def set_service_hidden(body: HiddenServiceBody, _: models.User = Depends(require
     if body.split is not None:
         _set_split(d, body.name, body.split)
     _write(d)
+    if body.split is not None:                   # the sets' fixed groups hold their own projects, no others
+        from . import service_groups
+        service_groups.sync_set_groups()
+        d = _read()
     return {"name": body.name, "split": body.name in d["split_cards"], "hidden": body.name in d["hidden_services"], "live_hidden": body.name in d["live_hidden"],
             "live_public": body.name in d.get("live_public", [])}
 

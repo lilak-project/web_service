@@ -27,7 +27,7 @@ const pp = (src, path, opts = {}) => fetch(src.portal ? `/api/inbox/portal/${pat
   if (!r.ok) throw new Error(j.detail || `${r.status}`)
   return j
 })
-const KIND = { activity: 'calendar', note: 'notebook', job: 'play', note_delete: 'trash', record_delete: 'trash', tags: 'tag',
+const KIND = { activity: 'calendar', note: 'notebook', job: 'play', note_delete: 'trash', record_delete: 'trash', file_delete: 'trash', tags: 'tag',
   path: 'folder', access: 'key', email: 'user', sync: 'link', issues: 'link', sender: 'robot' }
 
 /** Every waiting candidate of the caller's inboxes (and, with `withDone`, what was decided,
@@ -113,7 +113,7 @@ function Sections({ list, off, onPick }) {
               {s.text && <div style={{ ...TEXT, marginTop: 4 }}>{s.text}</div>}
             </div>
           ) : (
-            <div style={s.k === 'error' ? { color: 'var(--dock-danger-text, #b91c1c)' } : s.k === 'makes' || s.k === 'adds' || s.k === 'deletes' ? MONO : TEXT}>
+            <div style={s.k === 'error' ? { color: 'var(--dock-danger-text, #b91c1c)' } : s.k === 'makes' || s.k === 'adds' || s.k === 'deletes' || s.k === 'moves' ? MONO : TEXT}>
               {s.title && <div style={DIM}>{s.title}</div>}
               {s.text}
             </div>

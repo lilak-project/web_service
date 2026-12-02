@@ -89,7 +89,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
 
   // A set made from a template in one go: the projects it lacks are made, then joined.
   const [tpls, setTpls] = useState([])
-  const [mk, setMk] = useState({ tpl: 0, name: '', project: '', hide: null })   // hide: services ticked, null = default
+  const [mk, setMk] = useState({ tpl: 0, name: '', hide: null })   // hide: services ticked, null = default
   // Ticked to start hidden: a service whose cards this account already hides, all of them (the inbox, say).
   // Ticked to start with: what the template keeps off the cover. Saved in the set (its `hidden`), and the
   // cover follows it; the set's own row below changes it later.
@@ -97,19 +97,29 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   useEffect(() => {
     launcher.get('/share-sets/templates').then((r) => setTpls(r.data || [])).catch(() => {})
   }, [sets])
+  // The set just made: scrolled to, and its title bar blinks once.
+  const [flash, setFlash] = useState('')
+  useEffect(() => {
+    if (!flash) return
+    const el = document.querySelector(`[data-set-name="${CSS.escape(flash)}"]`)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const t = setTimeout(() => setFlash(''), 1600)
+    return () => clearTimeout(t)
+  }, [flash, sets])
   const make = async () => {
     const t = tpls[mk.tpl]
-    // An empty name is the template's; the project defaults to the name, spaces made _.
+    // An empty name is the template's.
     const name = mk.name.trim() || t.name
     try {
-      const project = mk.project.trim() || name.replace(/\s+/g, '_')
+      const project = name.replace(/\s+/g, '_')     // each service's project is named after the set
       const r = await launcher.post('/share-sets/make', { name, project, services: t.services, hidden: t.services.filter((v) => hideSet.has(v)) })
       take(r.data)
       // The new project cards start hidden in this account's own bar where ticked.
       const hide = t.services.filter((v) => hideSet.has(v)).map((v) => `${v}/${project}`)
       if (hide.length) onHideCards?.(hide)
       setMsg({ tone: 'ok', text: tr('p_share_made', name, r.data.made.length, r.data.joined.length) })
-      setMk({ ...mk, name: '', project: '', hide: null })
+      setMk({ ...mk, name: '', hide: null })
+      setFlash(name)
       onChanged?.()
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
   }
@@ -417,10 +427,10 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
               </button>
             )
           })}
-          <input placeholder={tpls[mk.tpl]?.name || tr('p_share_tpl_name')} aria-label={tr('p_share_tpl_name')} value={mk.name}
+        </Row>
+        <Row style={{ gap: 6, flexWrap: 'wrap' }}>
+          <input placeholder={tr('p_share_tpl_name_ph', tpls[mk.tpl]?.name || '')} style={{ flex: '1 1 260px', maxWidth: 380 }} aria-label={tr('p_share_tpl_name')} value={mk.name}
             onChange={(e) => setMk({ ...mk, name: e.target.value })} />
-          <input placeholder={tr('p_share_tpl_project')} aria-label={tr('p_share_tpl_project')} value={mk.project}
-            onChange={(e) => setMk({ ...mk, project: e.target.value })} />
           <button type="button" disabled={!tpls[mk.tpl] || dirty} title={dirty ? tr('p_share_tpl_save_first') : undefined} onClick={make}>{tr('p_share_tpl_make')}</button>
         </Row>
         {tpls[mk.tpl] && (
@@ -449,6 +459,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
         const inSet = cards.filter((c) => st.members?.[c.svc] === c.proj)
         return (
           zone(i, <Panel title={st.name} hint={tr('p_share_n', inSet.length)} bare fold style={zoneStyle(i)}
+            data-set-name={st.name} className={flash === st.name ? 'set-flash' : undefined}
             right={(
               <span style={{ display: 'flex', gap: 6 }}>
                 {/* The set's sidebar group follows it on its own (service_groups.sync_set_groups). */}

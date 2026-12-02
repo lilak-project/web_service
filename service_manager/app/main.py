@@ -163,6 +163,13 @@ async def _security_preflight():
         project_mgmt.hide_joined_once()
     except Exception as e:                       # never blocks startup
         print(f"[sets] hide joined once: {e}", flush=True)
+    try:                                         # a set's fixed group holds its set's cards only (a card that
+        from . import registry                   # slipped in before split_members knew is let go)
+        from .routers import service_groups
+        if registry.share_sets()[1]:
+            service_groups.sync_set_groups()
+    except Exception as e:
+        print(f"[sets] sync set groups: {e}", flush=True)
     autostart.run()
 
     if warns:

@@ -475,3 +475,11 @@
 /* Field's one-line explanation under the value. */
 .set-fieldhint { flex-basis: 100%; font-size: var(--fs-small, 12px); color: var(--dock-text-secondary); line-height: 1.4; }
 .set-fieldhint.warn { color: var(--dock-warning-text); font-weight: 600; }
+
+/* A set just made (Share sets → Make): its title bar blinks once. */
+.set-flash > .set-bar { animation: set-flash 1.2s ease-out; }
+@keyframes set-flash {
+  0%, 40% { background: var(--dock-info-bg); box-shadow: inset 0 0 0 2px var(--dock-info-text); }
+  100% { box-shadow: inset 0 0 0 2px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .set-flash > .set-bar { animation: none; } }

@@ -83,6 +83,19 @@ RUN --mount=type=cache,target=/root/.npm set -e; \
     cp -a lilak_log /out/lilak_log; \
     find /out/lilak_log -name node_modules -type d -prune -exec rm -rf {} +
 
+# The pipeline services (lilak_pipeline: jobboard): drawn with lilak_rack's racklist
+# (../../lilak_rack) like the log services, their backend on the shared python
+# (fastapi, rackstore, lilak_portal_auth — no requirements of their own), kept
+# whole at /app/lilak_pipeline so the store finds them baked and only registers.
+RUN --mount=type=cache,target=/root/.npm set -e; \
+    for d in lilak_pipeline/*/; do \
+      [ -f "$d/package.json" ] && [ -d "$d/src-lilak" ] || continue; \
+      echo "→ pipeline service: $d"; \
+      (cd "$d" && npm install --no-audit --no-fund && npm run build); \
+    done; \
+    cp -a lilak_pipeline /out/lilak_pipeline; \
+    find /out/lilak_pipeline -name node_modules -type d -prune -exec rm -rf {} +
+
 # Live scaffolding also runs in the RUNTIME container, so prebuild a shared
 # node_modules every generated service can reuse (identical deps → offline, fast).
 RUN --mount=type=cache,target=/root/.npm node scripts/new-service.mjs --name svctmpl --out /tmp/tmpl --data-service --lilak-ui /src/lilak_ui \

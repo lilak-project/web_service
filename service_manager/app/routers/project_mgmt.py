@@ -508,6 +508,8 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     for svc in todo:
         if proj not in _project_names(svc):
             pr.create_project(svc, proj)
+            # Named as "Unify names" would name it, so a set's cards are told apart from the start.
+            pr.set_label(svc, proj, f"{registry.read_manifest(svc).get('label') or svc} ({name})")
             made.append(f"{svc}/{proj}")
             if not permissions.is_admin(user):
                 db.add(models.ServicePermission(user_id=user.id, service_name=svc, project=proj, is_admin=True))

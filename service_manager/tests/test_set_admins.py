@@ -92,6 +92,29 @@ class SetAdmins(unittest.TestCase):
         self.assertTrue(c.get(u, params={"set": "s1"}, headers=self.mgr).json()[0]["revoked"])
         self.assertEqual(c.post(u, json={"set": "s1"}, headers=self.pa).json()["client"], "lilak-s-2")   # free again
 
+    def test_z_a_sets_group_holds_only_its_own_project_cards(self):
+        import json
+        from app import config
+        from app.routers import service_groups
+        for p in ("p1", "p2"):
+            (config.DATA_ROOT / "note" / "projects" / p).mkdir(parents=True, exist_ok=True)
+        (config.DATA_ROOT / "note" / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True}}))
+        registry.write_share_sets([{"id": "s1", "name": "s", "members": {"note": "p1", "authors": "p1"}}])
+        service_groups.sync_set_groups()
+        grp = lambda: next(g for g in service_groups._read()["groups"] if g.get("share_set_id") == "s1")  # noqa: E731
+        # split into one card per project: the set's group takes note/p1, not note/p2 (not the set's)
+        r = c.put("/api/admin/home-service", json={"name": "note", "split": True}, headers=self.mgr)
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertIn("note/p1", grp()["members"])
+        self.assertNotIn("note/p2", grp()["members"])
+        # one that slipped in before is let go by the next sync
+        d = service_groups._read()
+        next(g for g in d["groups"] if g.get("share_set_id") == "s1")["members"].append("note/p2")
+        service_groups._write(d)
+        service_groups.sync_set_groups()
+        self.assertNotIn("note/p2", grp()["members"])
+        c.put("/api/admin/home-service", json={"name": "note", "split": False}, headers=self.mgr)
+
     def test_zz_the_last_admin_stays_unless_a_manager_says(self):
         off = lambda who, uid: c.post("/api/share-sets/admins", json={"set": "s1", "user_id": uid, "admin": False}, headers=who).status_code  # noqa: E731
         self.assertEqual(off(self.pa, self.ids["pa"]), 409)                     # pa is the only one: not even themselves

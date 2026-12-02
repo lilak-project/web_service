@@ -4,6 +4,9 @@ inbox deletes it (a note to the rack bin, 30 days; a record the way the service 
 
 - notes: no title (or "Untitled") or no body (tag lines only) — judged by title and body, never by id
   (an id keeps "Untitled" after the note is named). target note_delete.
+- note files no note uses (the note service's /api/files/unused): one candidate a note (or the old
+  shared files/), named by its files, so a new unused file asks again. target file_delete; a yes moves
+  them to notes/.bin/files/<date>/, nothing is erased.
 - rack records (every rack service of each share set): a record none of whose name fields holds a value,
   in a list where other records do use them. A manifest may say otherwise with capabilities.tidy:
   false (leave the service alone) or {list: [field, ...]}. target record_delete.
@@ -137,7 +140,7 @@ async def sweep(app, dry_run: bool = False) -> list:
                     {cand_id("note", x.get("destProj"), x.get("noteId")) for x in rows if x.get("target") == "note_delete"}
             asked_in[iproj] |= seen
             asked = asked_in[iproj]
-            for rec in await (_notes(c, proj) if svc == "note" else _records(c, svc, proj, rule)):
+            for rec in await (_notes_and_files(c, proj) if svc == "note" else _records(c, svc, proj, rule)):
                 if rec["id"] in asked:
                     continue
                 found.append({k: rec[k] for k in ("service", "project", "title", "reason")} | {"of": rec.get("noteId") or rec.get("recordId")})
@@ -146,13 +149,36 @@ async def sweep(app, dry_run: bool = False) -> list:
                 w = await c.post(f"/pp/inbox/{iproj}/api/records", json={"key": "inbox", "record": {
                     **{k: v for k, v in rec.items() if k not in ("service", "project", "reason")},
                     "status": "waiting", "from": "포털 정리", "date": date.today().isoformat(),
-                    "remark": f"{rec['reason']}. 승인하면 휴지통으로 갑니다(되살릴 수 있음)."}})
+                    "remark": rec.get("remark") or f"{rec['reason']}. 승인하면 휴지통으로 갑니다(되살릴 수 있음)."}})
                 if w.status_code >= 400:
                     log.warning("tidy: inbox %s refused (%s)", iproj, w.status_code)
                 asked.add(rec["id"])
         if not dry_run:
             _remember(seen.union(*asked_in.values()) if asked_in else seen)
     return found
+
+
+async def _notes_and_files(c, proj) -> list:
+    return await _notes(c, proj) + await _files(c, proj)
+
+
+async def _files(c, proj) -> list:
+    """Files no note of this project uses, one candidate a note ("" = the old shared files/)."""
+    r = await c.get(f"/pp/note/{proj}/api/files/unused")
+    if r.status_code != 200:
+        return []
+    by: dict = {}
+    for f in r.json().get("files") or []:
+        by.setdefault(str(f.get("note") or ""), []).append({"name": str(f.get("name") or ""), "bytes": int(f.get("bytes") or 0)})
+    out = []
+    for note, files in by.items():
+        size = sum(f["bytes"] for f in files)
+        out.append({"id": cand_id("file", proj, note, *sorted(f["name"] for f in files)), "target": "file_delete",
+                    "service": "note", "project": proj, "reason": f"쓰지 않는 파일 {len(files)}개",
+                    "title": f"{note or 'files/'} · 쓰지 않는 파일 {len(files)}개 ({max(1, round(size / 1024))} KB)",
+                    "noteId": note, "destProj": proj, "files": files,
+                    "remark": "어느 노트 본문에서도 쓰지 않는 파일입니다. 승인하면 지우지 않고 notes/.bin/files/<날짜>/로 옮깁니다."})
+    return out
 
 
 async def _notes(c, proj) -> list:

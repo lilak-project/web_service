@@ -801,6 +801,23 @@ class Gates(unittest.TestCase):
         tidy._remember({"tidy-a", "mcp-b"})
         self.assertEqual(tidy._asked(), {"tidy-a"})                                # a no outlives the inbox's 10 days
 
+    def test_unused_files_are_put_one_candidate_a_note(self):
+        import asyncio
+        from app import tidy
+
+        class C:
+            async def get(self, url):
+                return httpx.Response(200, json={"files": [{"note": "n1", "name": "a.png", "bytes": 2048},
+                                                           {"note": "n1", "name": "b.pdf", "bytes": 4096},
+                                                           {"note": "", "name": "old.png", "bytes": 10}]})
+        got = asyncio.run(tidy._files(C(), "note"))
+        self.assertEqual([(x["noteId"], [f["name"] for f in x["files"]]) for x in got], [("n1", ["a.png", "b.pdf"]), ("", ["old.png"])])
+        self.assertEqual({x["target"] for x in got}, {"file_delete"})
+        self.assertIn(".bin", got[0]["remark"])
+        self.assertNotEqual(got[0]["id"], tidy.cand_id("file", "note", "n1", "a.png"))   # a new unused file asks again
+        from app import senders
+        self.assertIn("file_delete", senders.KINDS)
+
     def test_a_locked_note_says_so(self):
         tok = self.issue()
         for name, args in (("update_note", {"id": "locked", "base_version": "1", "body": "y"}),
@@ -1471,6 +1488,9 @@ class Gates(unittest.TestCase):
         h = {"Authorization": f"Bearer {admin}"}
         r = c.post("/api/share-sets/make", headers=h, json={"name": "mailroom", "services": ["inbox"]})
         self.assertEqual(r.status_code, 200, r.text)
+        from app import project_runtime, registry as reg
+        want = f"{reg.read_manifest('inbox').get('label') or 'inbox'} (mailroom)"
+        self.assertEqual(project_runtime.label_file("inbox", "mailroom").read_text(), want)   # named, not "mailroom"
         self.assertIn("inbox", home.hidden_services())             # its card leaves the cover
         src = c.get("/api/inbox/sources", headers=h).json()
         self.assertIn({"svc": "inbox", "proj": "mailroom", "set": "mailroom"}, src)   # still read in the Inbox menu
