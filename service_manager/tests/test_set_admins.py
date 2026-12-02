@@ -75,12 +75,22 @@ class SetAdmins(unittest.TestCase):
         r = c.post(u, json={"set": "s1", "can_write": True}, headers=self.pa)
         self.assertEqual(r.status_code, 201, r.text)
         self.assertTrue(r.json()["token"].startswith("lpm_"))
+        self.assertEqual(r.json()["client"], "lilak-s")                       # named at once, as the connect line says
+        r2 = c.post(u, json={"set": "s1", "can_write": False}, headers=self.pa)
+        self.assertEqual(r2.json()["client"], "lilak-s-2")                    # taken: numbered
+        from app.routers import mcp
+        db = SessionLocal()
+        self.assertEqual(mcp.set_client(db, "My Set!/x"), "lilak-my-set-x")
+        self.assertEqual(mcp.set_client(db, "!!!"), "lilak-set")
+        db.close()
         rows = c.get(u, params={"set": "s"}, headers=self.pa).json()
-        self.assertEqual([(t["scope"], t["owner"]) for t in rows], [("set:s1", "pa")])   # bound by id, the issuer's own
+        self.assertEqual([(t["scope"], t["owner"], t["client"]) for t in rows],
+                         [("set:s1", "pa", "lilak-s-2"), ("set:s1", "pa", "lilak-s")])   # bound by id, the issuer's own
         self.assertEqual(c.get("/api/admin/mcp-tokens", headers=self.pa).status_code, 403)  # the whole list stays a manager's
         self.assertEqual(c.delete(f"{u}/{rows[0]['id']}", params={"set": "s1"}, headers=self.other).status_code, 403)
         self.assertEqual(c.delete(f"{u}/{rows[0]['id']}", params={"set": "s1"}, headers=self.pa).status_code, 200)
         self.assertTrue(c.get(u, params={"set": "s1"}, headers=self.mgr).json()[0]["revoked"])
+        self.assertEqual(c.post(u, json={"set": "s1"}, headers=self.pa).json()["client"], "lilak-s-2")   # free again
 
     def test_zz_the_last_admin_stays_unless_a_manager_says(self):
         off = lambda who, uid: c.post("/api/share-sets/admins", json={"set": "s1", "user_id": uid, "admin": False}, headers=who).status_code  # noqa: E731

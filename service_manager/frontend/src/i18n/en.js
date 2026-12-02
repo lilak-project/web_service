@@ -1793,7 +1793,7 @@ export default {
   p_share_tpl_save_first: 'Save the edited sets first',
   p_share_tok_save_first: 'Save the sets first',
   p_share_tok_explain: (n) => `Issue an MCP token that reads and writes the ${n} set's projects only (180 days). It stays bound if the set is renamed.`,
-  p_share_tok_once: 'Shown only now. Run the line below in a terminal to register this set as an MCP server in Claude Code.',
+  p_share_tok_once: 'Shown only now. Run the line below in a terminal to register this set as an MCP server in Claude Code. Its MCP name is set to lilak-<set>; change it with \'Change MCP name\' in the MCP menu.',
   p_share_tpl_explain: 'Pick a group of services and make the set at once. Missing projects are made; a set of that name only gets the services it lacks.',
   p_share_tpl_name: 'Set name',
   p_share_tpl_project: 'Project name (empty: the set name)',

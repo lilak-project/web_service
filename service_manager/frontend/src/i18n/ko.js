@@ -1793,7 +1793,7 @@ export default {
   p_share_tpl_save_first: '고친 세트를 먼저 저장하세요',
   p_share_tok_save_first: '세트를 저장한 뒤에 발급할 수 있습니다',
   p_share_tok_explain: (n) => `${n} 세트의 프로젝트만 읽고 쓰는 MCP 토큰을 발급합니다 (180일). 세트 이름을 바꿔도 묶인 채로 남습니다.`,
-  p_share_tok_once: '지금만 보입니다. 아래 줄을 터미널에서 실행하면 Claude Code에 이 세트용 MCP가 등록됩니다.',
+  p_share_tok_once: '지금만 보입니다. 아래 줄을 터미널에서 실행하면 Claude Code에 이 세트용 MCP가 등록됩니다. MCP 이름은 lilak-<세트>로 채워 두었고, MCP 메뉴의 \'MCP 이름 바꾸기\'로 바꿀 수 있습니다.',
   p_share_tpl_explain: '서비스 묶음을 골라 한 번에 만듭니다. 없는 프로젝트는 새로 만들고, 같은 이름의 세트가 있으면 빠진 서비스만 채웁니다.',
   p_share_tpl_name: '세트 이름',
   p_share_tpl_project: '프로젝트 이름 (비우면 세트 이름)',

@@ -154,7 +154,8 @@ RUN chmod +x /app/entrypoint.sh
 ENV PORTAL_DATA_ROOT=/app/data \
     PORTAL_SEED_ROOT=/app/data-seed \
     PORTAL_PORT=8025 \
-    PORTAL_PYTHON=python3 \
+    # absolute: portal-serve.sh scripts test it with [ -x ], which a bare name fails
+    PORTAL_PYTHON=/usr/local/bin/python3 \
     EMAIL_VERIFY_DEV_ECHO=1 \
     PORTAL_SCAFFOLD_SCRIPT=/app/scripts/new-service.mjs \
     LILAK_UI_PATH=/app/lilak_ui \

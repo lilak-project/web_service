@@ -7,6 +7,7 @@ import AdminEditor from './AdminEditor'
 import ServiceManagePanel from './ServiceManagePanel'
 import ServiceProjects from './ServiceProjects'
 import ServiceSingle from './ServiceSingle'
+import { copyText } from './copyText'
 
 /**
  * RackView — the rack services (the ones built on racklist): which band each
@@ -133,13 +134,14 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   const issueTok = async (st) => {
     try {
       const r = await launcher.post('/share-sets/mcp-tokens', { set: st.id || st.name, can_write: !!tok.write, days: 180 })
-      setTok({ ...tok, made: r.data.token })
+      setTok({ ...tok, made: r.data.token, client: r.data.client })
       loadTokens()
       // The sets may have been given their ids just now: take them, so the next save keeps them.
       launcher.get('/share-sets').then((x) => take(x.data)).catch(() => {})
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
   }
-  const mcpLine = (st, token) => `claude mcp add --transport http --scope user lilak-${st.name} ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`
+  // The name the portal gave the token (lilak-<set>, numbered when taken): the same in MCP menu and the agent's prompt.
+  const mcpLine = (st, token, client) => `claude mcp add --transport http --scope user ${client || `lilak-${st.name}`} ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`
 
   const edit = (fn) => { if (readOnly) return; setSets((old) => fn(structuredClone(old))); setDirty(true); setMsg(null) }
   const setOf = (svc, proj) => (sets || []).findIndex((s) => s.members?.[svc] === proj)
@@ -464,7 +466,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
               <Row className="sub" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <span>{tr('p_share_tok_bound')}</span>
                 {boundTo(st).length ? boundTo(st).map((t) => (
-                  <span key={t.id}><span style={fieldChip}>{t.name}</span> · {t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')} · {tr('p_mcp_used')} {t.last_used_at
+                  <span key={t.id}><span style={fieldChip} title={t.name}>{t.client || t.name}</span> · {t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')} · {tr('p_mcp_used')} {t.last_used_at
                     ? new Date(`${t.last_used_at}Z`).toLocaleString('sv').slice(0, 16) : tr('p_mcp_never')}</span>
                 )) : <span>{tr('p_share_tok_none')}</span>}
               </Row>
@@ -473,10 +475,10 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
               <Row style={{ background: 'var(--dock-info-bg)', flexWrap: 'wrap', gap: 6 }}>
                 {tok.made ? <>
                   <span style={{ flex: '1 1 100%' }}>{tr('p_share_tok_once')}</span>
-                  <input readOnly value={mcpLine(st, tok.made)} onFocus={(e) => e.target.select()} aria-label={tr('p_share_tok')}
+                  <input readOnly value={mcpLine(st, tok.made, tok.client)} onFocus={(e) => e.target.select()} aria-label={tr('p_share_tok')}
                     style={{ flex: '1 1 320px', fontFamily: 'var(--font-mono)' }} />
-                  <button type="button" onClick={() => navigator.clipboard?.writeText(mcpLine(st, tok.made))
-                    .then(() => setMsg({ tone: 'ok', text: tr('p_mcp_copied') }), () => setMsg({ tone: 'bad', text: tr('p_mcp_copy_failed') }))}>
+                  <button type="button" onClick={() => copyText(mcpLine(st, tok.made, tok.client))
+                    .then((ok) => setMsg({ tone: ok ? 'ok' : 'bad', text: tr(ok ? 'p_mcp_copied' : 'p_mcp_copy_failed') }))}>
                     {tr('p_mcp_copy')}</button>
                   <button type="button" onClick={() => setTok(null)}>{tr('p_mcp_done')}</button>
                 </> : <>

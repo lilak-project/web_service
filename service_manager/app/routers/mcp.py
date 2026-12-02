@@ -665,8 +665,9 @@ async def _make_set(request, grant, args):
             "guideline": got.get("guideline") or "",      # the note the set's note project starts with (jobboard sets)
             "next": f"이 세트는 아직 어느 MCP 연결에도 닿지 않습니다. 사용자가 포털의 MCP 메뉴에서 둘 중 하나를 합니다. "
                     f"(가) 쓰던 토큰에 더하기: 토큰을 펼쳐 '범위 바꾸기'에 set:{name} 을 넣고 저장(다시 연결할 필요 없음). "
-                    f"(나) 따로 두기: '세트별 MCP'의 {name} 칸에서 새 토큰을 만들고 'MCP 이름 바꾸기'로 lilak-{name} 을 붙인 뒤, "
-                    f"'연결 명령'을 복사해 <token> 자리에 토큰을 넣어 실행하고 세션을 다시 엽니다."}
+                    f"(나) 따로 두기: 계정 메뉴 → Share sets 의 {name} 세트에서 'MCP 토큰'으로 새 토큰을 발급하면 MCP 이름이 "
+                    f"lilak-<세트 이름>(겹치면 -2, -3)으로 저절로 붙고, 그 이름이 든 연결 명령이 한 번 보입니다. 그것을 복사해 "
+                    f"터미널에서 실행하고 세션을 다시 엽니다."}
 
 
 async def _note_units(request, grant, args):
@@ -2335,10 +2336,27 @@ def new_set_token(body: SetToken, user: models.User = Depends(require_portal_use
     if not 1 <= body.days <= 3650:
         raise HTTPException(400, "기간은 1~3650일이어야 합니다.")
     try:   # the one time the token itself leaves the portal
-        return {"token": mcp_tokens.issue(db, f"set-{st['name']}"[:64], user, body.can_write, body.days,
-                                          f"set:{st.get('id') or st['name']}")}
+        token = mcp_tokens.issue(db, f"set-{st['name']}"[:64], user, body.can_write, body.days,
+                                 f"set:{st.get('id') or st['name']}")
     except ValueError as e:
         raise HTTPException(400, str(e))
+    # Named at once, as the connect line names it: lilak-<set>, numbered when another live token has that name.
+    t = db.query(models.McpToken).filter(models.McpToken.token_hash == mcp_tokens.digest(token)).one()
+    t.client = set_client(db, st["name"])
+    db.commit()
+    return {"token": token, "client": t.client}
+
+
+def set_client(db: Session, set_name: str) -> str:
+    """`lilak-<set>`: lower case, anything but a-z and 0-9 a hyphen; `-2`, `-3`, ... when taken by a live token."""
+    base = "lilak-" + (re.sub(r"[^a-z0-9]+", "-", set_name.lower()).strip("-") or "set")
+    base = base[:58].rstrip("-")
+    taken = {t.client for t in db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None)) if t.client}
+    n, name = 1, base
+    while name in taken:
+        n += 1
+        name = f"{base}-{n}"
+    return name
 
 
 @router.delete("/api/share-sets/mcp-tokens/{token_id}")
