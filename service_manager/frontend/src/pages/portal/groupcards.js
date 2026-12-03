@@ -31,4 +31,9 @@ export const projectRowHidden = (c, p, cards) => {
 /** A multi-project service with no project yet (rack services all come in one install, most
  *  unused on a given portal): the bar leaves its card out, even from a group, outside manage
  *  mode — manage mode and Services still show it, to make the first project from. */
+/** The service list after a refresh failed (the portal restarting, a dropped request): the cards
+ *  already shown stay — emptied, the bar showed only "@live" until the page was reloaded (atomx,
+ *  2026-12-03). Nothing yet: an empty list, so the bar stops waiting. */
+export const afterFailedRefresh = (prev) => prev ?? []
+
 export const noProjects = (c) => !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)

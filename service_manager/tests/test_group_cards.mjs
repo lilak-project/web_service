@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { cardKey, firstFour, holdsSel, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { afterFailedRefresh, cardKey, firstFour, holdsSel, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -51,3 +51,7 @@ assert.equal(noProjects({ name: 'elog', multi_project: false, projects_count: nu
 assert.equal(noProjects({ name: '@store', builtin: 'store' }), false)
 assert.equal(noProjects({ name: 'note', multi_project: true, project_card: 'lm', projects_count: 0 }), false)
 console.log('no-project cards ok')
+
+// a failed refresh keeps the cards already shown (atomx: the bar fell to "@live" alone after a restart)
+assert.deepEqual(afterFailedRefresh([note, jb]), [note, jb])
+assert.deepEqual(afterFailedRefresh(null), [])

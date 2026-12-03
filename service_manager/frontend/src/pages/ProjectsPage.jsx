@@ -7,6 +7,7 @@ import SidebarPortal from './portal/SidebarPortal'
 import MobilePortal from './portal/MobilePortal'
 import { Panel, Field, FieldActions, fieldInput, fieldMuted } from './portal/Field'
 import { notify } from './portal/settingsMsg'
+import { afterFailedRefresh } from './portal/groupcards'
 
 /**
  * ProjectsPage — the portal's cover: who you are, what you may open, and the
@@ -454,7 +455,11 @@ export default function ProjectsPage() {
       try { const d = (await launcher.get('/service-groups')).data; if (live()) setGroups(d || []) } catch { /* optional */ }
       if (isManager) { try { const d = (await launcher.get('/admin/home')).data; if (live()) setHomeCfg(d) } catch { /* optional */ } }
     } catch {
-      if (live()) setProjects([])
+      // Keep what is shown and ask again shortly: a failure is most often the portal restarting.
+      if (live()) {
+        setProjects(afterFailedRefresh)
+        setTimeout(() => { if (live()) refresh() }, 5000)
+      }
     }
   }
   useEffect(() => { if (user) refresh() }, [user])  // eslint-disable-line react-hooks/exhaustive-deps
