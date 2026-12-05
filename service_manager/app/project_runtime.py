@@ -15,6 +15,7 @@ self-contained server serves the project), or the recipe's own cwd.
 from __future__ import annotations
 
 import io
+import json
 import os
 import shlex
 import shutil
@@ -247,6 +248,122 @@ def stop_project(svc: str, proj: str) -> dict:
     _port_file(svc, proj).unlink(missing_ok=True)
     (_port_file(svc, proj).parent / ".pid").unlink(missing_ok=True)
     return {"stopped": True, "port": port}
+
+
+# ── The project archive: a project deleted from the portal is moved here, not removed ──
+# data/_archive/_projects/<svc>/<proj>-<stamp>/{data/, meta.json}. `_archive` starts with "_", so it is
+# never listed as a service (and registry.list_archived skips "_projects").
+def archived_projects_root() -> Path:
+    return config.DATA_ROOT / "_archive" / "_projects"
+
+
+def _archived_dir(svc: str, aid: str) -> Path:
+    if not (registry.valid_name(svc) and aid and "/" not in aid and not aid.startswith(".")):
+        raise FileNotFoundError(aid)
+    d = archived_projects_root() / svc / aid
+    if not (d / "meta.json").is_file():
+        raise FileNotFoundError(aid)
+    return d
+
+
+def archive_project(svc: str, proj: str, meta: dict) -> str:
+    """Stop the project and move its folder to the archive with `meta` (grants, sets, main).
+    Returns the archive id (<proj>-<stamp>)."""
+    import datetime
+    d = project_dir(svc, proj)
+    if not d.exists():
+        raise FileNotFoundError(proj)
+    try:
+        stop_project(svc, proj)
+    except Exception:
+        pass
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    aid, n = f"{proj}-{stamp}", 2
+    while (archived_projects_root() / svc / aid).exists():
+        aid, n = f"{proj}-{stamp}-{n}", n + 1
+    dst = archived_projects_root() / svc / aid
+    dst.mkdir(parents=True)
+    # meta.json first: an archive found later always says what it is, even if the move below stopped half way.
+    (dst / "meta.json").write_text(json.dumps({"service": svc, "project": proj, "at": stamp, **meta},
+                                              ensure_ascii=False, indent=2), "utf-8")
+    for f in (".port", ".pid"):
+        (d / f).unlink(missing_ok=True)
+    shutil.move(str(d), str(dst / "data"))
+    # The two-way sync's agreed copy goes along: left behind, the next round would read the project's
+    # absence as "deleted here" and delete it on the other server (sync_merge.plan → del_theirs).
+    base = _sync_base(svc, proj)
+    if base.is_dir():
+        shutil.move(str(base), str(dst / "sync-base"))
+    return aid
+
+
+def _sync_base(svc: str, proj: str) -> Path:
+    return registry.service_dir(svc) / ".sync-base" / proj
+
+
+def archived_here(svc: str, proj: str) -> bool:
+    """Archived on this server and not back: no project folder with a file in it, and an archive of it.
+    Sync skips such a project both ways (routers/sync.py), so archiving is never a delete elsewhere."""
+    d = project_dir(svc, proj)
+    if d.is_dir() and any(f.is_file() for f in d.rglob("*")):
+        return False
+    root = archived_projects_root() / svc
+    return root.is_dir() and any(x.is_dir() and x.name.startswith(f"{proj}-") and (x / "meta.json").is_file()
+                                 and _meta_project(x) == proj for x in root.iterdir())
+
+
+def _meta_project(d: Path) -> str:
+    try:
+        return json.loads((d / "meta.json").read_text("utf-8")).get("project") or ""
+    except (OSError, ValueError):
+        return ""
+
+
+def list_archived_projects() -> list[dict]:
+    out = []
+    root = archived_projects_root()
+    for sd in sorted(root.iterdir()) if root.is_dir() else []:
+        for d in sorted(sd.iterdir()) if sd.is_dir() else []:
+            try:
+                m = json.loads((d / "meta.json").read_text("utf-8"))
+            except (OSError, ValueError):
+                continue
+            out.append({"service": sd.name, "id": d.name, "project": m.get("project"), "at": m.get("at"),
+                        "synced": _synced(sd.name),
+                        "sets": m.get("sets") or [], "main": bool(m.get("main")), "grants": len(m.get("grants") or [])})
+    return out
+
+
+def _synced(svc: str) -> bool:
+    """Does this service sync with another server (either side of a link)?"""
+    from . import sync
+    try:
+        return bool((sync.read(svc) or {}).get("role")) or bool(sync.own_links(svc))
+    except Exception:                            # noqa: BLE001
+        return False
+
+
+def restore_archived_project(svc: str, aid: str) -> dict:
+    """Put an archived project back under its own name; refused while one of that name exists."""
+    d = _archived_dir(svc, aid)
+    m = json.loads((d / "meta.json").read_text("utf-8"))
+    proj = m["project"]
+    t = project_dir(svc, proj)
+    if t.exists():
+        if any(f.is_file() for f in t.rglob("*")):
+            raise FileExistsError(proj)
+        shutil.rmtree(t)                         # only empty folders there (a sync made it): ours to fill
+    t.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(d / "data"), str(t))
+    if (d / "sync-base").is_dir() and not _sync_base(svc, proj).exists():
+        _sync_base(svc, proj).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(d / "sync-base"), str(_sync_base(svc, proj)))
+    shutil.rmtree(d)
+    return m
+
+
+def purge_archived_project(svc: str, aid: str) -> None:
+    shutil.rmtree(_archived_dir(svc, aid))
 
 
 def delete_project(svc: str, proj: str) -> dict:

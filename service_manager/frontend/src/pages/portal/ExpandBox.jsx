@@ -64,7 +64,8 @@ export default function ExpandBox({
   return (
     <div {...outerProps} style={{ border, borderRadius: radius, overflow: 'hidden', background: 'var(--dock-surface)', marginBottom: 10, ...style }}>
       <div onClick={toggleable ? onToggle : undefined}
-        style={{ display: 'flex', alignItems: 'center', gap: 13, padding,
+        // Narrow, the buttons (right) go under the title rather than squeezing it to a letter a line.
+        style={{ display: 'flex', alignItems: 'center', columnGap: 13, rowGap: 6, flexWrap: 'wrap', padding,
           cursor: toggleable ? 'pointer' : 'default',
           // A fast double-click on a clickable header would otherwise select the
           // title + inner text (native double-click text selection). Not on the
@@ -80,7 +81,7 @@ export default function ExpandBox({
             style={{ flexShrink: 0, transition: 'transform .2s ease', transform: open ? 'rotate(90deg)' : 'none' }} />
         )}
         {icon != null && <div style={{ flexShrink: 0, display: 'flex' }}>{icon}</div>}
-        <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ minWidth: 0, flex: '1 1 180px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: oneLine ? 'nowrap' : 'wrap' }}>
             <span style={{ fontSize: titleSize, fontWeight: titleWeight,
               ...(oneLine ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : {}) }}
@@ -90,7 +91,7 @@ export default function ExpandBox({
           {subtitle != null && <div style={{ fontSize: 'var(--fs-small, 13px)', color: 'var(--dock-text-muted)', marginTop: 0, lineHeight: 1.25 }}>{subtitle}</div>}
         </div>
         {right != null && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap', marginLeft: 'auto' }}
             onClick={(e) => e.stopPropagation()}>{right}</div>
         )}
       </div>

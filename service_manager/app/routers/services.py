@@ -75,6 +75,8 @@ def annotate_services(db: Session, user: models.User, raw: list[dict]) -> list[d
     out: list[dict] = []
     for p in raw:
         svc = get_or_create_service(db, p["name"], p.get("kind") or "elog")
+        if p.get("kind") and svc.kind != p["kind"]:
+            svc.kind = p["kind"]          # the row follows its manifest (data_viewer: rack → monitor)
         vis = svc.visibility
         multi = bool(p.get("multi_project"))
         if admin:

@@ -152,7 +152,8 @@ def list_archived() -> list[str]:
     d = _archive_root()
     if not d.is_dir():
         return []
-    return sorted(x.name for x in d.iterdir() if x.is_dir())
+    # `_projects` holds archived projects (project_runtime), not a service.
+    return sorted(x.name for x in d.iterdir() if x.is_dir() and not x.name.startswith("_"))
 
 
 def read_archived_manifest(name: str) -> dict:

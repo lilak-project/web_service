@@ -147,7 +147,7 @@ class Accounts(unittest.TestCase):
 
         # The main one may be deleted now (#45); the step first says which project takes over.
         self.assertEqual(c.get("/api/services/racka/projects/one/delete-info", headers=admin).json(),
-                         {"main": True, "new_main": "two"})
+                         {"main": True, "new_main": "two", "synced": False})
         self.assertEqual(c.put("/api/services/racka/link-project", json={"project": "nope"}, headers=admin).status_code, 404)
         self.assertEqual(c.put("/api/services/racka/link-project", json={"project": "two"}, headers=admin).status_code, 200)
         self.assertEqual(registry.link_project("racka"), "two")

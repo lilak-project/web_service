@@ -115,6 +115,31 @@ class SetAdmins(unittest.TestCase):
         self.assertNotIn("note/p2", grp()["members"])
         c.put("/api/admin/home-service", json={"name": "note", "split": False}, headers=self.mgr)
 
+    def test_z_a_one_project_service_joins_a_set_by_empty_project(self):
+        import json
+        from app import config, mcp_tokens
+        from app.routers import home, service_groups
+        d = config.DATA_ROOT / "hvx"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "service.json").write_text(json.dumps({"kind": "monitor", "capabilities": {}}))
+        for p in ("p1",):
+            (config.DATA_ROOT / "note" / "projects" / p).mkdir(parents=True, exist_ok=True)
+        (config.DATA_ROOT / "note" / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True}}))
+        put = lambda m, hidden=None: c.put("/api/share-sets", headers=self.mgr, json={"sets": [  # noqa: E731
+            {"id": "s9", "name": "daq", "members": m, **({"hidden": hidden} if hidden is not None else {})}]})
+        self.assertEqual(put({"note": "p1", "hvx": "x"}).status_code, 400)          # one project: named by ""
+        self.assertEqual(put({"note": "p1", "nope": ""}).status_code, 400)          # not installed
+        r = put({"note": "p1", "hvx": ""}, hidden=[])
+        self.assertEqual(r.status_code, 200, r.text)
+        g = next(x for x in service_groups._read()["groups"] if x.get("share_set_id") == "s9")
+        self.assertIn("hvx", g["members"])                                           # its card sits in the set's group
+        self.assertEqual(registry.share_for("note", "p1"), {"note": "p1"})          # no tags or links
+        self.assertEqual(mcp_tokens.expand("set:s9"), ["note/p1"])                  # nor MCP reach
+        put({"note": "p1", "hvx": ""}, hidden=["hvx"])
+        self.assertIn("hvx", home.hidden_services())                                # hidden by the set like any member
+        put({"note": "p1", "hvx": ""}, hidden=[])
+        self.assertNotIn("hvx", home.hidden_services())
+
     def test_zz_the_last_admin_stays_unless_a_manager_says(self):
         off = lambda who, uid: c.post("/api/share-sets/admins", json={"set": "s1", "user_id": uid, "admin": False}, headers=who).status_code  # noqa: E731
         self.assertEqual(off(self.pa, self.ids["pa"]), 409)                     # pa is the only one: not even themselves

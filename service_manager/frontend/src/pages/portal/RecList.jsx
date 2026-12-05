@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Icon } from 'lilak-ui'
 import { Row } from './Field'
 
@@ -12,9 +12,13 @@ import { Row } from './Field'
  *   rows  — [{ key, cells: [node per col], detail, dim }] or [{ key, group: node }] for a
  *           heading line between records (a service's name over its paths).
  *   empty — shown when there are no rows.
+ *   openKey — a row opened, and scrolled to, when the list first draws (a link to one record).
  */
-export default function RecList({ cols, rows, empty }) {
-  const [open, setOpen] = useState(() => new Set())
+export default function RecList({ cols, rows, empty, openKey }) {
+  const [open, setOpen] = useState(() => new Set(openKey != null ? [openKey] : []))
+  useEffect(() => {
+    if (openKey != null) document.querySelector(`[data-rec="${openKey}"]`)?.scrollIntoView({ block: 'center' })
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const flip = (k) => setOpen((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n })
   const track = (all) => `20px ${cols.filter((c) => all || !c.wide).map((c) => c.w || 'minmax(0,1fr)').join(' ')}`
   const vars = { '--rec-cols': track(true), '--rec-cols-narrow': track(false) }
@@ -29,7 +33,7 @@ export default function RecList({ cols, rows, empty }) {
       {rows.map((r) => (r.group ? (
         <div key={r.key} className="set-row rec-group">{r.group}</div>
       ) : (
-        <div key={r.key} className={`rec${open.has(r.key) ? ' on' : ''}${r.dim ? ' dim' : ''}`}>
+        <div key={r.key} data-rec={r.key} className={`rec${open.has(r.key) ? ' on' : ''}${r.dim ? ' dim' : ''}`}>
           <div className="set-row cols rec-line" role="button" tabIndex={0} aria-expanded={open.has(r.key)}
             onClick={() => flip(r.key)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(r.key) } }}>

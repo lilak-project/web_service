@@ -126,6 +126,9 @@ def sync_manifest(svc: str, proj: str, shared: int = 0,
     try:
         return pr.project_manifest(svc, proj, skip=sync_merge.local_only if shared else None)
     except FileNotFoundError:
+        # Archived here, not gone: 410 tells the other side to keep its own copy (a 404 would read as deleted).
+        if pr.archived_here(svc, proj):
+            raise HTTPException(410, f"'{proj}' 는 이 서버에서 보관되었습니다")
         raise HTTPException(404, f"'{proj}' 없음")
 
 
@@ -687,12 +690,18 @@ def _two_way_project(job_id: str, base: str, token: str, svc: str, proj: str, fr
     lost, because the base is only advanced for what actually went through."""
     import hashlib
     import json as _json
+    if pr.archived_here(svc, proj):              # archived on this server: neither pulled back nor deleted there
+        _log(job_id, f"  · {proj} 이 서버에서 보관됨 — 건너뜀 (다른 서버의 사본은 그대로)")
+        return 0
     q = urllib.parse.quote
     url = f"{base}/api/sync/{svc}/projects/{proj}"
     try:
         theirs = {r: m["sha256"] for r, m in
                   _json.loads(_get(f"{url}/manifest?shared=1", token))["files"].items()}
     except urllib.error.HTTPError as e:
+        if e.code == 410:                        # archived on main: our copy stays as it is
+            _log(job_id, f"  · {proj} main 에서 보관됨 — 이 서버의 사본은 그대로")
+            return 0
         if e.code != 404:
             raise
         theirs = {}                              # not on main yet: it is ours to send
@@ -832,9 +841,15 @@ def _pull_project(job_id: str, base: str, token: str, svc: str, proj: str, fresh
     Returns the bytes moved. Compares main's manifest against a manifest of the
     local copy built the exact same way, so identical files cost nothing."""
     import json as _json
+    if pr.archived_here(svc, proj):
+        _log(job_id, f"  · {proj} 이 서버에서 보관됨 — 건너뜀")
+        return 0
     try:
         remote = _json.loads(_get(f"{base}/api/sync/{svc}/projects/{proj}/manifest", token))["files"]
     except urllib.error.HTTPError as e:
+        if e.code == 410:
+            _log(job_id, f"  · {proj} main 에서 보관됨 — 이 서버의 사본은 그대로")
+            return 0
         if e.code != 404 or not fresh:
             raise
         remote = None                            # main has no such project

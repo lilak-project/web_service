@@ -49,7 +49,8 @@ export function Panel({ title, hint, right, danger, bare, fold, open: openProp, 
           {!strip && (fold ? (
             // The click reaches the strip, which folds; the button is here for the keyboard.
             <button type="button" className={`set-plain set-fold${open ? ' open' : ''}`} aria-expanded={open}>
-              <Icon name="caret-right" size={15} weight="bold" />
+              {/* The frame stays put; only the caret inside it turns. */}
+              <span className="set-fold-key"><Icon name="caret-right" size={14} weight="bold" /></span>
               <b>{title}</b>
             </button>
           ) : title && <b>{title}</b>)}

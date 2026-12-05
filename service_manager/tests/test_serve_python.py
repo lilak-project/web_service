@@ -6,7 +6,7 @@ import pathlib, re
 STACK = pathlib.Path(__file__).resolve().parents[2]
 APP = STACK / "service_manager" / "app"
 
-scripts = sorted(p for p in STACK.glob("**/portal-serve.sh") if "node_modules" not in p.parts)
+scripts = sorted(p for p in STACK.glob("**/portal-serve.sh") if not {"node_modules", "_archive", "data"} & set(p.parts))
 assert len(scripts) >= 10, scripts
 for p in scripts:
     s = p.read_text()

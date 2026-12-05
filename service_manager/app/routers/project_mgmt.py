@@ -357,9 +357,14 @@ def put_share_sets(body: ShareSets, _: models.User = Depends(require_portal_admi
         if not name:
             raise HTTPException(400, "세트 이름이 비어 있습니다")
         for svc, proj in st.members.items():
-            if svc not in names or not _set_service(svc):
-                raise HTTPException(400, f"'{svc}' 는 여러 프로젝트 서비스가 아닙니다")
-            if proj not in _project_names(svc):
+            # Any installed service may join: a multi-project one by a project of it, a one-project one
+            # (GANIL DAQ, hv, elog) by "" — the service itself. Neither shares tags unless it does (shares_tags).
+            if svc not in names:
+                raise HTTPException(400, f"'{svc}' 는 설치된 서비스가 아닙니다")
+            if not _set_service(svc):
+                if proj != "":
+                    raise HTTPException(400, f"'{svc}' 는 프로젝트가 하나인 서비스라 프로젝트 이름 없이(\"\") 넣습니다")
+            elif proj not in _project_names(svc):
                 raise HTTPException(400, f"'{svc}/{proj}' 프로젝트가 없습니다")
             if (svc, proj) in seen:
                 raise HTTPException(400, f"'{svc}/{proj}' 가 '{seen[(svc, proj)]}' 와 '{name}' 두 세트에 있습니다")
@@ -432,7 +437,66 @@ def share_set_templates(_: models.User = Depends(_set_maker)):
     ok = lambda x: x in have and _set_service(x)
     return [{**t, "services": [x for x in t["services"] if ok(x)], "missing": [x for x in t["services"] if not ok(x)],
              "hidden": [x for x in t["hidden"] if ok(x)]}
-            for t in SET_TEMPLATES]
+            for t in all_templates()]
+
+
+# ── Templates saved from a set (a set's panel → Save as template) ────────────
+# data/_portal/set_templates.json {"templates": [{name, services, hidden, from}]}: the shape of a set
+# (its services and what it keeps off the cover), so the next conference's set is made like this one —
+# new, empty projects named after the new set; no data is copied.
+def _tpl_file() -> Path:
+    from .. import config
+    return config.DATA_ROOT / "_portal" / "set_templates.json"
+
+
+def saved_templates() -> list[dict]:
+    try:
+        d = json.loads(_tpl_file().read_text("utf-8"))
+        return [t for t in d.get("templates") or [] if isinstance(t, dict) and t.get("name")]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def all_templates() -> list[dict]:
+    """The built-in templates, then the saved ones (`saved`: true, may be removed)."""
+    return SET_TEMPLATES + [{"name": t["name"], "services": list(t.get("services") or []),
+                             "hidden": list(t.get("hidden") or []), "saved": True} for t in saved_templates()]
+
+
+def _write_templates(ts: list[dict]) -> None:
+    registry._atomic_write_text(_tpl_file(), json.dumps({"templates": ts}, ensure_ascii=False, indent=2))
+
+
+class SaveTemplate(BaseModel):
+    name: str
+    set: str                        # the set's id or name
+
+
+@router.post("/api/share-sets/templates")
+def save_set_template(body: SaveTemplate, _: models.User = Depends(require_portal_admin)):
+    """A set's shape kept as a template (a manager's). Saving under a saved template's name replaces
+    it; a built-in template's name is refused."""
+    name = body.name.strip()[:80]
+    if not name:
+        raise HTTPException(400, "템플릿 이름이 비어 있습니다")
+    if any(t["name"] == name for t in SET_TEMPLATES):
+        raise HTTPException(400, f"'{name}' 는 기본 템플릿 이름입니다. 다른 이름을 쓰세요.")
+    st = next((x for x in registry.share_sets()[0] if body.set and body.set in (x.get("id"), x.get("name"))), None)
+    if not st or not st.get("members"):
+        raise HTTPException(404, "그런 세트가 없습니다.")
+    services = list(st["members"])
+    t = {"name": name, "services": services, "hidden": sorted(set_hidden(st) & set(services)), "from": st.get("name")}
+    _write_templates([x for x in saved_templates() if x["name"] != name] + [t])
+    return t
+
+
+@router.delete("/api/share-sets/templates/{name}")
+def delete_set_template(name: str, _: models.User = Depends(require_portal_admin)):
+    ts = saved_templates()
+    if not any(t["name"] == name for t in ts):
+        raise HTTPException(404, "저장한 템플릿이 아닙니다.")
+    _write_templates([t for t in ts if t["name"] != name])
+    return {"ok": True}
 
 
 class MakeSet(BaseModel):
@@ -659,31 +723,145 @@ def stop_project(svc: str, proj: str, user: models.User = Depends(require_portal
     return pr.stop_project(svc, proj)
 
 
-@router.delete("/api/services/{svc}/projects/{proj}")
-def delete_project(svc: str, proj: str, _: models.User = Depends(require_portal_admin),
-                   db: Session = Depends(get_db)):
-    _require_multi(svc)
-    # The main project may go too (#45): the screen warned which one takes its place.
+def _archive_one(db: Session, svc: str, proj: str) -> dict:
+    """Delete a project from the portal by moving it to the archive (pr.archive_project): its grants,
+    the sets it sat in and whether it was the main project go along in meta.json, so it can come back."""
     main = proj == registry.link_project(svc)
     new_main = forget.next_main(svc, proj) if main else ""
+    rows = db.query(models.ServicePermission).filter(
+        models.ServicePermission.service_name == svc, models.ServicePermission.project == proj)
+    meta = {"main": main,
+            "sets": [s.get("name") for s in registry.share_sets()[0] if (s.get("members") or {}).get(svc) == proj],
+            # By email too: an account deleted and made again has a new id, the same address.
+            "grants": [{"user_id": r.user_id, "email": getattr(db.get(models.User, r.user_id), "email", None),
+                        "is_admin": bool(r.is_admin)} for r in rows]}
     try:
-        result = pr.delete_project(svc, proj)
+        aid = pr.archive_project(svc, proj, meta)
     except FileNotFoundError:
         raise HTTPException(404, f"'{proj}' 없음")
     # Drop this project's per-project grants + pending requests. Otherwise creating a
     # NEW project with the same name later would silently re-grant everyone who had
-    # access to the old one (permissions key on the name string, not identity).
-    db.query(models.ServicePermission).filter(
-        models.ServicePermission.service_name == svc,
-        models.ServicePermission.project == proj,
-    ).delete()
+    # access to the old one (permissions key on the name string, not identity). They are
+    # in meta.json: restoring the project brings them back.
+    rows.delete()
     db.query(models.AccessRequest).filter(
         models.AccessRequest.service_name == svc,
         models.AccessRequest.project == proj,
     ).delete()
     db.commit()
     forget.forget(db, svc, proj, new_main)
-    return {**result, "main": main, "new_main": new_main}
+    return {"deleted": proj, "archived": aid, "main": main, "new_main": new_main}
+
+
+@router.delete("/api/services/{svc}/projects/{proj}")
+def delete_project(svc: str, proj: str, _: models.User = Depends(require_portal_admin),
+                   db: Session = Depends(get_db)):
+    """To the archive (Settings → Archive), not gone: it can be restored there or deleted for good.
+    The main project may go too (#45): the screen warned which one takes its place."""
+    _require_multi(svc)
+    return _archive_one(db, svc, proj)
+
+
+# ── Archived projects (Settings → Archive) ───────────────────────────────────
+@router.get("/api/admin/archived-projects")
+def archived_projects(_: models.User = Depends(require_portal_admin)):
+    return pr.list_archived_projects()
+
+
+@router.post("/api/admin/archived-projects/{svc}/{aid}/restore")
+def restore_archived_project(svc: str, aid: str, _: models.User = Depends(require_portal_admin),
+                             db: Session = Depends(get_db)):
+    """Back under its own name, with its grants (of accounts still here). Its sets are not
+    remade — the screen says which they were, to join again in Share sets."""
+    if not registry.manifest_path(svc).exists():
+        raise HTTPException(404, f"'{svc}' 서비스가 없습니다 (먼저 설치하거나 되살리세요).")
+    try:
+        m = pr.restore_archived_project(svc, aid)
+    except FileNotFoundError:
+        raise HTTPException(404, "보관된 프로젝트를 찾을 수 없습니다.")
+    except FileExistsError as e:
+        raise HTTPException(409, f"'{svc}/{e}' 가 이미 있습니다. 그 이름의 프로젝트를 먼저 옮기거나 지우세요.")
+    proj = m["project"]
+    for g in m.get("grants") or []:
+        u = db.get(models.User, g["user_id"])
+        if g.get("email") and (u is None or u.email != g["email"]):
+            u = db.query(models.User).filter(models.User.email == g["email"]).first()
+        if u and not db.query(models.ServicePermission).filter_by(
+                user_id=u.id, service_name=svc, project=proj).first():
+            db.add(models.ServicePermission(user_id=u.id, service_name=svc, project=proj, is_admin=bool(g.get("is_admin"))))
+    db.commit()
+    return {"service": svc, "project": proj, "sets": m.get("sets") or []}
+
+
+@router.delete("/api/admin/archived-projects/{svc}/{aid}")
+def purge_archived_project(svc: str, aid: str, _: models.User = Depends(require_portal_admin)):
+    try:
+        pr.purge_archived_project(svc, aid)
+    except FileNotFoundError:
+        raise HTTPException(404, "보관된 프로젝트를 찾을 수 없습니다.")
+    return {"ok": True}
+
+
+# ── A group and its projects at once (Manage sidebar → the group's panel) ────
+def _group_plan(gid: str, db: Session) -> dict:
+    """What deleting group `gid` with its projects takes: the projects (a set group's: the set's
+    members; another group's: its project cards), the whole-service cards it leaves alone, the
+    set that goes with it and the MCP tokens that lose that set."""
+    from . import service_groups
+    g = service_groups._find(service_groups._read(), gid)
+    st = None
+    if g.get("share_set"):
+        st = next((x for x in registry.share_sets()[0]
+                   if (g.get("share_set_id") and x.get("id") == g["share_set_id"]) or x.get("name") == g["share_set"]), None)
+    if st:
+        pairs = list((st.get("members") or {}).items())
+        kept = []
+    else:
+        keys = g.get("members") or []
+        pairs = [tuple(k.split("/", 1)) for k in keys if "/" in k]
+        kept = [k for k in keys if "/" not in k]
+    projects = [{"service": s, "project": p, "main": p == registry.link_project(s), "synced": pr._synced(s)} for s, p in pairs
+                if s and p and registry.manifest_path(s).exists() and pr.project_dir(s, p).is_dir()]
+    tokens = []
+    if st:
+        marks = {f"set:{st.get('id')}", f"set:{st.get('name')}"}
+        tokens = [t.name for t in db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None))
+                  if any(x.strip() in marks for x in (t.scope or "").split(","))]
+    return {"group": g.get("name") or "", "id": g["id"], "set": st.get("name") if st else None,
+            "set_id": st.get("id") if st else None, "projects": projects, "kept": kept, "tokens": tokens}
+
+
+@router.get("/api/admin/service-groups/{gid}/delete-all")
+def group_delete_plan(gid: str, _: models.User = Depends(require_portal_admin), db: Session = Depends(get_db)):
+    return _group_plan(gid, db)
+
+
+class GroupDeleteAll(BaseModel):
+    name: str                       # the group's name, typed: what makes the button work
+
+
+@router.post("/api/admin/service-groups/{gid}/delete-all")
+def group_delete_all(gid: str, body: GroupDeleteAll, _: models.User = Depends(require_portal_admin),
+                     db: Session = Depends(get_db)):
+    """The group, its projects (to the archive) and — a set's group — its set. MCP tokens bound to
+    the set stay (they may reach other things); they just reach nothing of it any more."""
+    from . import service_groups
+    plan = _group_plan(gid, db)
+    if body.name.strip() != plan["group"]:
+        raise HTTPException(400, "그룹 이름이 맞지 않습니다.")
+    done = [_archive_one(db, x["service"], x["project"]) for x in plan["projects"]]
+    if plan["set"] is not None:
+        sets, _stored = registry.share_sets()
+        registry.write_share_sets([s for s in sets if not ((plan["set_id"] and s.get("id") == plan["set_id"]) or s.get("name") == plan["set"])])
+        _sync_groups()
+    d = service_groups._read()
+    g = next((x for x in d["groups"] if x["id"] == gid), None)
+    if g is not None:                # a set's group is an ordinary one once its set is gone
+        g.pop("share_set", None)
+        g.pop("share_set_id", None)
+        service_groups._write(d)
+        service_groups.delete_group(gid)
+    return {"archived": [x["archived"] for x in done], "set": plan["set"], "tokens": plan["tokens"]}
 
 
 @router.get("/api/services/{svc}/projects/{proj}/delete-info")
@@ -691,7 +869,7 @@ def delete_info(svc: str, proj: str, _: models.User = Depends(require_portal_adm
     """What the delete step warns about: is it the main project, and which one follows."""
     _require_multi(svc)
     main = proj == registry.link_project(svc)
-    return {"main": main, "new_main": forget.next_main(svc, proj) if main else ""}
+    return {"main": main, "new_main": forget.next_main(svc, proj) if main else "", "synced": pr._synced(svc)}
 
 
 @router.get("/api/services/{svc}/projects/{proj}/export")

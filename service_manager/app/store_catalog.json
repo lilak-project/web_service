@@ -189,8 +189,7 @@
         "inventory",
         "note",
         "project_manager",
-        "inbox",
-        "data_viewer"
+        "inbox"
       ],
       "pip": [
         "rackstore"
@@ -246,10 +245,11 @@
       "needs_kit": true,
       "bundle": [
         "lilak_flow",
-        "nptool_runner"
+        "nptool_runner",
+        "data_viewer"
       ],
-      "ko": "LILAK 소프트웨어 묶음 — 매크로를 flow map으로(lilak flow), nptool 런 실행(nptool runner) (rack 화면으로 그리므로 rack services를 먼저 설치, LILAK·ROOT·nptool이 있는 곳에서)",
-      "en": "LILAK software — macros as flow maps (lilak flow), nptool runs (nptool runner) (drawn with the rack frame: install rack services first; needs LILAK, ROOT and nptool on the host)"
+      "ko": "LILAK 소프트웨어 묶음 — 매크로를 flow map으로(lilak flow), nptool 런 실행(nptool runner), ROOT 파일·이벤트 보기(data viewer, NEON) (rack 화면으로 그리므로 rack services를 먼저 설치, LILAK·ROOT·nptool이 있는 곳에서)",
+      "en": "LILAK software — macros as flow maps (lilak flow), nptool runs (nptool runner), ROOT files and events (data viewer, NEON) (drawn with the rack frame: install rack services first; needs LILAK, ROOT and nptool on the host)"
     }
   ]
 }

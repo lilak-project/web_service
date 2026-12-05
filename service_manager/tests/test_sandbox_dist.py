@@ -13,7 +13,8 @@ import tempfile
 from pathlib import Path
 
 WS = Path(__file__).resolve().parents[2]
-scripts = sorted(p for p in WS.rglob("portal-serve.sh") if "node_modules" not in p.parts)
+# Archived copies (_archive/, data/) are not services that run.
+scripts = sorted(p for p in WS.rglob("portal-serve.sh") if not {"node_modules", "_archive", "data"} & set(p.parts))
 assert len(scripts) >= 10, scripts
 
 NPM = """#!/bin/sh

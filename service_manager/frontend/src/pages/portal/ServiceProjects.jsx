@@ -296,6 +296,7 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                     : t('portal_del_main_none')}</div>}
                 <div>{t('portal_del_gone', p.label || p.name)}{canIE ? ' ' + t('portal_del_export') : ''}</div>
                 <div>{t('portal_del_tidy')}</div>
+                {delAsk.synced && <div>{t('portal_del_synced')}</div>}
                 <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                   <Button variant="danger" disabled={busy === p.name} onClick={() => remove(p.name)}>{t('portal_del_yes')}</Button>
                   <Button variant="secondary" onClick={() => setDelAsk(null)}>{t('portal_proj_close')}</Button>

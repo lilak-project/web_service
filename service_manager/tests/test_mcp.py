@@ -1433,6 +1433,39 @@ class Gates(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual([s["name"] for s in registry.share_sets()[0]], ["fresh"])
 
+    def test_a_set_saved_as_a_template_makes_the_next_set(self):
+        """A manager saves a set's shape (services, what it hides) as a template; Make from it gives a new
+        set of new, empty projects named after it. Built-in names and other accounts are refused."""
+        from app import registry, security
+        for svc in ("conf", "people"):
+            d = registry.service_dir(svc)
+            (d / "projects" / "y2027").mkdir(parents=True, exist_ok=True)
+            (d / "projects" / "y2027" / "data.json").write_text("{}")
+            (d / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True, "tags": True}}))
+        admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"}).json()["access_token"]
+        h = {"Authorization": f"Bearer {admin}"}
+        r = c.put("/api/share-sets", headers=h, json={"sets": [*registry.share_sets()[0],
+                  {"name": "y2027", "members": {"conf": "y2027", "people": "y2027"}, "hidden": ["people"]}]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(c.post("/api/share-sets/templates", headers=h, json={"name": "jobboard", "set": "y2027"}).status_code, 400)
+        r = c.post("/api/share-sets/templates", headers=h, json={"name": "conference", "set": "y2027"})
+        self.assertEqual(r.status_code, 200, r.text)
+        t = next(x for x in c.get("/api/share-sets/templates", headers=h).json() if x["name"] == "conference")
+        self.assertEqual((sorted(t["services"]), t["hidden"], t.get("saved")), (["conf", "people"], ["people"], True))
+        with SessionLocal() as db:
+            u = models.User(username="tplguest", email="tg@x.org", password_hash=security.hash_password("pw-tplguest-1"),
+                            role="user", is_active=True, email_verified=True, email_verified_at=datetime.utcnow())
+            db.add(u)
+            db.commit()
+        hu = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"username": "tplguest", "password": "pw-tplguest-1"}).json()["access_token"]}
+        self.assertEqual(c.post("/api/share-sets/templates", headers=hu, json={"name": "x", "set": "y2027"}).status_code, 403)
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "y2028", "services": t["services"], "hidden": t["hidden"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(sorted(r.json()["made"]), ["conf/y2028", "people/y2028"])
+        self.assertFalse((registry.service_dir("conf") / "projects" / "y2028" / "data.json").exists())   # nothing copied
+        self.assertEqual(c.delete("/api/share-sets/templates/conference", headers=h).status_code, 200)
+        self.assertFalse(any(x["name"] == "conference" for x in c.get("/api/share-sets/templates", headers=h).json()))
+
     def test_a_project_admin_cannot_make_a_set_of_projects_not_theirs(self):
         """Review: a first Make checked 'already in a set' against nothing (never saved), and joined
         a project already there without asking whether the maker administers it."""

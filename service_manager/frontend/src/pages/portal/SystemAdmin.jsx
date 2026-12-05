@@ -36,6 +36,10 @@ function ScopePick({ id, opts, value, onChange }) {
 // here, and cannot be read back; only its hash is kept.
 export function McpTokens({ onChanged }) {
   const [rows, setRows] = useState(null)
+  // A token named by a link (a share set's token line): opened in the list below, once.
+  const [want] = useState(() => {
+    try { const v = sessionStorage.getItem('portal.mcpToken'); sessionStorage.removeItem('portal.mcpToken'); return v ? Number(v) : null } catch { return null }
+  })
   const [form, setForm] = useState({ name: '', can_write: false, days: 180, scope: '' })
   const [made, setMade] = useState(null)
   const [sure, setSure] = useState(null)
@@ -112,7 +116,7 @@ export function McpTokens({ onChanged }) {
       {/* One line a token in columns; opened, its reach in full and the buttons (as the inbox's list). */}
       {rows && (
         <div style={{ gridColumn: '1 / -1', padding: 0, display: 'block', color: 'inherit' }}>
-          <RecList cols={[{ label: tr('p_rec_name'), w: 'minmax(0, 1.6fr)' }, { label: tr('p_rec_reach') }, { label: tr('p_rec_owner'), w: 'minmax(0, .8fr)', wide: true },
+          <RecList openKey={want} cols={[{ label: tr('p_rec_name'), w: 'minmax(0, 1.6fr)' }, { label: tr('p_rec_reach') }, { label: tr('p_rec_owner'), w: 'minmax(0, .8fr)', wide: true },
             { label: tr('p_rec_expires'), w: 'max-content', wide: true }, { label: tr('p_rec_used'), w: 'max-content', wide: true },
             { label: tr('p_rec_state'), w: 'max-content' }]}
             rows={rows.map((t) => {

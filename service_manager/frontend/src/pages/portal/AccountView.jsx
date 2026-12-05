@@ -441,7 +441,8 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
   )
 
 
-  const shownUsers = users.filter((u) => u.id !== me.id)
+  // You are listed too — first, marked, and without the buttons that could lock you out.
+  const shownUsers = [...users].sort((a, b) => (b.id === me.id) - (a.id === me.id))
     .filter((u) => !groupFilter || (u.groups || []).some((g) => String(g.id) === String(groupFilter)))
 
   const Accounts = (
@@ -466,6 +467,7 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
           badges={<>
             <Pill tone={u.role === 'manager' ? 'warn' : undefined}>{u.role}</Pill>
             {u.is_active === false && <Pill tone="bad">{tr("p_inactive")}</Pill>}
+            {u.id === me.id && <Pill tone="ok">{tr("p_you")}</Pill>}
           </>}
         >
             <div className={FIELD_CARD_CLASS}>
@@ -489,9 +491,9 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
               )}
 
               <Field label={tr("p_role")}>{u.role}</Field>
-              <FieldActions>
+              {u.id !== me.id && <FieldActions>
                 <Button variant="secondary" onClick={() => adminRole(u)}>{u.role === 'manager' ? tr("p_revoke_manager") : tr("p_grant_manager")}</Button>
-              </FieldActions>
+              </FieldActions>}
 
               <Field label={tr("p_groups")} align="start">
                 {(u.groups || []).length === 0
@@ -504,6 +506,8 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
                     ))}
               </Field>
 
+              {/* A manager holds every service already — the grant rows would only be noise. */}
+              {u.role === 'manager' ? <Field label={tr("p_permissions")}>{tr("p_adm_manager_all")}</Field> : <>
               {/* service permissions — direct grants vs group-inherited, shown separately */}
               <Field label={tr("p_direct_permissions")} align="start">
                 {(u.permissions || []).length === 0
@@ -547,6 +551,7 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
                   <Button variant="secondary" disabled={!agrant.svc} onClick={() => grantScopedAdmin(u)}>{tr("p_grant_admin")}</Button>
                 </FieldActions>
               )}
+              </>}
 
               <Field label={tr("p_password")}>
                 {tr("p_mail_a_new_one_or")}
@@ -557,11 +562,15 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
               </FieldActions>
 
               <Field label={tr("p_account")}>
-                {tr("p_turn_this_account_off_or")}
+                {tr(u.id === me.id ? "p_my_account_hint" : "p_turn_this_account_off_or")}
               </Field>
               <FieldActions>
-                <Button variant="warning" onClick={() => adminActive(u)}>{u.is_active === false ? tr("p_activate") : tr("p_deactivate")}</Button>
-                <Button variant="dangerSoft" onClick={() => adminDelete(u)}><Icon name="trash" size={14} /> {tr("p_delete_account")}</Button>
+                {u.id === me.id
+                  ? <Button variant="secondary" onClick={() => setTab('me')}>{tr("p_my_account")}</Button>
+                  : <>
+                      <Button variant="warning" onClick={() => adminActive(u)}>{u.is_active === false ? tr("p_activate") : tr("p_deactivate")}</Button>
+                      <Button variant="dangerSoft" onClick={() => adminDelete(u)}><Icon name="trash" size={14} /> {tr("p_delete_account")}</Button>
+                    </>}
               </FieldActions>
             </div>
         </ExpandBox>

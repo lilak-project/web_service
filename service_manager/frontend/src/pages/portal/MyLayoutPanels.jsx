@@ -4,6 +4,11 @@ import { launcher, errText } from '../../api'
 import { notify } from './settingsMsg'
 import { Field, FieldActions, Panel, fieldInput, fieldMuted } from './Field'
 
+/** Enter in a name field presses its Update — only when Update is on, and not while Korean is still being composed. */
+const onEnter = (ok, run) => (e) => {
+  if (e.key === 'Enter' && !e.nativeEvent.isComposing && ok) { e.preventDefault(); run() }
+}
+
 /** Manage sidebar, own layout: one card — this account's name for it, and hiding it. */
 /** A project card's name is its project's display name: the same in the sidebar,
  *  the service's project list, MCP and record addresses' labels. Renamed here by
@@ -28,7 +33,7 @@ function ProjectName({ card, onChanged }) {
     <>
       <Field label={tr('p_proj_name')}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={proj}
-          onKeyDown={(e) => { if (e.key === 'Enter' && name.trim() !== (p.label || '')) save() }}
+          onKeyDown={onEnter(name.trim() !== (p.label || ''), save)}
           style={{ ...fieldInput, flex: 1 }} maxLength={80} />
         <span style={fieldMuted}>{tr('p_proj_name_hint', proj)}</span>
       </Field>
@@ -58,6 +63,7 @@ export function MyCardPanel({ card, personal, onChanged }) {
         {!card.project_card && <>
         <Field label={tr('p_my_name')}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder={def}
+            onKeyDown={onEnter(name.trim() !== (card.my_label || ''), () => personal.setLabel(key, name))}
             style={{ ...fieldInput, flex: 1 }} maxLength={80} />
           <span style={fieldMuted}>{tr('p_my_name_hint', def)}</span>
         </Field>
@@ -87,12 +93,12 @@ export function MyGroupPanel({ group, personal }) {
       <h1 className="pl-mgtitle">{group.name || tr('p_group')}</h1>
       <Panel title={tr('p_my_group')} hint={tr('p_my_layout_only_me')}>
         <Field label={tr('p_my_name')}>
-          <input value={name} onChange={(e) => setName(e.target.value)} style={{ ...fieldInput, flex: 1 }} maxLength={80} />
-        </Field>
-        <FieldActions>
+          <input value={name} onChange={(e) => setName(e.target.value)} style={{ ...fieldInput, flex: 1 }} maxLength={80}
+            onKeyDown={onEnter(!!name.trim() && name.trim() !== group.name, () => personal.renameGroup(group.id, name))} />
+          {/* On the name's own line, as the set's Name below has it. */}
           <Button variant="primary" disabled={!name.trim() || name.trim() === group.name}
             onClick={() => personal.renameGroup(group.id, name)}>{tr('p_update')}</Button>
-        </FieldActions>
+        </Field>
         <Field label={tr('p_my_hidden')}>
           <Button variant="secondary" onClick={() => personal.hideGroup(group.id, !group.hidden)}>
             {tr(group.hidden ? 'p_my_show' : 'p_my_hide')}

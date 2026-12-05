@@ -28,7 +28,7 @@ async function setCardHidden(card, hidden, L, onChanged) {
 }
 
 /** One member of a band: what it is, whether the cover shows it, and the toggle. */
-function MemberRow({ card, L, onChanged }) {
+function MemberRow({ card, L, onChanged, onHide }) {
   return (
     <Row>
       <Icon name={card.icon || 'circle'} size={16} color={card.color || 'var(--dock-text-secondary)'} weight="fill" />
@@ -36,7 +36,7 @@ function MemberRow({ card, L, onChanged }) {
       {card.hidden ? <Pill tone="warn">{tr("p_hidden")}</Pill> : <Pill tone="ok">{tr("p_shown")}</Pill>}
       <span className="sp" />
       <Button variant={card.hidden ? 'warning' : 'secondary'}
-        onClick={() => setCardHidden(card, !card.hidden, L, onChanged)}>
+        onClick={() => (onHide ? onHide(card, !card.hidden) : setCardHidden(card, !card.hidden, L, onChanged))}>
         <Icon name={card.hidden ? 'eye' : 'eye-off'} size={15} />
         {card.hidden ? tr("p_show") : tr("p_hide")}
       </Button>
@@ -93,10 +93,8 @@ export default function GroupManagePanel({ group, members = [], onChanged }) {
         <Field label={tr("p_name")}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("p_group_name")}
             style={{ ...fieldInput, flex: 1 }} onKeyUp={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && dirty && save()} />
+          <Button variant="primary" disabled={!dirty} onClick={save}>{tr("p_update")}</Button>
         </Field>
-        <FieldActions>
-          <Button variant="primary" disabled={!dirty} onClick={save}>{tr("p_save")}</Button>
-        </FieldActions>
 
         <Field label={tr("p_home_screen")}>
           {group.hidden ? <Pill tone="warn">{tr("p_hidden")}</Pill> : <Pill tone="ok">{tr("p_shown")}</Pill>}
@@ -175,7 +173,8 @@ export default function GroupManagePanel({ group, members = [], onChanged }) {
  * shown or hidden, settable here. Everything else about a card stays on the
  * card's own page, one click away in the bar.
  */
-export function FixedGroupPanel({ band, onChanged }) {
+// onHide(card, hidden): a personal sidebar's own hiding, instead of the shared cover's (a manager's).
+export function FixedGroupPanel({ band, onChanged, onHide }) {
   const { lang } = useLang()
   const L = (ko, en) => (lang === 'ko' ? ko : en)
   const system = band.g.fixed
@@ -191,7 +190,7 @@ export function FixedGroupPanel({ band, onChanged }) {
               : tr("p_every_card_is_in_a")}
           </Row>
         )}
-        {members.map((c) => <MemberRow key={`${c.name}/${c.project_card || ''}`} card={c} L={L} onChanged={onChanged} />)}
+        {members.map((c) => <MemberRow key={`${c.name}/${c.project_card || ''}`} card={c} L={L} onChanged={onChanged} onHide={onHide} />)}
       </Panel>
 
       <Panel title={tr("p_about_this_band")}>

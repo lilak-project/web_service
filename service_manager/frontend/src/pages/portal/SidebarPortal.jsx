@@ -14,6 +14,8 @@ import AdminEditor from './AdminEditor'
 import { Panel } from './Field'
 import ServiceSingle from './ServiceSingle'
 import GroupManagePanel, { FixedGroupPanel } from './GroupManagePanel'
+import RackView from './RackView'
+import GroupDeleteAll from './GroupDeleteAll'
 import LinksView from './LinksView'
 import IconLabView from './IconLabView'
 import ArchivePanel from './ArchivePanel'
@@ -488,8 +490,10 @@ export default function SidebarPortal({
   // mode too — otherwise an archived service never comes back on this cover.
   const [archivedN, setArchivedN] = useState(0)
   const [archiveTick, setArchiveTick] = useState(0)
+  // Projects deleted from the portal are archived too (data/_archive/_projects): counted here.
   const loadArchived = useCallback(() => {
-    launcher.get('/admin/archived').then((r) => setArchivedN((r.data || []).length)).catch(() => setArchivedN(0))
+    Promise.all(['/admin/archived', '/admin/archived-projects'].map((u) => launcher.get(u).then((r) => (r.data || []).length).catch(() => 0)))
+      .then(([a, b]) => setArchivedN(a + b))
     setArchiveTick((n) => n + 1)
   }, [])
   const [drag, setDrag] = useState(null)        // key being dragged
@@ -992,6 +996,12 @@ export default function SidebarPortal({
     window.addEventListener('portal:open-issue', on)
     return () => window.removeEventListener('portal:open-issue', on)
   }, [openSettings])
+  // A page asks for a settings page (a share set's MCP button: the MCP page).
+  useEffect(() => {
+    const on = (e) => { viaButton.current = true; openSettings(e.detail) }
+    window.addEventListener('portal:open-settings', on)
+    return () => window.removeEventListener('portal:open-settings', on)
+  }, [openSettings])
 
   // A framed page (the jobboard's chat button) opens the chat on a room with the
   // input filled in; `lilak:agent-run` shows one platform agent run in Agents.
@@ -1419,6 +1429,11 @@ export default function SidebarPortal({
   }
   // …and the manage bar lists its cards (#55).
   const openManageGroup = (g) => { setSel({ svc: `#g:${g.id}`, proj: '' }); setView('manage'); setFly(gkey(g)) }
+  // A group card's right-click: into Manage sidebar with the group picked, as a service card's does.
+  const arrangeGroup = (g) => {
+    if (!manage) { leaveSettings(); setParked([]); setManage(true); setMini(false); setOpenSvcs(new Set()) }
+    openManageGroup(g)
+  }
 
   const enterLive = () => {
     leaveSettings()
@@ -1507,7 +1522,18 @@ export default function SidebarPortal({
   const neonDark = neonPick === 'dark'
 
   // Right click on a card: the things you do to a service besides opening it.
-  const [ctx, setCtx] = useState(null)           // { s, x, y }
+  const [ctx, setCtx] = useState(null)           // { s, x, y } a card's, { g, x, y } a group's
+  // A touch held still on a group card opens its menu, as a right click does (iOS has no contextmenu).
+  // Fired, the touch's own end is cancelled, so no click follows to open or shut the group.
+  const longPress = (fire) => {
+    let t = null, fired = false
+    const clear = () => { clearTimeout(t); t = null }
+    return {
+      onTouchStart: (e) => { const p = e.touches[0]; fired = false; clear(); t = setTimeout(() => { fired = true; fire(p.clientX, p.clientY) }, 550) },
+      onTouchMove: clear, onTouchCancel: clear,
+      onTouchEnd: (e) => { clear(); if (fired) e.preventDefault() },
+    }
+  }
   useEffect(() => {
     if (!ctx) return
     const off = () => setCtx(null)
@@ -1525,6 +1551,10 @@ export default function SidebarPortal({
     .catch((e) => notify(errText(e, tr('p_failed')), 'bad'))
   const ctxMenu = () => {
     if (!ctx) return null
+    // A group's menu, as a card's: its settings where a card's open (No group: its cards' show / hide).
+    if (ctx.g) return ctxList([
+      { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'), run: () => arrangeGroup(ctx.g) },
+    ])
     const s = ctx.s
     // A multi-project service with no main project has no page of its own.
     const path = s.builtin ? null : s.multi_project ? (s.entry_project ? `/pp/${s.name}/${s.entry_project}/` : null) : `/p/${s.name}/`
@@ -1544,6 +1574,9 @@ export default function SidebarPortal({
       { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'),
         run: () => { if (!manage) { leaveSettings(); setParked([]); setManage(true); setMini(false); setOpenSvcs(new Set()) } openManage(s) } },
     ].filter(Boolean)
+    return ctxList(items)
+  }
+  const ctxList = (items) => {
     if (!items.length) return null
     return (
       <div className="pl-ctx" role="menu" style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 40 * items.length - 16) }}
@@ -1657,7 +1690,9 @@ export default function SidebarPortal({
           + `${dropAt?.no === g.id ? ' nodrop' : ''}`
           + `${dropAt?.band === k ? (dropAt.after ? ' gafter' : ' gbefore') : ''}`
           + `${g.hidden ? ' off' : ''}${dragG === k ? ' dragging' : ''}`}
-        {...bandDrop(g)} {...bandGrip(g)}>
+        {...bandDrop(g)} {...bandGrip(g)}
+        onContextMenu={manage || signedOut ? undefined : (e) => { e.preventDefault(); setCtx({ g, x: e.clientX, y: e.clientY }) }}
+        {...(manage || signedOut ? {} : longPress((x, y) => setCtx({ g, x, y })))}>
         <button type="button" className="pl-row" aria-expanded={!manage ? fly === k : undefined}
           title={inside ? tr('p_group_inside', name) : undefined}
           onClick={() => {
@@ -1732,6 +1767,12 @@ export default function SidebarPortal({
       <span>{tr(dragHidden ? "p_drop_to_show" : "p_drop_a_card_here_to")}</span>
     </div>
   )
+  // A share set's group shows its set's panel from Share sets too — the same component (RackView onlySet).
+  const setPanel = (g) => <>
+    {g.share_set && <RackView tab="sets" cards={cards} onlySet={g.share_set} iconFor={iconFor} onChanged={onRefresh} readOnly={!isManager} />}
+    {/* The group with its projects, archived at once (a manager's; a personal group has none on the server). */}
+    {isManager && <GroupDeleteAll key={g.id} gid={g.id} onDone={() => { setSel(null); onRefresh?.(); loadArchived() }} />}
+  </>
   const managePanel = (() => {
     // Arranging one's own bar: a card has its own name and can be hidden; a group
     // has a name, can be hidden or removed. Nothing here touches anyone else's.
@@ -1741,7 +1782,11 @@ export default function SidebarPortal({
     }
     if (mineOn) {
       if (selBand && !selBand.g.loose && !selBand.g.fixed) {
-        return <MyGroupPanel group={selBand.g} personal={personal} />
+        return <><MyGroupPanel group={selBand.g} personal={personal} />{setPanel(selBand.g)}</>
+      }
+      // No group / System on one's own sidebar: its cards, each shown or hidden on this sidebar only.
+      if (selBand) {
+        return <FixedGroupPanel band={selBand} onHide={(c, h) => personal.hideCard(cardKey(c), h)} />
       }
       if (!selSvc) {
         return (
@@ -1780,6 +1825,7 @@ export default function SidebarPortal({
         <>
           <h1 className="pl-mgtitle">{selGroup.label || selGroup.name || tr("p_group")}</h1>
           <GroupManagePanel group={selGroup} members={mem} onChanged={onRefresh} />
+          {setPanel(selGroup)}
         </>
       )
     }

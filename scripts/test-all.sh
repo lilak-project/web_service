@@ -29,6 +29,7 @@ step "chat command tests"         node $ROOT/service_manager/tests/test_chat_com
 step "menu find tests"          node $ROOT/service_manager/tests/test_menu_find.mjs
 step "issue nav tests"            node $ROOT/service_manager/tests/test_issue_nav.mjs
 step "group card tests"           node $ROOT/service_manager/tests/test_group_cards.mjs
+step "inbox made tests"           node $ROOT/service_manager/tests/test_inbox_made.mjs
 step "project delete tests"       $PY -W ignore $ROOT/service_manager/tests/test_project_delete.py
 step "icon clean tests"         $PY -W ignore $ROOT/service_manager/tests/test_icon_clean.py
 step "spawn stdin tests"         $PY -W ignore $ROOT/service_manager/tests/test_spawn_stdin.py

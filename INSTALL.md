@@ -196,3 +196,169 @@ portal.example.org {
 
 > 참고: `g4toy`, `lilak_gui` 는 현재 스켈레톤이라 Docker 이미지에 빌드되지 않습니다(서브모듈로
 > 받아만 둠). 실제 구현되면 `service_manager/deploy/Dockerfile` 에 빌드 단계를 추가하세요.
+
+---
+
+## 6. Windows 컴퓨터에 설치하기
+
+> **아직 Windows에서 시험하지 않았습니다.** 아래는 atomx(native)·stellarpiece(Docker) 설치를
+> Windows에 옮긴 계획입니다. 각 단계 끝의 **[확인 안 됨]** 은 맥에서 확인할 수 없었던 것입니다.
+> 처음 설치할 때 이 절을 실제 결과로 고쳐 주세요.
+
+두 길이 있습니다.
+
+| | A. WSL2 안 native (기본) | B. Docker Desktop |
+|---|---|---|
+| 모양 | atomx와 같음: `.venv-portal`, `portal-data`, `run-native.sh` | stellarpiece와 같음: `docker-compose.yml` |
+| ROOT·LILAK·lilak flow | WSL 안에 설치해 그대로 씀 | 이미지에 없음 |
+| 장비 서비스(시리얼·CAEN·네트워크 장비) | 된다(USB는 usbipd로 넘겨야 함) | 쓰지 않는다 |
+| 알맞은 경우 | 이 컴퓨터에서 분석·장비를 다룰 때 | 노트·문헌 등 보기·기록 서비스만 쓸 때 |
+
+### 6.0 공통: WSL2 설치 (관리자 PowerShell)
+
+```powershell
+wsl --install -d Ubuntu-24.04      # 재부팅 뒤 Ubuntu 창에서 사용자 이름·비밀번호를 만든다
+wsl --update
+wsl -l -v                          # Ubuntu-24.04 가 VERSION 2 인지 확인
+```
+
+- **파일은 WSL 홈(`~/`, 즉 `\\wsl$\Ubuntu-24.04\home\<user>`)에 둡니다.** `/mnt/c/...`(Windows 드라이브)에
+  두면 파일 읽기가 몇 배 느리고, 권한·실행 비트·파일 감시(Vite, 포털의 서비스 감시)가 제대로 안 됩니다.
+- WSL 안에서 systemd를 켭니다(자동 시작에 필요). Ubuntu 안에서:
+  ```sh
+  printf '[boot]\nsystemd=true\n' | sudo tee /etc/wsl.conf
+  ```
+  PowerShell에서 `wsl --shutdown` 뒤 Ubuntu를 다시 열고 `systemctl is-system-running` 으로 확인. **[확인 안 됨]**
+
+### 6.A WSL2 안 native 설치 (atomx 방식)
+
+Ubuntu 셸에서, 0번 절의 **git·GitHub SSH 키** 준비를 먼저 합니다(Docker는 필요 없음).
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git python3 python3-venv python3-pip build-essential curl
+# node: 화면 빌드용 (atomx·stark와 같은 v24, nvm 사용)
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
+. ~/.nvm/nvm.sh && nvm install 24
+
+cd ~ && git clone --recursive git@github.com:lilak-project/web_service.git
+cd ~/web_service
+cp .env.example .env               # 1번 절처럼 시크릿을 채운다
+```
+
+`.env` 에서 native에 맞출 값:
+
+```sh
+PORTAL_DATA_DIR=./portal-data                       # 데이터: WSL 홈 안
+PORTAL_PYTHON=/home/<user>/web_service/.venv-portal/bin/python   # 반드시 절대 경로
+PORTAL_BIND=0.0.0.0                                 # 아래 6.2의 Windows 전달을 위해
+LILAK_PATH=/home/<user>/lilak                       # LILAK을 쓸 때
+# PORTAL_AUTO_ADMIN 은 넣지 않는다(맥 전용 설정)
+```
+
+python 환경과 화면을 만들고 띄웁니다:
+
+```sh
+mkdir -p portal-data
+PORTAL_VENV=$PWD/.venv-portal ./service_manager/build-all.sh   # venv + lilak_portal_auth·lilak_daq + 화면 빌드
+./run-native.sh                                                # 앞에서 띄워 보기 → http://localhost:8025
+```
+
+- 첫 접속에서 `admin` 비밀번호를 정합니다(1번 절과 같음).
+- **ROOT·LILAK:** WSL Ubuntu 안에 리눅스 방식 그대로 설치합니다. ROOT는 바이너리 tar 또는 소스 빌드, LILAK은
+  `~/lilak` 에 clone 후 `lilak build_new`. 설치한 ROOT의 `thisroot.sh` 를 `~/.bashrc` 와 **포털을 띄우는 유닛 환경**
+  양쪽에 넣어야 lilak flow·nptool runner가 같은 ROOT를 씁니다. **[확인 안 됨]**
+- **장비(USB 시리얼):** WSL에는 Windows의 USB 장치가 저절로 보이지 않습니다. Windows에
+  [usbipd-win](https://github.com/dorssel/usbipd-win)을 깔고 관리자 PowerShell에서
+  `usbipd list` → `usbipd bind --busid <id>` → `usbipd attach --wsl --busid <id>` 하면 WSL에 `/dev/ttyUSB*` 로
+  나타납니다. 재부팅 뒤에는 attach를 다시 해야 합니다(`--auto-attach` 옵션). **[확인 안 됨]**
+- 업데이트는 atomx와 같습니다: `git pull --ff-only && git submodule update --init` →
+  `PORTAL_VENV=$PWD/.venv-portal ./service_manager/build-all.sh` → `systemctl --user restart lilak-portal`(6.1).
+
+### 6.B Docker Desktop (stellarpiece 방식, 보기 전용 서비스만)
+
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/)을 설치하고 Settings → General에서
+   **Use the WSL 2 based engine** 을 켭니다. Settings → Resources → WSL integration에서 Ubuntu를 켭니다.
+2. Ubuntu 셸의 WSL 홈에서 1번 절을 그대로 따릅니다(`git clone --recursive`, `.env`, `docker compose up -d --build`).
+3. 장비 서비스와 lilak flow·nptool runner는 이 길에서 쓰지 않습니다(이미지에 ROOT·장비 드라이버가 없음).
+
+컴퓨터를 켤 때 띄우려면 Docker Desktop의 **Start Docker Desktop when you sign in** 을 켭니다.
+compose의 `restart: unless-stopped` 가 컨테이너를 다시 띄웁니다. **[확인 안 됨]**
+
+### 6.1 컴퓨터를 켤 때 포털 자동 시작 (6.A)
+
+포털 설정 화면의 "자동 시작"은 Windows를 지원하지 않습니다(`service_manager/app/routers/system.py` — 맥은
+LaunchAgent, 리눅스는 systemd 유닛). WSL 안에서는 리눅스와 같이 **systemd 사용자 유닛**(grgroup 방식)을 씁니다.
+
+```sh
+# WSL 안 (6.0에서 systemd=true 를 켠 뒤)
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/lilak-portal.service <<'UNIT'
+[Unit]
+Description=LILAK Web Portal (WSL, user unit)
+After=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=%h/web_service
+ExecStart=/bin/bash %h/web_service/run-native.sh
+Restart=on-failure
+RestartSec=5
+MemoryMax=3G
+
+[Install]
+WantedBy=default.target
+UNIT
+systemctl --user daemon-reload
+systemctl --user enable --now lilak-portal
+sudo loginctl enable-linger "$USER"      # 로그인 창 없이도 유닛이 돌게
+```
+
+이 상태로 포털 설정 → 시스템의 자동 시작 칸에는 리눅스 "user" 모드로 보일 것입니다. **[확인 안 됨]**
+
+WSL은 Windows가 켜져도 저절로 뜨지 않고, 열린 창이 없으면 잠시 뒤 멈출 수 있습니다. Windows **작업 스케줄러**에
+"로그온할 때" 작업을 하나 만들어 WSL을 깨워 둡니다:
+
+```powershell
+# 관리자 PowerShell — 로그온 때 Ubuntu를 띄워 systemd(포털 유닛)를 시작시키고 계속 살아 있게
+$a = New-ScheduledTaskAction -Execute "wsl.exe" -Argument "-d Ubuntu-24.04 --exec /bin/sh -c 'sleep infinity'"
+$t = New-ScheduledTaskTrigger -AtLogOn
+Register-ScheduledTask -TaskName "LILAK portal (WSL)" -Action $a -Trigger $t -RunLevel Highest
+```
+
+로그온 없이 부팅만으로 띄워야 하면 트리거를 `-AtStartup` 으로 바꾸고, 그 사용자로 실행되게 `-User` 를
+지정합니다. 창이 남지 않게 하려면 작업 속성에서 "사용자의 로그온 여부에 관계없이 실행"을 고릅니다. **[확인 안 됨]**
+
+### 6.2 Windows에서 브라우저로 접속
+
+- **같은 컴퓨터:** WSL2는 기본으로 `localhost` 를 Windows에 넘겨 줍니다. Windows 브라우저에서
+  `http://localhost:8025` 를 엽니다. 안 열리면 `%UserProfile%\.wslconfig` 에 `[wsl2]` → `localhostForwarding=true`
+  를 넣고 `wsl --shutdown`. **[확인 안 됨]**
+- **다른 컴퓨터에서(LAN·ZeroTier):** WSL2는 기본으로 따로 된 NAT 주소를 씁니다. 두 방법 중 하나:
+  - Windows 11 22H2 이상: `.wslconfig` 에 `[wsl2]` → `networkingMode=mirrored` (WSL이 Windows와 같은 주소를 씀).
+    Windows 방화벽에서 8025 TCP 인바운드를 허용합니다.
+  - 그 밖: 관리자 PowerShell에서 `netsh interface portproxy add v4tov4 listenport=8025 listenaddress=0.0.0.0 connectport=8025 connectaddress=<WSL의 IP>`
+    (`wsl hostname -I` 로 IP 확인). WSL IP는 재부팅 때 바뀔 수 있어 mirrored가 낫습니다.
+  **[확인 안 됨]**
+- 원격 서버처럼 쓰지 않으면 `.env` 의 `PORTAL_BIND=127.0.0.1` 로 두는 편이 안전합니다(같은 컴퓨터에서만 열림).
+
+### 6.3 ZeroTier를 쓸 때
+
+- ZeroTier는 **Windows 쪽**에 설치합니다(WSL 안이 아니라). mirrored 네트워크면 WSL 포털도 그 주소로 보입니다.
+- **MTU를 1280으로 낮춥니다.** atomx에서 큰 응답(`/api/services`)이 ZeroTier 경로의 MTU에 걸려 사라지면서
+  사이드바가 비는 일이 있었고, 인터페이스 MTU 1280 + `tcp_mtu_probing=2` 로 풀렸습니다(2026-12-03). Windows에서는:
+  ```powershell
+  netsh interface ipv4 show subinterfaces                 # ZeroTier 어댑터 이름 확인
+  netsh interface ipv4 set subinterface "<ZeroTier 어댑터 이름>" mtu=1280 store=persistent
+  ```
+  WSL 안(mirrored 아닐 때)에서도 `sudo sysctl -w net.ipv4.tcp_mtu_probing=2` 를 줍니다. **[확인 안 됨]**
+
+### 6.4 Windows에서 주의할 것
+
+| 증상 | 원인 / 해결 |
+|---|---|
+| 화면 빌드·서비스가 아주 느림 | 코드나 데이터가 `/mnt/c` 에 있음. WSL 홈으로 옮긴다 |
+| `run-native.sh: $'\r': command not found` | Windows에서 git으로 받아 줄끝이 CRLF가 됨. **WSL 안에서** clone하거나 `git config --global core.autocrlf input` |
+| 재부팅 뒤 포털이 안 뜸 | 6.1의 작업 스케줄러 작업이 없거나 systemd가 꺼짐(`/etc/wsl.conf`) |
+| 장비 서비스가 `/dev/ttyUSB*` 없음 | usbipd로 다시 attach (6.A) |
+| 다른 컴퓨터에서 안 열림 | 6.2 (mirrored 또는 portproxy) + Windows 방화벽 8025 |

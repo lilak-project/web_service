@@ -1028,3 +1028,10 @@
 .pl-b2grphead .pl-txt { font-weight: var(--rack-weight, 500); color: var(--dock-text-secondary); }
 .pl-b2grp > .pl-gitems { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .pl-b2grp > .pl-gitems > * { flex-shrink: 0; }
+
+/* A share set's panel (RackView): narrow, its strip takes a second line so the set's buttons
+   (Move here … MCP) go under the name instead of past the edge. Wide, the strip keeps its height. */
+.rk-setp { container: rkset / inline-size; }
+@container rkset (max-width: 640px) {
+  .rk-setp > .set-bar { flex-wrap: wrap; height: auto; min-height: var(--rack-row); row-gap: 4px; padding-block: 5px; }
+}

@@ -127,6 +127,12 @@
   border-bottom: 1px solid var(--plate-border, var(--dock-border-strong));
 }
 .set-bar b { font-weight: var(--rack-weight); color: var(--plate-fg, var(--dock-text-emphasis)); }
+/* The Inbox in a narrow centre pane (about 320px): a strip may take a second line, so its buttons go
+   under the title instead of over it. Wide, it keeps its one fixed height. */
+.ib-page { container: ib / inline-size; }
+@container ib (max-width: 420px) {
+  .set-bar:not(.tabs) { flex-wrap: wrap; height: auto; min-height: var(--rack-row); row-gap: 4px; padding-block: 5px; }
+}
 /* A foldable panel's strip IS the handle — all of it, not just the title and
    its caret (what sits on its right keeps its own click). */
 .set-bar.set-foldbar { cursor: pointer; user-select: none; -webkit-user-select: none; }
@@ -137,14 +143,16 @@
 }
 /* The caret is a small framed key, in the text's own colour, so "this folds" and which way
    it is now read at a glance (it was a thin grey mark that was easy to miss). */
-.set-bar .set-fold svg {
-  transition: transform .2s; flex-shrink: 0;
-  width: 20px; height: 20px; padding: 2px; box-sizing: border-box;
+.set-bar .set-fold-key {
+  flex-shrink: 0; display: inline-grid; place-items: center;
+  width: 20px; height: 20px; box-sizing: border-box;
   border: 1px solid var(--dock-border-strong); background: var(--dock-surface);
   color: var(--dock-text-primary);
 }
-.set-bar.set-foldbar:hover .set-fold svg { border-color: var(--dock-text-secondary); }
-.set-bar .set-fold.open svg { transform: rotate(90deg); }
+.set-bar .set-fold-key svg { transition: transform .2s; }
+.set-bar.set-foldbar:hover .set-fold-key { border-color: var(--dock-text-secondary); }
+.set-bar .set-fold.open .set-fold-key svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .set-bar .set-fold-key svg { transition: none; } }
 .set-foldbody { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .2s ease; }
 .set-foldbody.open { grid-template-rows: 1fr; }
 .set-foldbody > div { overflow: hidden; min-height: 0; }

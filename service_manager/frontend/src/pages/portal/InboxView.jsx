@@ -3,6 +3,7 @@ import { Button, Icon, tr } from 'lilak-ui'
 import Select from 'lilak-ui/components/Select.jsx'
 import { launcher } from '../../api'
 import ExpandBox from './ExpandBox'
+import { opensMade } from './inboxmade.js'
 import { Field, Panel, Pill, Row } from './Field'
 import { notify } from './settingsMsg'
 import { bundleCards, bundleTitle } from './inboxBundle'
@@ -27,6 +28,9 @@ const pp = (src, path, opts = {}) => fetch(src.portal ? `/api/inbox/portal/${pat
   if (!r.ok) throw new Error(j.detail || `${r.status}`)
   return j
 })
+// What an approval made, opened where it is: the record in its service's frame (the sidebar's
+// `lilak:open`, the same a link inside a service sends).
+const openMade = (m) => window.postMessage({ type: 'lilak:open', svc: m.svc, proj: m.proj, id: String(m.id) }, window.location.origin)
 const KIND = { activity: 'calendar', note: 'notebook', job: 'play', note_delete: 'trash', record_delete: 'trash', file_delete: 'trash', tags: 'tag',
   path: 'folder', access: 'key', email: 'user', sync: 'link', issues: 'link', sender: 'robot' }
 
@@ -488,6 +492,7 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
               onClick={() => decide(c, 'discard')}>{tr('p_ib_a_discard')}</Button>}
             {c.actions.includes('restore') && <Button variant="secondary" disabled={busy === k}
               onClick={() => decide(c, 'restore')}>{tr('p_ib_a_restore')}</Button>}
+            {opensMade(c) && <Button variant="secondary" title={tr('p_ib_open_made_hint', `${c.made.svc}/${c.made.proj}`)} onClick={() => openMade(c.made)}>{tr('p_ib_open_made')}</Button>}
           </span>
         )}>
         {stillOpen(c) && <Dest c={c} busy={busy === k} onMove={(proj) => move(c, proj)} />}
@@ -500,7 +505,7 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
   }
 
   return (
-    <>
+    <div className="ib-page">
       <Panel bare title={only ? `${tr('p_inbox')} — ${only.name}` : tr('p_inbox')} hint={items.length ? `${items.length}` : undefined}
         right={(shown.length > 0 || onAll) ? (
           <span style={{ display: 'inline-flex', gap: 6 }}>
@@ -521,6 +526,6 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
       )}
       {/* Who sends here, last: it is looked up now and then, the candidates are what the page is for. */}
       {decided && <Senders only={only} onOnly={setOnly} stamp={all.items.length + all.done.length} isManager={isManager} />}
-    </>
+    </div>
   )
 }

@@ -23,8 +23,11 @@ export default function ArchivePanel({ signal, onChanged, always = false }) {
   const [msg, setMsg] = useState('')
   const [sure, setSure] = useState('')     // the name whose delete is being asked about
 
+  // Projects deleted from the portal wait here too (data/_archive/_projects): restore or delete for good.
+  const [projs, setProjs] = useState([])
   async function load() {
     try { setItems((await launcher.get('/admin/archived')).data) } catch { setItems([]) }
+    try { setProjs((await launcher.get('/admin/archived-projects')).data) } catch { setProjs([]) }
   }
   useEffect(() => { load() }, [signal])  // eslint-disable-line react-hooks/exhaustive-deps
   async function run(p, ok) {
@@ -35,7 +38,12 @@ export default function ArchivePanel({ signal, onChanged, always = false }) {
   const restore = (n) => run(launcher.post(`/admin/archived/${n}/restore`), tr("p_restored", n))
   const purge = (n) => { setSure(''); run(launcher.delete(`/admin/archived/${n}`), tr("p_deleted_2", n)) }
 
-  if (items.length === 0 && !always) return null
+  const pkey = (x) => `${x.service}/${x.id}`
+  const restoreProj = (x) => run(launcher.post(`/admin/archived-projects/${x.service}/${encodeURIComponent(x.id)}/restore`)
+    .then((r) => { window.dispatchEvent(new Event('portal:projects')); return r }), tr('p_arch_restored', `${x.service}/${x.project}`, (x.sets || []).join(', ')))
+  const purgeProj = (x) => { setSure(''); run(launcher.delete(`/admin/archived-projects/${x.service}/${encodeURIComponent(x.id)}`), tr('p_deleted_2', `${x.service}/${x.project}`)) }
+
+  if (items.length === 0 && projs.length === 0 && !always) return null
   return (
     <div className="svc-mg">
       <Panel bare title={tr("p_archive_3")} hint={String(items.length)}>
@@ -59,8 +67,33 @@ export default function ArchivePanel({ signal, onChanged, always = false }) {
             ) : (
               <>
                 <Button variant="secondary" onClick={() => restore(s.name)}>{tr("p_restore")}</Button>
-                <Button variant="dangerSoft" title={tr("p_delete_permanently")}
+                <Button variant="dangerSoft" title={tr("p_delete_for_good")}
                   onClick={() => setSure(s.name)}><Icon name="trash" size={15} /></Button>
+              </>
+            )}
+          </Row>
+        ))}
+      </Panel>
+      <Panel bare title={tr('p_arch_projects')} hint={String(projs.length)}>
+        <Row className="empty">{tr('p_arch_projects_hint')}</Row>
+        {projs.length === 0 && <Row className="empty">{tr('p_nothing_is_archived')}</Row>}
+        {projs.map((x) => (
+          <Row key={pkey(x)}>
+            <span>{x.service}/{x.project}</span>
+            <span className="mono" style={{ color: 'var(--dock-text-muted)' }}>{x.at}{x.sets?.length ? ` · ${tr('p_arch_sets', x.sets.join(', '))}` : ''}{x.synced ? ` · ${tr('p_arch_synced')}` : ''}</span>
+            <span className="sp" />
+            {sure === pkey(x) ? (
+              <>
+                {/* A synced service: say what this does (and does not do) to the other server's copy. */}
+                <span style={{ color: 'var(--dock-text-muted)' }}>{x.synced ? tr('p_arch_purge_synced') : tr("p_this_cannot_be_undone")}</span>
+                <Button variant="danger" onClick={() => purgeProj(x)}>{tr("p_delete_for_good")}</Button>
+                <Button variant="secondary" onClick={() => setSure('')}>{tr("p_cancel")}</Button>
+              </>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={() => restoreProj(x)}>{tr("p_restore")}</Button>
+                <Button variant="dangerSoft" title={tr("p_delete_for_good")}
+                  onClick={() => setSure(pkey(x))}><Icon name="trash" size={15} /></Button>
               </>
             )}
           </Row>
