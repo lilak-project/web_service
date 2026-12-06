@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Icon, tr } from 'lilak-ui'
+import { Button, tr } from 'lilak-ui'
 import { launcher } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Field, FieldActions, Row, Pill, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
+import { lookOf } from './RackView'
+import Tile from './ServiceTile'
 
 // icon · name · state · what it is · the one button
 // The state column is a fixed width, not `auto`: "installed" and "not
@@ -21,7 +23,9 @@ const COLS = { gridTemplateColumns: '20px minmax(120px, 210px) 128px minmax(0, 1
  * itself (optionally after a git pull).
  */
 
-export default function StoreView({ onChanged }) {
+export default function StoreView({ onChanged, cards = [] }) {
+  const lookFor = (s) => (s.name === 'rack' || s.part_of === 'rack' ? 'rack'
+    : lookOf(cards.find((c) => c.name === s.name) || {}))
   const { lang } = useLang()
   const L = (ko, en) => (lang === 'ko' ? ko : en)
   const [items, setItems] = useState(null)      // null = loading
@@ -102,7 +106,7 @@ export default function StoreView({ onChanged }) {
                 exists on this portal. Until it is installed the row keeps the
                 slot (so the labels stay aligned) but shows nothing. */}
             {s.registered
-              ? <Icon name={s.icon || 'circle'} size={18} weight="fill" color={s.color || 'var(--dock-text-primary)'} />
+              ? <Tile small icon={s.icon || 'circle'} color={s.color} look={lookFor(s)} />
               : <span aria-hidden="true" />}
             {/* The repo is on the name's tooltip, not in the row: it is the
                 longest thing here and the least often read. */}

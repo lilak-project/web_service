@@ -1,5 +1,6 @@
 import Select from 'lilak-ui/components/Select.jsx'
 import { useState, useEffect } from 'react'
+import { appearanceBody } from './appearance'
 import { Button, Icon, ColorPicker, AVATAR_COLORS, LayoutEditor, tr } from 'lilak-ui'
 import { launcher, serviceApi, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
@@ -40,6 +41,7 @@ export default function ServiceManagePanel({ service, builtinKey, initialIcon, f
   const startIcon = service.icon || initialIcon || 'lilak'   // the icon actually on the card
   const startColor = service.color || '#000000'
   const startLabel = isBuiltin ? (service.label || '') : (service.label || '')
+  const start = { icon: startIcon, color: startColor, label: startLabel }
   const [icon, setIcon] = useState(startIcon)
   const [color, setColor] = useState(startColor)
   const [label, setLabel] = useState(startLabel)
@@ -105,9 +107,9 @@ export default function ServiceManagePanel({ service, builtinKey, initialIcon, f
   async function save() {
     try {
       if (isBuiltin) {
-        await launcher.put('/admin/home-builtin', { key: builtinKey, icon, color, label: label.trim() })
+        await launcher.put('/admin/home-builtin', { key: builtinKey, ...appearanceBody(start, { icon, color, label }) })
       } else {
-        await launcher.put(`/admin/services/${svc.name}/appearance`, { icon, color, label: label.trim() })
+        await launcher.put(`/admin/services/${svc.name}/appearance`, appearanceBody(start, { icon, color, label }))
       }
       setMsg(tr("p_saved"), 'ok'); onChanged?.()
     } catch (e) { setMsg(errText(e, tr("p_failed"))) }

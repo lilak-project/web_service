@@ -29,12 +29,14 @@ step "chat command tests"         node $ROOT/service_manager/tests/test_chat_com
 step "menu find tests"          node $ROOT/service_manager/tests/test_menu_find.mjs
 step "issue nav tests"            node $ROOT/service_manager/tests/test_issue_nav.mjs
 step "group card tests"           node $ROOT/service_manager/tests/test_group_cards.mjs
+step "appearance tests"           node $ROOT/service_manager/tests/test_appearance.mjs
 step "inbox made tests"           node $ROOT/service_manager/tests/test_inbox_made.mjs
 step "project delete tests"       $PY -W ignore $ROOT/service_manager/tests/test_project_delete.py
 step "icon clean tests"         $PY -W ignore $ROOT/service_manager/tests/test_icon_clean.py
 step "spawn stdin tests"         $PY -W ignore $ROOT/service_manager/tests/test_spawn_stdin.py
 step "sandbox dist tests"        $PY -W ignore $ROOT/service_manager/tests/test_sandbox_dist.py
 step "pid file tests"            $PY -W ignore $ROOT/service_manager/tests/test_pid_file.py
+step "group to set"              $PY -W ignore $ROOT/service_manager/tests/test_group_to_set.py
 step "data size tests"            $PY -W ignore $ROOT/service_manager/tests/test_datasize.py
 step "data clean tests"           $PY -W ignore $ROOT/service_manager/tests/test_data_clean.py
 step "store pip tests"            $PY -W ignore $ROOT/service_manager/tests/test_store_pip.py
@@ -57,6 +59,7 @@ step "agents board check"         node $ROOT/lilak_rack/agents/src-lilak/board.c
 step "sync opt-out tests"         $PY -W ignore $ROOT/service_manager/tests/test_sync_optout.py
 step "rack store tag tests"       $PY -W ignore $ROOT/lilak_rack/tests/test_store_tags.py
 step "rack store upload tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_uploads.py
+step "rack conference role tests" $PY -W ignore $ROOT/lilak_rack/tests/test_conference_roles.py
 step "inbox tests"               $PY -W ignore $ROOT/lilak_rack/inbox/backend/test_inbox.py
 step "parlib tests"               $PY -W ignore $ROOT/lilak_log/parlib/tests/test_lilak_par.py
 step "parameters backend tests"   $PY -W ignore $ROOT/lilak_log/parameters/backend/test_parameters.py

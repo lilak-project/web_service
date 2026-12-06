@@ -20,7 +20,7 @@ import { downloadFrom } from './download'
  * Managers also get: create a project, drag-and-drop (or pick) a .zip to import,
  * and export each project. Deletion lives in the admin Services screen.
  */
-export default function ServiceProjects({ service, canManage, manage = false, onChanged, onEnter }) {
+export default function ServiceProjects({ service, canManage, manage = false, onChanged, onEnter, onSettings, only }) {
   const { t } = useLang()
   const [adminOf, setAdminOf] = useState('')     // the project whose admins are open
   // Every button has a slot of fixed width, and a missing one leaves its slot empty:
@@ -190,11 +190,12 @@ export default function ServiceProjects({ service, canManage, manage = false, on
 
   return (
     <div {...dropProps} className={`svc-mg${drag ? ' dropping' : ''}`}>
-      <Panel bare title={t('portal_proj_title')} hint={projects ? String(projects.length) : '…'}>
+      {/* `only`: a project card's settings show that one project (its service's card shows them all). */}
+      <Panel bare title={t('portal_proj_title')} hint={only ? undefined : projects ? String(projects.length) : '…'}>
         {canManage && manage && <Row className="empty">{t('portal_entry_hint')}</Row>}
         {projects === null && <Row className="empty">…</Row>}
         {projects?.length === 0 && <Row className="empty">{t('portal_proj_empty')}</Row>}
-        {(projects || []).map((p) => {
+        {(projects || []).filter((p) => !only || p.name === only).map((p) => {
           const viewOnly = p.view_only && !p.can_enter
           return (
             <Fragment key={p.name}>
@@ -241,6 +242,8 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                   : null)}
                 </div>
                 {canManage && manage && (<div className="pl-projline">
+                  {/* The service's own settings (name, icon, colour …): where the caller keeps them. */}
+                  {onSettings && <Button variant="secondary" style={slot(W.btn)} onClick={onSettings}>{t('p_proj_settings')}</Button>}
                   <Button variant="secondary" title={t('p_proj_admins_hint')} style={slot(W.btn)}
                     onClick={() => setAdminOf((x) => (x === p.name ? '' : p.name))}>{t('p_adm_title')}</Button>
                   {canIE
@@ -317,7 +320,7 @@ export default function ServiceProjects({ service, canManage, manage = false, on
       </Panel>
 
       {/* manager: create a project + import a .zip (drag onto this box, or pick) */}
-      {canManage && (
+      {canManage && !only && (
         <Panel title={t('portal_proj_create')} hint={canIE ? t('portal_proj_drop_hint') : undefined}>
           <Field label={t('portal_proj_new_ph')}>
             <input placeholder={t('portal_proj_new_ph')} value={newName}

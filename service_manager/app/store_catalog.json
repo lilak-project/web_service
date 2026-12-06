@@ -58,8 +58,8 @@
       ],
       "repo": "",
       "label": "Actuator Control",
-      "icon": "txt:ACTR",
-      "color": "#4B4FA8",
+      "icon": "arrow-square-right",
+      "color": "#1971c2",
       "needs_kit": false,
       "ko": "SMC JXC91 액추에이터 제어 (EtherNet/IP)",
       "en": "SMC JXC91 actuator control over EtherNet/IP"
@@ -72,8 +72,8 @@
       ],
       "repo": "",
       "label": "CAEN GECO Monitoring",
-      "icon": "txt:CAEN",
-      "color": "#8E3B5E",
+      "icon": "plug-charging",
+      "color": "#e8590c",
       "needs_kit": false,
       "ko": "CAEN HV 크레이트 스냅샷",
       "en": "CAEN HV crate readout and snapshot archive"
@@ -86,8 +86,8 @@
       ],
       "repo": "",
       "label": "Vacuum Monitoring",
-      "icon": "txt:VAC",
-      "color": "#4B4FA8",
+      "icon": "gauge",
+      "color": "#099268",
       "needs_kit": false,
       "ko": "진공 게이지 측정과 CSV 기록",
       "en": "Vacuum gauge readout, logged to CSV"
@@ -98,7 +98,7 @@
       "repo": "git@github.com:lilak-project/scope.git",
       "private": true,
       "label": "Scope",
-      "icon": "chart-scatter",
+      "icon": "wave-sine",
       "color": "#0c8599",
       "needs_kit": false,
       "ko": "GET 원본 파형 뷰어 (프로젝트 = 공유 뷰어 하나)",
@@ -112,8 +112,8 @@
       ],
       "repo": "",
       "label": "minicom Monitoring",
-      "icon": "txt:MINI",
-      "color": "#4B4FA8",
+      "icon": "terminal",
+      "color": "#4a3aa7",
       "needs_kit": false,
       "ko": "CoBo 콘솔 트리거 레이트",
       "en": "CoBo console trigger rate from the capture file"
@@ -126,8 +126,8 @@
       ],
       "repo": "",
       "label": "MTE Control",
-      "icon": "txt:MTE",
-      "color": "#4B4FA8",
+      "icon": "pulse",
+      "color": "#d6336c",
       "needs_kit": false,
       "ko": "MTE DAQ 제어 — 런을 소유하고 elog 에 push",
       "en": "MTE DAQ control — owns the run, pushes to elog"
@@ -139,9 +139,9 @@
         "../lilak_daq"
       ],
       "repo": "",
-      "label": "GANIL DAQ Monitoring",
-      "icon": "txt:GANL",
-      "color": "#8E3B5E",
+      "label": "GANIL DAQ Control",
+      "icon": "desktop",
+      "color": "#7048e8",
       "needs_kit": false,
       "ko": "GANIL 런컨트롤 감시 — elog 메인 시스템",
       "en": "Watches GANIL run control — elog main system"
@@ -154,8 +154,8 @@
       ],
       "repo": "",
       "label": "COMPASS DAQ Monitoring",
-      "icon": "txt:COMP",
-      "color": "#8E3B5E",
+      "icon": "compass",
+      "color": "#4263eb",
       "needs_kit": false,
       "ko": "CoMPASS DAQ 감시 (ssh 로 원격 호스트)",
       "en": "CoMPASS DAQ watcher (remote host over ssh)"
@@ -168,8 +168,8 @@
       ],
       "repo": "",
       "label": "Dummy DAQ",
-      "icon": "txt:DMMY",
-      "color": "#8E3B5E",
+      "icon": "lego-smiley",
+      "color": "#7c7e83",
       "needs_kit": false,
       "ko": "가짜 DAQ 시험대 — 빔 없이 elog 로깅 체인 점검",
       "en": "Stand-in DAQ rig — exercise the elog chain without a beam"
@@ -189,7 +189,8 @@
         "inventory",
         "note",
         "project_manager",
-        "inbox"
+        "inbox",
+        "conference"
       ],
       "pip": [
         "rackstore"
@@ -198,8 +199,8 @@
         "log",
         "pipeline"
       ],
-      "ko": "rack 화면 서비스 전부, 한 번에 — activity · author · reference · asset · note · project · inbox · parameters · jobboard (lilak_rack · lilak_log · lilak_pipeline 세 저장소; note의 녹음 받아쓰기는 따로: note/setup-whisper.sh)",
-      "en": "Every rack-framed service, in one go — activity · author · reference · asset · note · project · inbox · parameters · jobboard (three repos: lilak_rack · lilak_log · lilak_pipeline; note's dictation installs separately: note/setup-whisper.sh)"
+      "ko": "rack 화면 서비스 전부, 한 번에 — activity · author · reference · asset · note · project · inbox · conference · parameters · jobboard (lilak_rack · lilak_log · lilak_pipeline 세 저장소; note의 녹음 받아쓰기는 따로: note/setup-whisper.sh)",
+      "en": "Every rack-framed service, in one go — activity · author · reference · asset · note · project · inbox · conference · parameters · jobboard (three repos: lilak_rack · lilak_log · lilak_pipeline; note's dictation installs separately: note/setup-whisper.sh)"
     },
     {
       "name": "log",
@@ -225,7 +226,7 @@
       "dir": "lilak_pipeline",
       "repo": "https://github.com/lilak-project/lilak_pipeline.git",
       "label": "pipeline services",
-      "icon": "list",
+      "icon": "list-checks",
       "color": "#0f766e",
       "needs_kit": true,
       "bundle": [

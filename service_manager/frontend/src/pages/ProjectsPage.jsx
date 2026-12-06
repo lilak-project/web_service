@@ -8,6 +8,7 @@ import MobilePortal from './portal/MobilePortal'
 import { Panel, Field, FieldActions, fieldInput, fieldMuted } from './portal/Field'
 import { notify } from './portal/settingsMsg'
 import { afterFailedRefresh } from './portal/groupcards'
+import { SPECIAL } from './portal/RackView'
 
 /**
  * ProjectsPage — the portal's cover: who you are, what you may open, and the
@@ -546,7 +547,12 @@ export default function ProjectsPage() {
     // Live mode as a card of its own, so it can sit in a group like any service. Hidden
     // until a manager shows it (Manage sidebar → Default → drop it on the hide target).
     ...(user ? [{ builtin: 'live', name: '@live', label: bi.live?.label || t('p_live_mode'),
-      icon: bi.live?.icon || 'broadcast', color: bi.live?.color, hidden: bi.live?.hidden ?? true }] : [])]
+      icon: bi.live?.icon || 'broadcast', color: bi.live?.color, hidden: bi.live?.hidden ?? true },
+      // The other special cards, hidden the same way until taken out: the place opened last, the one
+      // before it (SidebarPortal's recent), and the account's inbox with its count.
+      ...[['prev', 'p_card_prev', 'arrow-counter-clockwise'], ['prev2', 'p_card_prev2', 'clock-counter-clockwise'], ['inbox', 'p_card_inbox', 'envelope']]
+        .map(([b, k, icon]) => ({ builtin: b, name: `@${b}`, label: bi[b]?.label || t(k), icon: bi[b]?.icon || icon,
+          color: bi[b]?.color, hidden: bi[b]?.hidden ?? true }))] : [])]
   // This account's own bar (prefs.layout): order, groups, hidden cards, its own
   // names. Absent, the account sees the manager's default. A manager chooses in
   // manage mode which of the two it is arranging (layoutTarget).
@@ -559,7 +565,7 @@ export default function ProjectsPage() {
     ? named0.map((c) => { const k = cardKey(c); const own = c.project_card ? '' : layout.labels[k] || ''
       // The live card is hidden only by default: an account may bring it back
       // (shown) unless a manager hid it outright (bi.live.hidden true).
-      const byDefault = c.builtin === 'live' && bi.live?.hidden == null
+      const byDefault = SPECIAL.has(c.builtin) && bi[c.builtin]?.hidden == null
       return { ...c, hidden: layout.hidden.includes(k) || (byDefault ? !(layout.shown || []).includes(k) : !!c.hidden),
         label: own || c.label, my_label: own, default_label: c.label } })
     : named0

@@ -17,8 +17,8 @@
     "import_export": false
   },
   "label": "Dummy DAQ",
-  "icon": "txt:DMMY",
-  "color": "#8E3B5E",
+  "icon": "lego-smiley",
+  "color": "#7c7e83",
   "autostart": true,
   "look": "neon"
 }

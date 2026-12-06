@@ -4,7 +4,8 @@ import { Icon, tr } from 'lilak-ui'
 import { launcher } from '../../api'
 import { Panel, Row, Pill } from './Field'
 import StoreView from './StoreView'
-import RackView from './RackView'
+import RackView, { lookOf } from './RackView'
+import Tile from './ServiceTile'
 import DataView from './DataView'
 import { cardKey, projectRowHidden } from './groupcards'
 
@@ -96,8 +97,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
 
   const state = (r) => (!r.enter ? <Pill tone="warn">{tr('p_home_locked')}</Pill>
     : r.running ? <Pill tone="ok">{tr('p_home_on')}</Pill> : <Pill>{tr('p_home_off')}</Pill>)
-  const swatch = (c) => <Icon name={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} size={18} weight="fill"
-    color={c.color || 'var(--dock-text-primary)'} />
+  const swatch = (c) => <Tile small icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} look={lookOf(c)} />
 
   // Group view lets you file cards without manage mode: move a row's card to
   // another group or to a place inside one, rename, add or delete a group.
@@ -292,7 +292,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       )}
       {tab === 'home' && edit && <p className="pl-hedithint">{tr('p_home_edit_hint')}</p>}
 
-      {tab === 'store' && <StoreView onChanged={onRefresh} />}
+      {tab === 'store' && <StoreView onChanged={onRefresh} cards={cards} />}
       {/* Every service on one page, a list per look (rack, dock, neon): a service unfolds
           into what Manage sidebar offers for it and its admins, a project into its admins.
           Making a new service is the MCP's create_service now, not a screen. */}
@@ -315,7 +315,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
 
       {tab === 'sets' && (
         <div className="pl-hrack">
-          <RackView tab={tab} cards={cards} bands={bands} onChanged={onRefresh} onGo={onRackGo} onManage={onManageService} onHideCards={onHideCards} readOnly={!isManager} iconFor={iconFor} />
+          <RackView tab={tab} cards={cards} bands={bands} sideGroups={sortedGroups} onChanged={onRefresh} onGo={onRackGo} onManage={onManageService} onHideCards={onHideCards} readOnly={!isManager} iconFor={iconFor} />
         </div>
       )}
 

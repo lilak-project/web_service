@@ -18,9 +18,9 @@
     "multi_project": false,
     "import_export": false
   },
-  "icon": "txt:GANL",
-  "color": "#8E3B5E",
-  "label": "GANIL DAQ Monitoring",
+  "icon": "desktop",
+  "color": "#7048e8",
+  "label": "GANIL DAQ Control",
   "order": 6,
   "autostart": true,
   "live": true,

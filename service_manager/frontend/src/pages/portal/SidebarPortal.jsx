@@ -1,7 +1,7 @@
 import { useInbox } from './InboxView'
 import { useIssues } from './FeedbackView'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Icon, MANAGER_COLOR, tr } from 'lilak-ui'
+import { Avatar, Button, Icon, MANAGER_COLOR, tr } from 'lilak-ui'
 import { launcher, errText, store } from '../../api'
 import { useLang } from '../../context/LangContext'
 import AccountView, { settingsMenu, MANAGER_PAGES } from './AccountView'
@@ -14,7 +14,8 @@ import AdminEditor from './AdminEditor'
 import { Panel } from './Field'
 import ServiceSingle from './ServiceSingle'
 import GroupManagePanel, { FixedGroupPanel } from './GroupManagePanel'
-import RackView from './RackView'
+import RackView, { lookOf, SPECIAL } from './RackView'
+import Tile from './ServiceTile'
 import GroupDeleteAll from './GroupDeleteAll'
 import LinksView from './LinksView'
 import IconLabView from './IconLabView'
@@ -140,17 +141,6 @@ function tellShown(frame, on) {
   try { frame.contentWindow?.postMessage({ type: 'lilak:shown', on }, window.location.origin) } catch { /* gone */ }
 }
 
-export function Tile({ icon, color, on, badge, busy }) {
-  const c = color || 'var(--dock-text-secondary)'
-  return (
-    <span className={`pl-av${on ? ' round' : ''}`} style={{ background: c }}>
-      <Icon name={icon} size={19} weight="fill" color="#fff" />
-      {badge > 0 && <b className="pl-badge">{badge > 99 ? '99+' : badge}</b>}
-      {busy && <i className="pl-busy" title={tr("p_service_busy")} />}
-    </span>
-  )
-}
-
 /** A group's tile (#55): the first four of its services in a 2×2, a grey square
  *  for each place it has no service for. Same 30px box as a service's Tile. */
 export function GroupTile({ items, iconFor }) {
@@ -159,8 +149,10 @@ export function GroupTile({ items, iconFor }) {
       {firstFour(items).map((c, i) => {
         if (!c) return <i key={i} className="none" />
         return (
-          <i key={i} style={{ background: c.color || 'var(--dock-text-secondary)' }}>
-            <Icon name={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} size={9} weight="fill" color="#fff" />
+          // Each quarter is framed by its service's look, like a full Tile (sidebar.css .pl-gtile > i).
+          <i key={i} className={`look-${lookOf(c)}`} style={{ '--mark': c.color || 'var(--dock-text-secondary)' }}>
+            <Icon name={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} size={9} weight="fill"
+              color={['rack', 'plain'].includes(lookOf(c)) ? '#fff' : 'var(--mark)'} />
           </i>
         )
       })}
@@ -497,9 +489,13 @@ export default function SidebarPortal({
     setArchiveTick((n) => n + 1)
   }, [])
   const [drag, setDrag] = useState(null)        // key being dragged
-  const [dropAt, setDropAt] = useState(null)    // { key, after } | { gid } | { end: true }
+  const [dropAt, setDropAt0] = useState(null)   // { key, after } | { gid } | { end: true }
+  // Drops read the ref: a quick drop can come before the render with the last line shown,
+  // and the line the user saw last is where the drop goes.
+  const dropRef = useRef(null)
+  const setDropAt = (v) => { const n = typeof v === 'function' ? v(dropRef.current) : v; dropRef.current = n; setDropAt0(n) }
   // dragover fires many times a second: only a changed target re-renders.
-  const moveDrop = (v) => setDropAt((d) => (JSON.stringify(d) === JSON.stringify(v) ? d : v))
+  const moveDrop = (v) => { if (JSON.stringify(dropRef.current) !== JSON.stringify(v)) setDropAt(v) }
   const [parked, setParked] = useState([])      // keys set down in the manage bar's tray
   const [dragG, setDragG] = useState(null)      // `#g:<id>` of the band being dragged
   // Opening settings leaves the service bar as it is — the menu steps out beside
@@ -732,8 +728,9 @@ export default function SidebarPortal({
   const svcAfter = () => { if (frameRef.current && cmdReady()) enterSvcCmd(); else svcAfterOpen.current = Date.now() }
   // The services opened last, newest first: what 1-4 press. A recent entry is a
   // card key, or svc/proj of a service drawn as one card.
-  const recentOpen = (n) => {
-    const k = (recent || [])[n]
+  const recentOpen = (n) => openKey((recent || [])[n])
+  // Open a recent entry (a card key, or svc/proj). False when it is gone.
+  const openKey = (k) => {
     if (!k) return false
     const [svc, proj = ''] = k.split('/')
     const c = (cards || []).find((x) => cardKey(x) === k) || (cards || []).find((x) => x.name === svc && x.project_card === proj)
@@ -741,6 +738,16 @@ export default function SidebarPortal({
     if (!c) return false
     if (proj && c.multi_project) pickProject(c, proj); else openService(c)
     return true
+  }
+  // The places Previous / Two back lead to: the recent list without the one in the panel now
+  // (it is already open), so Previous goes back and, pressed again, forward to where you were.
+  const backOf = (n) => {
+    const here = view === 'service' && sel?.svc ? (sel.proj ? `${sel.svc}/${sel.proj}` : sel.svc) : ''
+    const k = (recent || []).filter((x) => x !== here)[n] || ''
+    if (!k) return { k: '' }
+    const [svc, proj = ''] = k.split('/')
+    const c = (cards || []).find((x) => cardKey(x) === k) || (cards || []).find((x) => x.name === svc && !x.project_card)
+    return { k, name: c ? `${c.label || c.name}${proj && !c.project_card ? ` · ${proj}` : ''}` : k }
   }
   const recentKeyOf = (n) => {
     const k = (recent || [])[n]
@@ -1093,14 +1100,28 @@ export default function SidebarPortal({
     if (!staysOpen(cardAt(cards, sel), sel, view)) setFly(null)
   }, [sel?.svc, sel?.proj, view])   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Groups whose hidden cards are drawn anyway, dimmed (a group's menu → Show all cards).
+  // Only looking: the hidden settings stay as they are. Kept in this browser, per account.
+  const showKey = `lilak.showAll.${user?.username || user?.id || ''}`
+  const [showAll, setShowAll] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(showKey) || '[]')) } catch { return new Set() }
+  })
+  const toggleShowAll = (gid) => setShowAll((s) => {
+    const n = new Set(s); n.has(gid) ? n.delete(gid) : n.add(gid)
+    try { localStorage.setItem(showKey, JSON.stringify([...n])) } catch { /* private mode */ }
+    return n
+  })
+
   // Cards laid out as bands: each group in its order, then whatever belongs to no
   // group. `cards` arrives in the cover's saved order and holds BUILTINS too
   // (@links, @store, …), so the two covers show the same things in the same order.
   const bands = useMemo(() => {
-    const list = (cards || []).filter((c) => manage || !(c.hidden || noProjects(c)))
+    const list = (cards || []).filter((c) => manage || !noProjects(c))
+    // A hidden card stays out unless its group was asked to show every card (showAll).
+    const vis = (gid) => (c) => manage || !c.hidden || showAll.has(gid)
     // Signed out there is one kind of thing in the bar and no groups to read it
     // by, so it is a plain list whatever the reader's group-mode setting says.
-    if (flat || signedOut) return [{ g: null, items: list }]
+    if (flat || signedOut) return [{ g: null, items: list.filter(vis(null)) }]
     const byKey = new Map(list.map((c) => [cardKey(c), c]))
     const taken = new Set()
     const out = []
@@ -1111,7 +1132,8 @@ export default function SidebarPortal({
     if (!stored) {
       const sys = SYSTEM_KEYS.map((k) => byKey.get(k)).filter(Boolean)
       sys.forEach((c) => taken.add(cardKey(c)))
-      if (sys.length) out.push({ g: { id: SYSTEM_ID, name: tr("p_system"), fixed: true }, items: sys })
+      const shown = sys.filter(vis(SYSTEM_ID))
+      if (shown.length) out.push({ g: { id: SYSTEM_ID, name: tr("p_system"), fixed: true }, items: shown })
     }
     const gs = [...(groups || [])]
       .filter((g) => !g.hidden || (manage))
@@ -1131,21 +1153,32 @@ export default function SidebarPortal({
           if (c && !taken.has(cardKey(c))) items.push(c)
         }
       }
-      items.forEach((c) => taken.add(cardKey(c)))
+      items.forEach((c) => taken.add(cardKey(c)))     // hidden ones too: they stay out of No group
+      const shown = items.filter(vis(g.id))
       // An empty group still shows in manage mode — otherwise a group you just
       // made vanishes and there is nothing to drag onto.
-      if (items.length || (manage)) out.push({ g, items })
+      if (shown.length || (manage)) out.push({ g, items: shown })
     }
     // In group mode EVERY card is in a band, so the eye reads one kind of thing
     // down the bar instead of bands and then loose cards.
     // Placed by its own stored order, like a group (or last, before it had one).
-    const rest = list.filter((c) => !taken.has(cardKey(c)))
+    const left = list.filter((c) => !taken.has(cardKey(c))).filter(vis(NOGROUP_ID))
+    // A special card (live mode, previous, inbox …) filed in no group stands alone between the
+    // bands, where the order puts it, rather than inside No group.
+    const solo = left.filter((c) => SPECIAL.has(c.builtin))
+    const rest = left.filter((c) => !SPECIAL.has(c.builtin))
     const lg = (groups || []).find((g) => g.loose)
     const band = { g: { id: NOGROUP_ID, name: tr("p_no_group"), loose: true, hidden: !!lg?.hidden }, items: rest }
     if (looseAt >= 0) out[looseAt] = band
     else if (!lg) out.push(band)
-    return out
-  }, [cards, groups, flat, manage, isManager, signedOut, lang])
+    const pos = (k) => { const i = (fullOrder || []).indexOf(k); return i < 0 ? 1e9 : i }
+    for (const c of solo.sort((a, b) => pos(cardKey(a)) - pos(cardKey(b)))) {
+      const p = pos(cardKey(c))
+      const at = out.findIndex((b) => b?.g && !b.g.fixed && pos(`#g:${b.g.loose ? 'none' : b.g.id}`) > p)
+      out.splice(at < 0 ? out.length : at, 0, { g: null, solo: true, items: [c] })
+    }
+    return out.filter(Boolean)
+  }, [cards, groups, flat, manage, isManager, signedOut, lang, showAll, fullOrder])
 
   // ── manage mode: drag to arrange ────────────────────────────────────────
   const gidOf = (key) => (groups || []).find((g) => (g.members || []).includes(key))?.id ?? null
@@ -1157,7 +1190,7 @@ export default function SidebarPortal({
   const noDrop = (e, gid) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'none'; moveDrop({ no: gid ?? NOGROUP_ID }) }
   const onDrop = async () => {
     const key = drag
-    const at = dropAt
+    const at = dropRef.current
     setDrag(null); setDropAt(null)
     if (!key || !at || at.no) return
     setParked((p) => p.filter((k) => k !== key))
@@ -1197,10 +1230,14 @@ export default function SidebarPortal({
       else await onRefresh?.()
     } catch { await onRefresh?.() }
   }
+  // A card in hand is only a card: a group drag left over must not turn its drop into a reorder.
+  const cardDragStart = (e, key) => { e.stopPropagation(); setDragG(null); setDrag(key); e.dataTransfer.effectAllowed = 'move' }
+  // A refused drop fires no drop event; if the last thing shown was "no", say why.
+  const cardDragEnd = () => { if (dropRef.current?.no) notify(tr('p_group_fixed'), 'bad'); setDrag(null); setDropAt(null) }
   const dragProps = (key) => (!manage ? {} : {
     draggable: true,
-    onDragStart: (e) => { setDrag(key); e.dataTransfer.effectAllowed = 'move' },
-    onDragEnd: () => { setDrag(null); setDropAt(null) },
+    onDragStart: (e) => cardDragStart(e, key),
+    onDragEnd: cardDragEnd,
     onDragOver: (e) => {
       if (!drag || drag === key) return
       if (refused(gidOf(key))) return noDrop(e, gidOf(key))
@@ -1324,7 +1361,15 @@ export default function SidebarPortal({
     if (!manage) return p
     return {
       onDragOver: (e) => {
-        if (!dragG) { p.onDragOver?.(e); return }
+        if (!dragG) {
+          // A special card held over a group's top or bottom edge stands alone above or below it.
+          const r = e.currentTarget.getBoundingClientRect(), edge = r.height * 0.3
+          if (soloCard(drag) && !g.fixed && (e.clientY < r.top + edge || e.clientY > r.bottom - edge)) {
+            e.preventDefault(); e.stopPropagation()
+            moveDrop({ band: gkey(g), after: e.clientY > r.bottom - edge, solo: true }); return
+          }
+          p.onDragOver?.(e); return
+        }
         if (!movable(g) || gkey(g) === dragG) return
         e.preventDefault(); e.stopPropagation()
         const r = e.currentTarget.getBoundingClientRect()
@@ -1337,6 +1382,7 @@ export default function SidebarPortal({
         moveDrop(i === from || i === from + 1 ? null : at)
       },
       onDrop: (e) => {
+        if (!dragG && dropRef.current?.solo) { e.preventDefault(); e.stopPropagation(); onDropSolo(); return }
         if (!dragG) { p.onDrop?.(e); return }
         e.preventDefault(); e.stopPropagation(); onDropG()
       },
@@ -1344,13 +1390,40 @@ export default function SidebarPortal({
   }
   const bandGrip = (g) => (!manage || !movable(g) ? {} : {
     draggable: true,
-    onDragStart: (e) => { e.stopPropagation(); setDragG(gkey(g)); e.dataTransfer.effectAllowed = 'move' },
+    onDragStart: (e) => {
+      e.stopPropagation()
+      if (e.target !== e.currentTarget) return
+      setDrag(null); setDragG(gkey(g)); e.dataTransfer.effectAllowed = 'move'
+    },
     onDragEnd: () => { setDragG(null); setDropAt(null) },
   })
+  const soloCard = (key) => SPECIAL.has((cards || []).find((c) => cardKey(c) === key)?.builtin)
+  const onDropSolo = async () => {
+    const key = drag, at = dropRef.current
+    setDrag(null); setDropAt(null)
+    if (!key || !at?.band) return
+    try {
+      if (gidOf(key)) await onRegroup?.(key, null)
+      await onSaveOrder?.(movedOrder(fullOrder, key, at.band, at.after))
+    } catch { await onRefresh?.() }
+  }
+  // A group let go off any band (a gap, System, the room under the list) still goes
+  // to the last line shown; under the last group means the very end.
+  const navDrop = !manage ? {} : {
+    onDragOver: (e) => {
+      if (!dragG) return
+      e.preventDefault()
+      const order = bands.filter((b) => b.g && movable(b.g)).map((b) => gkey(b.g))
+      const last = order[order.length - 1]
+      const el = last && navRef.current?.querySelector(`[data-key="${CSS.escape(last)}"]`)
+      if (el && e.clientY > el.getBoundingClientRect().bottom) moveDrop(last === dragG ? null : { band: last, after: true })
+    },
+    onDrop: (e) => { if (!dragG) return; e.preventDefault(); onDropG() },
+  }
   const onDropG = async () => {
-    const key = dragG, at = dropAt
+    const key = dragG, at = dropRef.current
     setDragG(null); setDropAt(null)
-    if (!key || !at?.band || at.band === key) return
+    if (drag || !key || !at?.band || at.band === key) return
     try { await onSaveOrder?.(movedOrder(fullOrder, key, at.band, at.after)) } catch { await onRefresh?.() }
   }
   const draggedGroup = dragG && (groups || []).find((x) => `#g:${x.id}` === dragG)
@@ -1368,10 +1441,6 @@ export default function SidebarPortal({
   /** The line drawn in the gap where a dragged card would land. */
   const dropLine = (key, after) =>
     (dropAt?.key === key && !!dropAt.after === after ? <div className="pl-dropline" /> : null)
-
-  // Shuts the open group and every project list (#55: groups are not remembered open).
-  const anyOpen = !!fly || openSvcs.size > 0
-  const foldAll = () => { setFly(null); setOpenSvcs(new Set()) }
 
   /** Manage on/off. Leaving it drops back to the empty panel rather than framing
    *  whatever card you happened to be editing.
@@ -1549,10 +1618,19 @@ export default function SidebarPortal({
       ? `/services/${s.name}/projects/${s.entry_project}/${act}` : `/projects/${s.name}/${act}`)
     .then(() => { notify(tr(act === 'start' ? 'p_ctx_started' : 'p_ctx_stopped'), 'ok'); onRefresh?.() })
     .catch((e) => notify(errText(e, tr('p_failed')), 'bad'))
+  // A service's settings in Manage sidebar (its card menu, its projects' Settings button):
+  // manage mode on if it was off, the service picked, and its settings panel brought into view.
+  const goManage = (s) => {
+    if (!manage) { leaveSettings(); setParked([]); setManage(true); setMini(false); setOpenSvcs(new Set()) }
+    openManage(s)
+    setTimeout(() => document.querySelector(`[data-svc-manage="${CSS.escape(s.name)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 120)
+  }
   const ctxMenu = () => {
     if (!ctx) return null
     // A group's menu, as a card's: its settings where a card's open (No group: its cards' show / hide).
     if (ctx.g) return ctxList([
+      { k: 'all', icon: showAll.has(ctx.g.id) ? 'check' : 'eye', checked: showAll.has(ctx.g.id),
+        text: tr('p_ctx_show_all'), run: () => toggleShowAll(ctx.g.id) },
       { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'), run: () => arrangeGroup(ctx.g) },
     ])
     const s = ctx.s
@@ -1571,8 +1649,7 @@ export default function SidebarPortal({
       isManager && s.multi_project && { k: 'split', icon: 'folder', text: tr(s.project_card ? 'p_ctx_unsplit' : 'p_ctx_split'),
         run: () => launcher.put('/admin/home-service', { name: s.name, split: !s.project_card })
           .then(() => onRefresh?.()).catch((e) => notify(errText(e, tr('p_failed')), 'bad')) },
-      { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'),
-        run: () => { if (!manage) { leaveSettings(); setParked([]); setManage(true); setMini(false); setOpenSvcs(new Set()) } openManage(s) } },
+      { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'), run: () => goManage(s) },
     ].filter(Boolean)
     return ctxList(items)
   }
@@ -1582,7 +1659,8 @@ export default function SidebarPortal({
       <div className="pl-ctx" role="menu" style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - 40 * items.length - 16) }}
         onMouseDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
         {items.map((it) => (
-          <button key={it.k} type="button" role="menuitem" onClick={() => { setCtx(null); it.run() }}>
+          <button key={it.k} type="button" role={'checked' in it ? 'menuitemcheckbox' : 'menuitem'}
+            aria-checked={'checked' in it ? it.checked : undefined} onClick={() => { setCtx(null); it.run() }}>
             <Icon name={it.icon} size={14} />{it.text}
           </button>
         ))}
@@ -1613,10 +1691,12 @@ export default function SidebarPortal({
     const on = ((view === 'service' || view === 'manage' || signedOut)
       && (sel?.svc === key || (!!s.project_card && sel?.svc === s.name && sel?.proj === s.project_card))) || listOpen
       || (s.builtin === 'live' && view === 'live')
+    // Previous / Two back: where they would go now, said under their name; faint with nowhere yet.
+    const back = s.builtin === 'prev' || s.builtin === 'prev2' ? backOf(s.builtin === 'prev2' ? 1 : 0) : null
     return (
       <div key={key} style={{ display: 'contents' }}>
         {dropLine(key, false)}
-        <div className={`pl-card${on ? ' on' : ''}${listOpen ? ' open' : ''}`
+        <div className={`pl-card${on ? ' on' : ''}${listOpen ? ' open' : ''}${back && !back.k ? ' idle' : ''}`
             + `${manage ? ' mg' : ''}${drag === key ? ' dragging' : ''}`
             + `${s.hidden ? ' off' : ''}${parked.includes(key) ? ' parked' : ''}`}
           data-key={key}
@@ -1626,6 +1706,8 @@ export default function SidebarPortal({
             onClick={() => {
               if (manage) { openManage(s); return }
               if (s.builtin === 'live') { view === 'live' ? setView('empty') : enterLive(); return }
+              if (s.builtin === 'inbox') { viaButton.current = true; openSettings('inbox'); return }
+              if (back) { if (back.k) openKey(back.k); return }
               // One project nominated: the card IS that project.
               if (!manage && !signedOut && s.multi_project && s.entry_project) {
                 pickProject(s, s.entry_project); return
@@ -1655,9 +1737,11 @@ export default function SidebarPortal({
               <Icon name="drag-handle" size={14} color="var(--dock-text-muted)" />
             </span>
             <Tile icon={iconFor ? iconFor(s.name, s.icon) : (s.icon || 'circle')}
-              color={s.color} on={on} badge={badges[`${s.name}/${s.project_card || s.link_project}`]} busy={busyCard(s)} />
+              color={s.color} look={lookOf(s)} on={on} busy={busyCard(s)}
+              badge={s.builtin === 'inbox' ? inbox.items.length : badges[`${s.name}/${s.project_card || s.link_project}`]} />
             <span className="pl-txt">
               {s.label || s.name}
+              {back && <small className="pl-sub">{back.k ? back.name : tr('p_card_prev_none')}</small>}
               {multi && s.projects_count != null && <small>({s.projects_count})</small>}
             </span>
             {hot >= 0 && <kbd className="pl-key">{hot + 1}</kbd>}
@@ -1730,19 +1814,31 @@ export default function SidebarPortal({
   const selGroup = selBand && !selBand.g.fixed && !selBand.g.loose ? selBand.g : null
   /** A service's own settings — the same panels wherever they are opened from
    *  (manage mode, My sidebar, rack/dock/neon services). Managers only. */
+  const [wholeSvc, setWholeSvc] = useState('')   // a project card whose settings were widened to its service
   const servicePanel = (selSvc) => {
     const key = cardKey(selSvc)
     const i = (fullOrder || []).indexOf(key)
     return (
       <>
         {/* Its projects first: what a manager opens this page for most. */}
-        {!selSvc.builtin && selSvc.multi_project && <ServiceProjects service={selSvc} canManage manage onChanged={onRefresh} />}
+        {/* A project card's settings are that project's; "Service settings" widens them to the whole service. */}
+        {!selSvc.builtin && selSvc.project_card && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+            <Button variant="secondary" aria-pressed={wholeSvc === key} onClick={() => setWholeSvc(wholeSvc === key ? '' : key)}>
+              <Icon name="gear" size={14} /> {tr('p_service_settings')}
+            </Button>
+          </div>
+        )}
+        {!selSvc.builtin && selSvc.multi_project && <ServiceProjects key={`${key}:${wholeSvc === key}`} service={selSvc} canManage manage onChanged={onRefresh}
+          only={selSvc.project_card && wholeSvc !== key ? selSvc.project_card : undefined}
+          onSettings={() => goManage(selSvc)} />}
         {!selSvc.builtin && !selSvc.multi_project && <ServiceSingle service={selSvc} canManage manage onChanged={onRefresh} />}
         {/* In a box like every other part of the page; it draws nothing for a non-manager. */}
         {!selSvc.builtin && isManager && (
           <Panel bare title={tr('p_adm_title')}><AdminEditor boxed scopes={[{ svc: selSvc.name, proj: '' }]} /></Panel>
         )}
-        <ServiceManagePanel service={'service_label' in selSvc ? { ...selSvc, label: selSvc.service_label, labels: selSvc.service_labels } : selSvc} builtinKey={selSvc.builtin || null}
+        <div data-svc-manage={selSvc.name} />
+        <ServiceManagePanel key={cardKey(selSvc)} service={'service_label' in selSvc ? { ...selSvc, label: selSvc.service_label, labels: selSvc.service_labels } : selSvc} builtinKey={selSvc.builtin || null}
           initialIcon={iconFor ? iconFor(selSvc.name, selSvc.icon) : selSvc.icon}
           first={i <= 0} last={i >= (fullOrder || []).length - 1}
           onMove={(dir) => {
@@ -1900,17 +1996,12 @@ export default function SidebarPortal({
             }}>
             <Icon name={neonPick === 'dark' ? 'sun' : 'moon'} size={14} color="var(--dock-text-secondary)" />
           </button>
-          {/* Shuts the open group and every project list; nothing open, nothing to do. */}
-          <button type="button" className="pl-fold" disabled={!anyOpen}
-            title={tr("p_collapse_all")} onClick={foldAll}>
-            <Icon name="caret-up" size={14} color="var(--dock-text-secondary)" />
-          </button>
         </div>
 
         {/* Our own thumb, shown only while the list scrolls (as on Home): the
             native bar stood there all the time. */}
         <span className="pl-hthumb pl-sthumb" ref={navThumb} />
-        <div className="pl-nav" ref={navRef} onScroll={(e) => {
+        <div className="pl-nav" ref={navRef} {...navDrop} onScroll={(e) => {
           const el = e.currentTarget, th = navThumb.current
           if (!th) return
           const h = el.clientHeight, sh = el.scrollHeight
@@ -1922,9 +2013,9 @@ export default function SidebarPortal({
           clearTimeout(th._fade)
           th._fade = setTimeout(() => th.classList.remove('on'), 900)
         }}>
-          {bands.map(({ g, items }) => (g ? groupCard(g, items) : (
-            <div key="ungrouped" style={{ display: 'contents' }}
-              {...(manage ? bandProps(null) : {})}>
+          {bands.map(({ g, items, solo }) => (g ? groupCard(g, items) : (
+            <div key={solo ? `solo:${cardKey(items[0])}` : 'ungrouped'} style={{ display: 'contents' }}
+              {...(manage && !solo ? bandProps(null) : {})}>
               {items.map((c) => serviceCard(c))}
             </div>
           )))}
@@ -2075,11 +2166,11 @@ export default function SidebarPortal({
                 return (
                   // Drawn as the cards in the list below are (same parts, same size), only parked.
                   <div key={k} className={`pl-card mg pl-b2chip${drag === k ? ' dragging' : ''}`} draggable
-                    onDragStart={(e) => { setDrag(k); e.dataTransfer.effectAllowed = 'move' }}
-                    onDragEnd={() => { setDrag(null); setDropAt(null) }}>
+                    onDragStart={(e) => cardDragStart(e, k)}
+                    onDragEnd={cardDragEnd}>
                     <span className="pl-row">
                       <span className="pl-grip on"><Icon name="drag-handle" size={14} color="var(--dock-text-muted)" /></span>
-                      <Tile icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} />
+                      <Tile icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} look={lookOf(c)} />
                       <span className="pl-txt">{c.label || c.name}</span>
                     </span>
                   </div>
@@ -2262,7 +2353,7 @@ export default function SidebarPortal({
               <div key={sel.svc} className="pl-scroll pl-mgpage">
                 <h1 className="pl-mgtitle">{selSvc.label || selSvc.name}</h1>
                 <ServiceProjects service={selSvc} canManage={isManager} manage={isManager}
-                  onChanged={onRefresh} onEnter={(proj) => pickProject(selSvc, proj)} />
+                  onChanged={onRefresh} onEnter={(proj) => pickProject(selSvc, proj)} onSettings={() => goManage(selSvc)} />
               </div>
               <SettingsStatus />
             </>

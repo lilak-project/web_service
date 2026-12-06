@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { Button, Icon, ColorPicker, AVATAR_COLORS, tr } from 'lilak-ui'
 import { launcher } from '../../api'
 import { useLang } from '../../context/LangContext'
-import IconPick, { ICON_WEIGHT } from './IconPick'
+import IconPick from './IconPick'
 import { Panel, Row, fieldInput } from './Field'
 import { notify } from './settingsMsg'
+import Tile from './ServiceTile'
 
 /**
  * LinksView — the body of the home "링크" card.
@@ -69,7 +70,7 @@ export default function LinksView({ links, manage, onChanged }) {
             // rel="noreferrer" with target=_blank: without it the opened page gets
             // a handle on this one via window.opener.
             <a key={i} href={r.url} target="_blank" rel="noreferrer" className="set-row set-link">
-              <Icon name={r.icon || 'link'} size={18} weight={ICON_WEIGHT} color={r.color || 'var(--dock-text-secondary)'} />
+              <Tile small icon={r.icon || 'link'} color={r.color} look="dock" />
               <span>{r.label}</span>
               {r.note && <span className="sub">{r.note}</span>}
               <span className="sp" />

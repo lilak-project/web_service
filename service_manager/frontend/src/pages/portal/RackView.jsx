@@ -9,6 +9,8 @@ import ServiceProjects from './ServiceProjects'
 import ServiceSingle from './ServiceSingle'
 import { copyText } from './copyText'
 import { notify } from './settingsMsg'
+import Tile from './ServiceTile'
+import { cardKey } from './groupcards'
 
 /**
  * RackView — the rack services (the ones built on racklist): which band each
@@ -31,7 +33,9 @@ const keyOf = (c) => (c.project_card ? `${c.name}/${c.project_card}` : c.name)
 const isRack = (c) => !c.builtin && (c.kind === 'rack' || c.tags)
 // Which of the account menu's three lists a service is in: NEON says so in its
 // manifest (`look`), rack is the racklist services, everything else is DOCK.
-export const lookOf = (c) => (c.look === 'neon' ? 'neon' : isRack(c) ? 'rack' : 'dock')
+// Special cards (live mode, previous, two back) are no service: a plain plate, no look frame.
+export const SPECIAL = new Set(['live', 'prev', 'prev2', 'inbox'])
+export const lookOf = (c) => (SPECIAL.has(c.builtin) ? 'plain' : c.look === 'neon' ? 'neon' : isRack(c) ? 'rack' : 'dock')
 const LOOK_TITLE = { rack: 'rack_title', dock: 'p_home_tab_dock', neon: 'p_home_tab_neon' }
 
 /** A set's name: typed freely, kept only on Enter or Update (it renames the set's sidebar group and
@@ -54,7 +58,9 @@ function Swatch({ color }) {
   return <span style={{ width: 10, height: 10, flex: 'none', background: color || 'var(--dock-border-strong)' }} />
 }
 
-export default function RackView({ tab, look = 'rack', cards: allCards, bands = [], onGo, onManage, onChanged, onHideCards, readOnly = false, iconFor, onlySet }) {
+export default function RackView({ tab, look = 'rack', cards: allCards, bands = [], onGo, onManage, onChanged, onHideCards, readOnly = false, iconFor, onlySet, sideGroups = [] }) {
+  // sideGroups: the sidebar's groups in its order (not No group): the sets' panels stand in that order,
+  // and a group that is no set is listed with them, unlinked, and may become one (Link projects).
   // onlySet: a set's id or name — only that set's panel (a set group's page shows it), the same parts as here.
   // A service's settings open as their own page (the manage panel) when the host can show it; else inline.
   const openSvc = (name) => (onManage ? onManage(name) : flip(name))
@@ -283,13 +289,19 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
           {to !== undefined && to !== c.name
             ? <span><s style={{ color: 'var(--dock-text-secondary)' }}>{c.name}</s> → <b style={{ fontWeight: 600 }}>{to}</b></span>
             : typing
-            ? <input autoFocus value={naming.v} aria-label={label(c.svc)} style={{ width: 150 }}
+            // Drawn in the name's own place and size (its width taken when the edit began, the
+            // edge inside): the card does not change size while you type.
+            ? <input autoFocus value={naming.v} aria-label={label(c.svc)}
+                style={{ display: 'block', width: naming.w, height: naming.h, minHeight: 0, minWidth: 0, boxSizing: 'border-box', margin: 0, padding: '0 2px',
+                  font: 'inherit', lineHeight: 'inherit', color: 'inherit', background: 'var(--dock-surface)',
+                  border: 0, outline: 'none', boxShadow: 'inset 0 0 0 1px var(--dock-info-text)', borderRadius: 0 }}
+                onDoubleClick={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) => setNaming({ key: c.key, v: e.target.value })}
                 onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.currentTarget.dataset.cancel = '1'; rename(c, naming.v) } if (e.key === 'Escape') { e.currentTarget.dataset.cancel = '1'; setNaming(null) } }}
                 onBlur={(e) => e.currentTarget.dataset.cancel || rename(c, naming.v)} />
             : <span title={readOnly || !c.proj ? undefined : tr('p_share_click_rename')} style={readOnly || !c.proj ? undefined : { cursor: 'text' }}
-                onClick={readOnly || !c.proj ? undefined : (e) => { e.stopPropagation(); setNaming({ key: c.key, v: c.name }) }}>{c.name}</span>}
+                onDoubleClick={readOnly || !c.proj ? undefined : (e) => { e.stopPropagation(); setNaming({ key: c.key, v: c.name, w: e.currentTarget.getBoundingClientRect().width, h: e.currentTarget.getBoundingClientRect().height }) }}>{c.name}</span>}
         </span>
       </div>
     )
@@ -320,6 +332,89 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
 
   const slot = twoOfOne ? { tone: 'warn', text: tr('p_share_two_of_one') }
     : msg || (picked.size ? { text: tr('p_share_picked', picked.size) } : { tone: 'hint', text: tr('p_share_pick_hint') })
+  // One list with the sidebar: its groups in its order, a set's panel where its group stands and a
+  // group that is no set as an unlinked panel; a set with no group in sight (hidden, just added) after.
+  const entries = (() => {
+    if (onlySet) return (sets || []).map((_, i) => ({ i }))
+    const out = [], used = new Set()
+    for (const g of sideGroups) {
+      if (g.loose || g.fixed) continue
+      const i = g.share_set ? (sets || []).findIndex((s) => s.name === g.share_set) : -1
+      if (i >= 0) { if (!used.has(i)) { used.add(i); out.push({ i }) } }
+      // An empty group (no card it holds is shown) is not in the sidebar either.
+      else if (!g.share_set && (g.members || []).some((k) => (allCards || []).some((c) => cardKey(c) === k && !c.hidden))) out.push({ g })
+    }
+    ;(sets || []).forEach((_, i) => { if (!used.has(i)) out.push({ i }) })
+    return out
+  })()
+  // The shared groups as stored: only one of those can be linked (an account's own copy in its
+  // layout gives way to the set's group by itself, ProjectsPage's fixedIds).
+  const [shared, setShared] = useState([])
+  const loadShared = () => launcher.get('/service-groups').then((r) => setShared(r.data || [])).catch(() => {})
+  useEffect(() => { if (tab === 'sets' && !readOnly && !onlySet) loadShared() }, [tab, readOnly, onlySet])  // eslint-disable-line react-hooks/exhaustive-deps
+  // A group's cards as set members: a project card is its project, a service card its main project
+  // (or "" for a one-project service). Portal tools (@…), a service with no main project and a
+  // second project of one service (a set holds one per service) cannot join: they are said.
+  const linkOf = (g) => {
+    const members = {}, skipped = []
+    for (const k of g.members || []) {
+      const c = (allCards || []).find((x) => cardKey(x) === k)
+      const proj = c && (c.project_card || (c.multi_project ? (c.link_project || c.entry_project || '') : ''))
+      if (!c || c.builtin || (c.multi_project && !proj) || c.name in members) { skipped.push(c?.label || k); continue }
+      members[c.name] = proj
+    }
+    return { members, skipped }
+  }
+  const [linking, setLinking] = useState(null)      // the group id whose link is being asked
+  const link = async (g) => {
+    setLinking(null)
+    const { members } = linkOf(g)
+    const name = (g.name || '').trim()
+    if ((sets || []).some((s) => s.name === name)) { setMsg({ tone: 'bad', text: tr('p_sg_link_dup', name) }); return }
+    try {
+      // The group is marked first, so the new set's sync adopts it (same id, place and order)
+      // instead of making a second group; unmarked again if the set is refused.
+      await launcher.put(`/admin/service-groups/${g.id}`, { share_set: name })
+      try { take((await launcher.put('/share-sets', { sets: [...(sets || []), { name, members }] })).data) }
+      catch (e) { await launcher.put(`/admin/service-groups/${g.id}`, { share_set: '' }).catch(() => {}); throw e }
+      loadShared(); onChanged?.(); setFlash(name)
+      setMsg({ tone: 'ok', text: tr('p_sg_linked', name) })
+    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
+  }
+  const plainGroup = (g) => {
+    const mine = shared.find((x) => x.id === g.id && !x.share_set)   // the stored group, when it is one
+    const cardsOf = (g.members || []).map((k) => (allCards || []).find((x) => cardKey(x) === k)).filter(Boolean)
+    const ask = linking === g.id && mine && linkOf(mine)
+    return (
+      <Panel key={`g:${g.id}`} title={g.label || g.name} hint={tr('p_sg_unlinked')} bare fold data-set-name={g.name}>
+        <Row className="sub">{tr('p_sg_unlinked_explain')}</Row>
+        <Row style={{ flexWrap: 'wrap', gap: 10, height: 'auto', paddingTop: 6, paddingBottom: 6 }}>
+          {cardsOf.length ? cardsOf.map((c) => (
+            <span key={cardKey(c)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Tile small icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} look={lookOf(c)} />
+              {c.label || c.name}
+            </span>
+          )) : <span className="sub">{tr('p_share_empty')}</span>}
+        </Row>
+        {!readOnly && (ask ? (
+          <Row style={{ background: 'var(--dock-info-bg)', flexWrap: 'wrap', gap: 6, height: 'auto', paddingTop: 6, paddingBottom: 6 }}>
+            <span style={{ flex: '1 1 320px' }}>
+              {tr('p_sg_link_ask', g.name, Object.keys(ask.members).length)}
+              {ask.skipped.length > 0 && <> {tr('p_sg_link_skipped', ask.skipped.join(', '))}</>}
+            </span>
+            <button type="button" disabled={!Object.keys(ask.members).length} onClick={() => link(mine)}>{tr('p_sg_link_yes')}</button>
+            <button type="button" onClick={() => setLinking(null)}>{tr('p_cancel')}</button>
+          </Row>
+        ) : (
+          <Row>
+            <span className="sub" style={{ flex: 1 }}>{mine ? '' : tr('p_sg_link_personal')}</span>
+            <button type="button" disabled={!mine || dirty} title={dirty ? tr('p_share_tok_save_first') : undefined}
+              onClick={() => setLinking(g.id)}>{tr('p_sg_link')}</button>
+          </Row>
+        ))}
+      </Panel>
+    )
+  }
   const TWO = { gridTemplateColumns: 'minmax(140px, 200px) 1fr' }
   const onlyId = useRef(null)          // onlySet's set, held by id once found (see the sets' map)
   // In a group's settings (onlySet) nothing is put above the panel — the page must not move under the
@@ -390,11 +485,14 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                 // Not a table row (.cols is one fixed height): the open panel grows with what it holds.
                 <Row key={`${at}/@`} style={{ display: 'block', height: 'auto', padding: '8px 12px 12px' }}>
                   <div style={{ minWidth: 0 }}>
-                    {s.multi_project ? <ServiceProjects service={s} canManage manage onChanged={() => { loadProjects(s.name); onChanged?.() }} />
+                    {s.multi_project ? <ServiceProjects service={s} canManage manage onChanged={() => { loadProjects(s.name); onChanged?.() }}
+                      onSettings={() => document.querySelector(`[data-svc-manage="${CSS.escape(s.name)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })} />
                       : <ServiceSingle service={s} canManage manage onChanged={onChanged} />}
                     <AdminEditor scopes={[{ svc: s.name, proj: '' }]} />
+                    <div data-svc-manage={s.name}>
                     <ServiceManagePanel service={'service_label' in s ? { ...s, label: s.service_label, labels: s.service_labels } : s}
                       onChanged={onChanged} />
+                    </div>
                   </div>
                 </Row>
               )
@@ -517,7 +615,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       </Panel>
       </>}
 
-      {(sets || []).map((st, i) => {
+      {entries.map((e) => (e.g ? plainGroup(e.g) : ((st, i) => {
         // The set found first (by id or name) is held by its id: renaming it in its own Name box
         // must not lose the panel being typed in.
         if (onlySet) {
@@ -631,7 +729,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
             )}
           </Panel>)
         )
-      })}
+      })(sets[e.i], e.i)))}
 
       {!onlySet && zone('out', <Panel title={tr('p_share_outside')} hint={tr('p_share_n', outside.length)} bare fold style={zoneStyle('out')}>
         <Row>{outside.length ? outside.map((c) => card(c)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>

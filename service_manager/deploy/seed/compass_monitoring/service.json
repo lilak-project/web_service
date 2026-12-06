@@ -18,8 +18,8 @@
     "multi_project": false,
     "import_export": false
   },
-  "icon": "txt:COMP",
-  "color": "#8E3B5E",
+  "icon": "compass",
+  "color": "#4263eb",
   "label": "COMPASS DAQ Monitoring",
   "order": 7,
   "autostart": true,

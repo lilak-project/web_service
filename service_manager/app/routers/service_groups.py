@@ -303,7 +303,7 @@ def update_group(gid: str, body: GroupBody, _: models.User = Depends(require_por
     if g.get("share_set") and body.members is not None:
         had = g.get("members", [])
         if not set(body.members) <= set(had):
-            raise HTTPException(400, "공유 세트로 만든 그룹입니다. 구성은 Share sets에서 바꿉니다.")
+            raise HTTPException(400, "세트 그룹입니다. 구성은 서비스 그룹 화면에서 바꿉니다.")
         body.members = list(dict.fromkeys(body.members)) + [k for k in had if k not in body.members]
     _apply(g, body, d)
     _write(d)

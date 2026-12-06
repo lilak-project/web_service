@@ -3,6 +3,8 @@ import { Button, Icon, tr } from 'lilak-ui'
 import { launcher } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Row } from './Field'
+import { lookOf } from './RackView'
+import Tile from './ServiceTile'
 
 /**
  * ArchivePanel — the 보관함. Services "data-only deleted" land here: their data is
@@ -54,7 +56,7 @@ export default function ArchivePanel({ signal, onChanged, always = false }) {
         {items.length === 0 && <Row className="empty">{tr("p_nothing_is_archived")}</Row>}
         {items.map((s) => (
           <Row key={s.name}>
-            <Icon name={s.icon || 'box'} size={16} color={s.color || 'var(--dock-text-muted)'} />
+            <Tile small icon={s.icon || 'box'} color={s.color} look={lookOf(s)} />
             <span>{s.label || s.name}</span>
             <span className="mono" style={{ color: 'var(--dock-text-muted)' }}>{s.name} · {s.kind}</span>
             <span className="sp" />

@@ -5,6 +5,8 @@ import { launcher, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Field, FieldActions, Row, Pill, fieldInput, fieldMuted, fieldChip } from './Field'
 import { notify } from './settingsMsg'
+import { lookOf } from './RackView'
+import Tile from './ServiceTile'
 
 /**
  * GroupManagePanel — a service group's settings, in the same panels the account
@@ -31,7 +33,7 @@ async function setCardHidden(card, hidden, L, onChanged) {
 function MemberRow({ card, L, onChanged, onHide }) {
   return (
     <Row>
-      <Icon name={card.icon || 'circle'} size={16} color={card.color || 'var(--dock-text-secondary)'} weight="fill" />
+      <Tile small icon={card.icon || 'circle'} color={card.color} look={lookOf(card)} />
       <span>{card.label || card.name}</span>
       {card.hidden ? <Pill tone="warn">{tr("p_hidden")}</Pill> : <Pill tone="ok">{tr("p_shown")}</Pill>}
       <span className="sp" />

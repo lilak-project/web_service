@@ -28,8 +28,8 @@
       }
     ]
   },
-  "icon": "txt:SCOP",
-  "color": "#1F6F78",
+  "icon": "wave-sine",
+  "color": "#0c8599",
   "label": "Scope",
   "live": false,
   "look": "neon"

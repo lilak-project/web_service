@@ -981,6 +981,7 @@
 .pl-root.mini .pl-side:not(:hover):not(:focus-within) .pl-nav .pl-av.pl-gtile { background: transparent !important; }
 .pl-root.mini .pl-side:not(:hover):not(:focus-within) .pl-nav .pl-gtile > i {
   background: color-mix(in srgb, var(--dock-surface-3, #e5e7eb) 62%, var(--dock-text-muted, #6b7280)) !important;
+  box-shadow: none;
 }
 .pl-gcard .pl-gcount { margin-left: auto; }
 .pl-root.mini .pl-gcard .pl-gcount { display: none; }
@@ -1035,3 +1036,47 @@
 @container rkset (max-width: 640px) {
   .rk-setp > .set-bar { flex-wrap: wrap; height: auto; min-height: var(--rack-row); row-gap: 4px; padding-block: 5px; }
 }
+
+/* A service's mark is framed by the look it is drawn in (ServiceTile.jsx, RackView lookOf).
+   The frames are background layers and inset shadows, so the plate's own corners (or
+   circle, when on) clip them and the badge outside the plate is left alone. */
+:root {
+  --mark-rack-gap: 1.5px;   /* RACK: colour between the plate's edge and the white ring */
+  --mark-rack-ring: 1px;    /* RACK: the white ring */
+  --mark-dock-bar: 8px;     /* DOCK: the colour bar on top */
+  --mark-dock-shade: 25%;   /* DOCK: how much darker the bar is than the service colour */
+  --mark-neon-line: 2px;    /* NEON: the solid line on the bottom edge */
+  --mark-neon-glow: 20%;    /* NEON: how high the colour rises before it is all plate grey */
+  --mark-neon-plate: #ffffff;  /* NEON: the plate the glow fades into, going up */
+}
+.pl-av.look-rack, .pl-gtile > i.look-rack {
+  background: var(--mark);
+  box-shadow: inset 0 0 0 var(--mark-rack-gap) var(--mark),
+              inset 0 0 0 calc(var(--mark-rack-gap) + var(--mark-rack-ring)) #fff;
+}
+.pl-av.look-dock, .pl-gtile > i.look-dock {
+  background:
+    linear-gradient(color-mix(in srgb, var(--mark) calc(100% - var(--mark-dock-shade)), #000),
+                    color-mix(in srgb, var(--mark) calc(100% - var(--mark-dock-shade)), #000))
+      top / 100% var(--mark-dock-bar) no-repeat,
+    var(--dock-surface, #fff);
+  box-shadow: inset 0 0 0 1px var(--dock-border-default, #d0d5dd);
+}
+.pl-av.look-neon, .pl-gtile > i.look-neon {
+  background:
+    linear-gradient(to top, var(--mark) 0 var(--mark-neon-line),
+                    color-mix(in srgb, var(--mark) 55%, var(--mark-neon-plate)) var(--mark-neon-line),
+                    var(--mark-neon-plate) var(--mark-neon-glow)),
+    var(--mark-neon-plate);
+  /* DOCK's grey edge on top, left and right; the bottom edge is the service-colour line. */
+  box-shadow: inset 1px 1px 0 var(--dock-border-default, #d0d5dd), inset -1px 0 0 var(--dock-border-default, #d0d5dd);
+}
+.pl-av.look-dock svg, .pl-gtile > i.look-dock svg { margin-top: calc(var(--mark-dock-bar) / 2); }
+.pl-av.sm { width: 22px; height: 22px; --mark-dock-bar: 5px; }
+.pl-av.sm.look-dock svg { margin-top: calc(var(--mark-dock-bar) / 2); }
+/* A group tile's quarters are ~14px: the frames shrink with them, whole pixels so they stay sharp. */
+.pl-gtile > i { --mark-rack-gap: 1px; --mark-rack-ring: 1px; --mark-dock-bar: 3px; --mark-neon-line: 1px; --mark-neon-glow: 27%; }
+.pl-av.look-plain, .pl-gtile > i.look-plain { background: var(--mark); }
+/* A special card with nothing to point at yet (Previous before a second service was opened). */
+.pl-card.idle .pl-row { opacity: .5; }
+.pl-row .pl-txt .pl-sub { display: block; font-size: var(--fs-small); color: var(--dock-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

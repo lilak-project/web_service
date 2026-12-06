@@ -23,7 +23,7 @@ from ..deps import require_portal_admin
 router = APIRouter(tags=["portal-home"])
 
 _FILE = config.DATA_ROOT / "_portal" / "home.json"
-_BUILTINS = ("iconlab", "newservice", "store", "links", "rack", "live")
+_BUILTINS = ("iconlab", "newservice", "store", "links", "rack", "live", "prev", "prev2", "inbox")
 
 
 def _read() -> dict:

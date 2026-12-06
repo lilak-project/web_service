@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Button, Icon, tr } from 'lilak-ui'
 import { useLang } from '../../context/LangContext'
 import LiveTiles from './LiveTiles'
+import { lookOf } from './RackView'
+import Tile from './ServiceTile'
 
 /**
  * LiveWall — the live mode. A full-viewport surface (the portal header, tabs
@@ -166,7 +168,7 @@ export default function LiveWall({ cards, big, onDone, iconFor, framed = false }
             style={{ position: 'absolute', left, top, width, transition: 'left .18s ease, top .18s ease',
               minHeight: cardMin, maxHeight: Math.max(cardMin, dims.h), overflow: 'hidden', border: '1.5px solid var(--dock-border-strong, #94a3b8)', borderRadius: p.look === 'neon' ? 0 : 16, background: 'var(--dock-surface)', display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 18px 6px', flexShrink: 0 }}>
-              <Icon name={iconFor(p.name, p.icon)} size={30} weight="fill" color={p.color || 'var(--dock-text-primary)'} />
+              <Tile icon={iconFor(p.name, p.icon)} color={p.color} look={lookOf(p)} />
               <span style={{ fontSize: 'var(--fs-xlarge)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.label || p.name}</span>
               <span style={{ marginLeft: 'auto', width: 10, height: 10, borderRadius: 999, background: dot(p), flexShrink: 0 }} />
             </div>
