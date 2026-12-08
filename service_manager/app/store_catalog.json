@@ -153,12 +153,12 @@
         "../lilak_daq"
       ],
       "repo": "",
-      "label": "COMPASS DAQ Monitoring",
+      "label": "COMPASS DAQ Control",
       "icon": "compass",
       "color": "#4263eb",
       "needs_kit": false,
-      "ko": "CoMPASS DAQ 감시 (ssh 로 원격 호스트)",
-      "en": "CoMPASS DAQ watcher (remote host over ssh)"
+      "ko": "CoMPASS DAQ 감시·원격 제어 (ssh 와 CoMPASS 원격 제어 포트)",
+      "en": "CoMPASS DAQ watch and remote control (ssh + CoMPASS remote-control port)"
     },
     {
       "name": "dummy_daq",

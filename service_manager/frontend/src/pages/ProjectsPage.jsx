@@ -7,7 +7,7 @@ import SidebarPortal from './portal/SidebarPortal'
 import MobilePortal from './portal/MobilePortal'
 import { Panel, Field, FieldActions, fieldInput, fieldMuted } from './portal/Field'
 import { notify } from './portal/settingsMsg'
-import { afterFailedRefresh } from './portal/groupcards'
+import { afterFailedRefresh, hiddenInLayout, moveInSets, setMember } from './portal/groupcards'
 import { SPECIAL } from './portal/RackView'
 
 /**
@@ -566,7 +566,7 @@ export default function ProjectsPage() {
       // The live card is hidden only by default: an account may bring it back
       // (shown) unless a manager hid it outright (bi.live.hidden true).
       const byDefault = SPECIAL.has(c.builtin) && bi[c.builtin]?.hidden == null
-      return { ...c, hidden: layout.hidden.includes(k) || (byDefault ? !(layout.shown || []).includes(k) : !!c.hidden),
+      return { ...c, hidden: hiddenInLayout(layout, k, c.hidden, byDefault),
         label: own || c.label, my_label: own, default_label: c.label } })
     : named0
   const cardsAll = sortByHome(named, homeCfg?.order || [])
@@ -635,6 +635,45 @@ export default function ProjectsPage() {
     target: isManager ? layoutTarget : 'mine',
     setTarget: (v) => setLayoutTarget(v),
     reset: async () => { layoutRef.current = null; setLayout(null); try { await launcher.put('/account/prefs', { layout: null }) } catch { /* kept locally */ } },
+    // A manager's own bar made the shared default (Manage → Default → "Same as my sidebar"): its groups
+    // (made, renamed, refilled, removed), the set groups' card order, what is hidden and the order.
+    // ponytail: the default hides whole services only, so a hidden project card of one's own is not carried over.
+    copyToDefault: async () => {
+      const L = layoutRef.current || layout
+      if (!L) return
+      try {
+        await launcher.post('/admin/home-backup')      // home.json + service_groups.json → data/_backups first
+        const plain = groups.filter((g) => !g.loose && !g.share_set)
+        const ids = {}
+        for (const g of L.groups.filter((x) => !x.share_set && !fixedIds.has(x.id))) {
+          const body = { name: g.name, members: g.members.filter((k) => !fixedKeys.has(k)), hidden: !!g.hidden }
+          if (plain.some((x) => x.id === g.id)) { await launcher.put(`/admin/service-groups/${g.id}`, body); ids[g.id] = g.id }
+          else ids[g.id] = (await launcher.post('/admin/service-groups', body)).data.id
+        }
+        for (const g of plain) if (!(g.id in ids)) await launcher.delete(`/admin/service-groups/${g.id}`)
+        await launcher.put(`/admin/service-groups/${looseG.id}`, { hidden: !!L.looseHidden })
+        for (const g of fixedGroups) {
+          const o = L.setOrder?.[g.id]
+          if (!o) continue
+          const at = (k) => (o.indexOf(k) < 0 ? 1e4 : o.indexOf(k))
+          await launcher.put(`/admin/service-groups/${g.id}`, { members: [...(g.members || [])].sort((x, y) => at(x) - at(y)) })
+        }
+        // What the manager's own bar shows, judged as `named` judges it: a card hidden by the portal (a
+        // set's hidden service) or a special card never shown stays hidden; only real differences are written.
+        for (const c of named0) {
+          const k = cardKey(c)
+          const want = hiddenInLayout(L, k, c.hidden, SPECIAL.has(c.builtin) && bi[c.builtin]?.hidden == null)
+          if (k.includes('/') || want === !!c.hidden) continue
+          if (c.builtin) await launcher.put('/admin/home-builtin', { key: c.builtin, hidden: want })
+          else await launcher.put('/admin/home-service', { name: c.name, hidden: want })
+        }
+        const keys = [...L.order, ...fullOrder0.filter((k) => !L.order.includes(k))]
+          .map((k) => (k.startsWith('#g:') && ids[k.slice(3)] ? `#g:${ids[k.slice(3)]}` : k))
+        await launcher.put('/admin/home-order', { keys })
+        notify(t('p_layout_copied'), 'ok')
+      } catch (e) { notify(errText(e, t('p_failed')), 'bad') }
+      await refresh()
+    },
     hideCard: (key, h) => saveLayout((L) => {
       L.hidden = h ? [...new Set([...L.hidden, key])] : L.hidden.filter((k) => k !== key)
       L.shown = h ? (L.shown || []).filter((k) => k !== key) : [...new Set([...(L.shown || []), key])]
@@ -654,7 +693,7 @@ export default function ProjectsPage() {
   const lockedMsg = () => notify(t('p_group_fixed'), 'bad')
   async function regroup(key, gid) {
     if (!key || key.startsWith('#g:')) return
-    if (fixedKeys.has(key) || fixedIds.has(gid)) return lockedMsg()
+    if (fixedKeys.has(key) || fixedIds.has(gid)) return setRegroup(key, gid)
     if (writeMine) {
       return saveLayout((L) => { dropFrom(L, key); const g = L.groups.find((x) => x.id === gid); if (g) g.members.push(key); return L })
     }
@@ -662,6 +701,24 @@ export default function ProjectsPage() {
     if ((from?.id || null) === (gid || null)) return
     if (from) await launcher.put(`/admin/service-groups/${from.id}`, { members: (from.members || []).filter((m) => m !== key) })
     if (gid) { const g = groups.find((x) => x.id === gid); await launcher.put(`/admin/service-groups/${gid}`, { members: [...(g?.members || []), key] }) }
+  }
+  // Into a linked group (a set's) or out of one: the set itself changes, for everyone, and its
+  // group follows (service_groups.sync_set_groups). Out into a plain group, the card then goes there.
+  async function setRegroup(key, gid) {
+    const m = setMember(cardsAll.find((c) => cardKey(c) === key))
+    const to = fixedGroups.find((g) => g.id === gid)
+    if (to && !m) return notify(t('p_sg_cannot_join'), 'bad')
+    try {
+      if (m) {
+        const { data } = await launcher.get('/share-sets')
+        await launcher.put('/share-sets', { sets: moveInSets(data.sets || [], m, to ? to.share_set : null).sets })
+      }
+      if (!to && gid) {
+        if (writeMine) await saveLayout((L) => { dropFrom(L, key); const g = L.groups.find((x) => x.id === gid); if (g) g.members.push(key); return L })
+        else { const g = groups.find((x) => x.id === gid); await launcher.put(`/admin/service-groups/${gid}`, { members: [...(g?.members || []), key] }) }
+      }
+    } catch (e) { notify(errText(e, t('p_failed')), 'bad') }
+    await refresh()
   }
   async function saveOrder(keys) {
     if (writeMine) return saveLayout((L) => { L.order = keys; return L })

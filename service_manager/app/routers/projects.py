@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from .. import config, models, permissions, prefs, registry
 from ..adapters import get_adapter
 from ..db import get_db
+from ..sync_merge import this_computer_only
 from ..deps import require_portal_admin, require_portal_user
 
 router = APIRouter(tags=["services-lifecycle"])
@@ -355,7 +356,8 @@ def api_export(name: str, _admin=Depends(require_portal_admin)):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(sdir.rglob("*")):
-            if f.is_file() and f.name != ".port":   # .port is runtime-only
+            # .port is runtime-only; a sensitive bundle stays on this computer (sync_merge.SECURE)
+            if f.is_file() and f.name != ".port" and not this_computer_only(f.relative_to(sdir).as_posix()):
                 z.write(f, f.relative_to(sdir))
     return Response(
         content=buf.getvalue(),

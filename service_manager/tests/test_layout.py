@@ -57,6 +57,20 @@ class Layout(unittest.TestCase):
         r = c.put("/api/account/prefs", headers=self.h, json={"layout": {"order": [f"k{i}" for i in range(3000)]}})
         self.assertEqual(r.status_code, 400)
 
+    def test_cover_backed_up_before_a_big_change(self):
+        """Review: "Same as my sidebar" rewrites the cover at once; it copies home.json and
+        service_groups.json to data/_backups first."""
+        d = TMP / "data" / "_portal"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "home.json").write_text('{"order": ["x"]}')
+        (d / "service_groups.json").write_text('{"groups": []}')
+        r = c.post("/api/admin/home-backup", headers=self.h)
+        self.assertEqual(r.status_code, 200, r.text)
+        out = TMP / "data" / r.json()["dir"]
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["home.json", "service_groups.json"])
+        self.assertEqual((out / "home.json").read_text(), '{"order": ["x"]}')
+        self.assertEqual(c.post("/api/admin/home-backup").status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

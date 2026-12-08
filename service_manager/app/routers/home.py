@@ -70,6 +70,23 @@ def _write(d: dict) -> None:
     registry._atomic_write_text(_FILE, json.dumps(d, ensure_ascii=False, indent=2))
 
 
+@router.post("/api/admin/home-backup")
+def backup_home(_: models.User = Depends(require_portal_admin)):
+    """A copy of the cover's arrangement (home.json, service_groups.json) in data/_backups, made before
+    a change that rewrites much of it at once (Manage → Default → "Same as my sidebar")."""
+    import shutil
+    from datetime import datetime
+    out = config.DATA_ROOT / "_backups" / f"home-{datetime.now():%Y%m%d-%H%M%S-%f}"
+    out.mkdir(parents=True, exist_ok=True)
+    kept = []
+    for name in ("home.json", "service_groups.json"):
+        src = config.DATA_ROOT / "_portal" / name
+        if src.is_file():
+            shutil.copy2(src, out / name)
+            kept.append(name)
+    return {"dir": f"_backups/{out.name}", "files": kept}
+
+
 @router.get("/api/admin/home")
 def get_home(_: models.User = Depends(require_portal_admin)):
     return _read()

@@ -7,6 +7,8 @@ inbox deletes it (a note to the rack bin, 30 days; a record the way the service 
 - note files no note uses (the note service's /api/files/unused): one candidate a note (or the old
   shared files/), named by its files, so a new unused file asks again. target file_delete; a yes moves
   them to notes/.bin/files/<date>/, nothing is erased.
+- slide files (pptx, odp …) in notes with no PDF yet (/api/files/slides): one notice a project,
+  target note (a yes leaves the list as a note); nothing is converted.
 - rack records (every rack service of each share set): a record none of whose name fields holds a value,
   in a list where other records do use them. A manifest may say otherwise with capabilities.tidy:
   false (leave the service alone) or {list: [field, ...]}. target record_delete.
@@ -159,7 +161,24 @@ async def sweep(app, dry_run: bool = False) -> list:
 
 
 async def _notes_and_files(c, proj) -> list:
-    return await _notes(c, proj) + await _files(c, proj)
+    return await _notes(c, proj) + await _files(c, proj) + await _slides(c, proj)
+
+
+async def _slides(c, proj) -> list:
+    """Slide files (pptx, odp …) kept in notes but not shown: a note draws only a PDF, so each waits
+    to be saved as one (note /api/files/slides). One candidate a project, asked again when the list
+    changes; it only tells — a yes leaves a note listing them, nothing is converted or deleted."""
+    r = await c.get(f"/pp/note/{proj}/api/files/slides")
+    files = (r.json().get("files") or []) if r.status_code == 200 else []
+    if not files:
+        return []
+    where = sorted(f"{f.get('note') or 'files'}/{f.get('name')}" for f in files)
+    return [{"id": cand_id("slides", proj, *where), "target": "note", "service": "note", "project": proj,
+             "reason": f"PDF로 바꿔야 할 슬라이드 {len(files)}개",
+             "title": f"PDF로 바꿔야 할 슬라이드 {len(files)}개", "destProj": proj,
+             "body": "노트는 PDF만 슬라이드로 보여 줍니다. 아래 파일을 PDF로 저장해 같은 노트에 넣어 주세요.\n\n"
+                     + "\n".join(f"- {w}" for w in where) + "\n",
+             "remark": "알림입니다. 승인하면 이 목록을 노트로 남기고, 파일은 바꾸거나 지우지 않습니다."}]
 
 
 async def _files(c, proj) -> list:

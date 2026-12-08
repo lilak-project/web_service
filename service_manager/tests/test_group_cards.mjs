@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { afterFailedRefresh, cardKey, firstFour, holdsSel, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { afterFailedRefresh, cardKey, hiddenInLayout, firstFour, holdsSel, moveInSets, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -55,3 +55,33 @@ console.log('no-project cards ok')
 // a failed refresh keeps the cards already shown (atomx: the bar fell to "@live" alone after a restart)
 assert.deepEqual(afterFailedRefresh([note, jb]), [note, jb])
 assert.deepEqual(afterFailedRefresh(null), [])
+
+// a card as a linked group's member, and moving it between linked groups (sets)
+assert.deepEqual(setMember(nlm), ['note', 'lm'])
+assert.deepEqual(setMember({ name: 'hv' }), ['hv', ''])
+assert.deepEqual(setMember(jb), ['jobboard', 'jobboard'])
+assert.equal(setMember(flow), null)            // no main project: cannot join
+assert.equal(setMember(links), null)
+const S = [{ name: 'a', members: { note: 'x', hv: '' } }, { name: 'b', members: { note: 'lm' } }]
+let r = moveInSets(S, ['note', 'lm'], 'a')      // into a: pushes a's note project out, leaves b
+assert.deepEqual(r.sets, [{ name: 'a', members: { note: 'lm', hv: '' } }, { name: 'b', members: {} }])
+assert.equal(r.pushed, 'x')
+r = moveInSets(S, ['hv', ''], null)            // out of every set
+assert.deepEqual(r.sets[0].members, { note: 'x' }); assert.equal(r.pushed, null)
+assert.deepEqual(S[0].members, { note: 'x', hv: '' })   // the input is not touched
+
+// a plain user's group page: the share-sets 403 is an empty list, not a red toast; other failures still show
+assert.deepEqual(setsRefused({ response: { status: 403 } }), { sets: [] })
+assert.equal(setsRefused({ response: { status: 500 } }), null)
+assert.equal(setsRefused(new Error('net')), null)
+console.log('share-sets 403 ok')
+
+// "Same as my sidebar" carries what the manager sees, not just their own hidden list (review 2026-12-08):
+// a special card never shown stays hidden, a set's hidden service stays hidden, one hidden by hand is hidden.
+const L = { hidden: ['elog'], shown: ['@prev'] }
+assert.equal(hiddenInLayout(L, '@inbox', true, true), true)       // never shown: stays off
+assert.equal(hiddenInLayout(L, '@prev', true, true), false)       // shown by the manager
+assert.equal(hiddenInLayout(L, 'inbox', true, false), true)       // a set keeps it off the cover
+assert.equal(hiddenInLayout(L, 'elog', false, false), true)       // hidden by hand
+assert.equal(hiddenInLayout(L, 'note', false, false), false)
+console.log('copy-to-default hidden ok')

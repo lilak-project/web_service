@@ -17,7 +17,8 @@ let cache = null
 const users = (fresh) => (fresh || !cache ? (cache = launcher.get('/admin/users').then((r) => r.data || [])) : cache)
   .catch((e) => { cache = null; throw e })
 
-export default function AdminEditor({ scopes, setKey, boxed = false }) {
+// stack: one "Admins" label down the whole block, the people and Add one under another beside it.
+export default function AdminEditor({ scopes, setKey, boxed = false, stack = false }) {
   const [list, setList] = useState(null)
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
@@ -59,11 +60,7 @@ export default function AdminEditor({ scopes, setKey, boxed = false }) {
   if (denied) return null
   if (!list) return <Row className="sub">{err || '…'}</Row>
   // The RACK field grid, like every other panel: a label column, then the value.
-  return (
-    <div className={FIELD_CARD_CLASS}>
-      {/* One line per person: the label column names the first only. */}
-      {(() => {
-        const lines = [
+  const lines = [
           ...admins.map(({ u, n }) => (
             <>
               <span style={fieldChip}>{u.username}</span>
@@ -77,12 +74,10 @@ export default function AdminEditor({ scopes, setKey, boxed = false }) {
             <><span style={fieldChip}>{u.username}</span><span style={fieldMuted}>{tr('p_adm_via', via.join(', '))}</span></>
           )),
           ...managers.map((m) => <><span style={fieldChip}>{m}</span><span style={fieldMuted}>{tr('p_adm_manager_all')}</span></>),
-        ]
-        return (lines.length ? lines : [<span style={fieldMuted}>—</span>]).map((line, i) => (
-          <Field key={i} label={i === 0 ? tr('p_adm_title') : ''}>{line}</Field>
-        ))
-      })()}
-      <Field label={tr('p_adm_add_label')}>
+  ]
+  const people = lines.length ? lines : [<span style={fieldMuted}>—</span>]
+  const add = (
+    <>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('p_adm_add')} aria-label={tr('p_adm_add')}
           // Enter adds the one person the search narrowed to.
           onKeyDown={(e) => { if (e.key === 'Enter' && candidates.length === 1 && !busy) { e.preventDefault(); set(candidates[0].u, true) } }}
@@ -95,7 +90,23 @@ export default function AdminEditor({ scopes, setKey, boxed = false }) {
         ))}
         {words && !candidates.length && <span style={fieldMuted}>{tr('p_adm_none')}</span>}
         {err && <Pill tone="bad">{err}</Pill>}
-      </Field>
+    </>
+  )
+  const LINE = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minHeight: 30 }
+  if (stack) return (
+    <div className={`${FIELD_CARD_CLASS} adm-stack`}>
+      <span>{tr('p_adm_title')}</span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+        {people.map((line, i) => <div key={i} style={LINE}>{line}</div>)}
+        <div style={LINE}>{add}</div>
+      </div>
+    </div>
+  )
+  return (
+    <div className={FIELD_CARD_CLASS}>
+      {/* One line per person: the label column names the first only. */}
+      {people.map((line, i) => <Field key={i} label={i === 0 ? tr('p_adm_title') : ''}>{line}</Field>)}
+      <Field label={tr('p_adm_add_label')}>{add}</Field>
     </div>
   )
 }

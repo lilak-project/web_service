@@ -49,9 +49,10 @@ def _schema(required=(), **props):
 
 _STR = {"type": "string"}
 # As the inbox makes them (lilak_rack/inbox/src-lilak/inbox.jsx ACTIVITY, UPDATABLE; def.jsx KINDS).
-ACTIVITY = ("name", "kind", "start", "startTime", "end", "endTime", "place", "link", "comment")
+ACTIVITY = ("name", "kind", "start", "startTime", "end", "endTime", "place", "link", "comment",
+            "parent", "session", "speaker", "affiliation")          # the last four: a 발표's (inbox INNER)
 UPDATABLE = ACTIVITY + ("tripKind", "tripStart", "tripEnd", "role", "title", "host", "talkDate", "talkTime")
-KINDS = ("학회", "워크샵", "학술미팅", "연구출장", "미팅", "세미나", "강연", "교육", "실험", "보고서", "제안서", "기타", "행사")
+KINDS = ("학회", "워크샵", "학술미팅", "연구출장", "미팅", "세미나", "강연", "교육", "발표", "실험", "보고서", "제안서", "PAC", "기타", "행사")
 def _rack() -> tuple:
     """The services built on the rack store (rackstore's /api/data): a `rack`
     manifest, or one whose records wear tags. Read from the manifests, so a
@@ -234,11 +235,11 @@ TOOLS = [
                             kind={"type": "string", "enum": ["bug", "recommendation", "inquiry", "local"]})},
     {"name": "make_set", "write": True,
      "description": "Start a project's share set: a new set `name` made from a template (jobboard, manage, "
-                    "lilak flow, analysis; each keeps its own services off the portal's cover), one project per service (named `project`, else the set's name), as on the portal's "
+                    "lilak flow, analysis, conference; each keeps its own services off the portal's cover), one project per service (named `project`, else the set's name), as on the portal's "
                     "share-set screen; a manager's or project admin's token. Only a new set: an existing name is "
                     "refused. The new set is outside this connection's reach until a person widens a token to it; "
                     "the answer's `next` says how, to pass on to them word for word.",
-     "inputSchema": _schema(["template", "name"], template={"type": "string", "enum": ["jobboard", "manage", "lilak flow", "analysis"]},
+     "inputSchema": _schema(["template", "name"], template={"type": "string", "enum": ["jobboard", "manage", "lilak flow", "analysis", "conference"]},
                             name=_STR, project=_STR)},
     {"name": "add_note", "write": True,
      "description": "Create a note dated today. Tags are `#tag` words in the body. Returns its id and version. "
@@ -363,7 +364,9 @@ TOOLS = [
      "description": "Propose a calendar activity for the owner to approve in the inbox; nothing is "
                     "made until they do. New: name and start (YYYY-MM-DD) are required. To change an existing "
                     "activity, give match_id and only the fields that change. Times are HH:MM. "
-                    "start/end are the event's days; tripStart/tripEnd the trip's. `why` is shown beside it.",
+                    "start/end are the event's days; tripStart/tripEnd the trip's. `why` is shown beside it. "
+                    "Kind 발표 is one talk inside a larger event (a conference's, a PAC's): give parent = that "
+                    "event's activity record id (find it first), and session, speaker, affiliation.",
      "inputSchema": _schema(["why"], why=_STR, match_id=_STR, set=_SET, revise=_REVISE, reply=_REPLY,
                             **{k: ({"type": "string", "enum": list(KINDS)} if k == "kind" else _STR)
                                for k in UPDATABLE})},
@@ -657,7 +660,7 @@ async def _make_set(request, grant, args):
     tpl = next((t for t in _admin(await _self(request, grant, "GET", "/api/share-sets/templates"))
                 if t["name"] == args.get("template")), None)
     if not tpl or not tpl["services"]:
-        raise ToolError("template 은 jobboard, manage, lilak flow, analysis 중 하나이고, 이 포털에 그 서비스들이 있어야 합니다.")
+        raise ToolError("template 은 jobboard, manage, lilak flow, analysis, conference 중 하나이고, 이 포털에 그 서비스들이 있어야 합니다.")
     got = _admin(await _self(request, grant, "POST", "/api/share-sets/make",
                              json={"name": name, "services": tpl["services"], "project": str(args.get("project") or ""),
                                    "hidden": tpl.get("hidden", [])}))

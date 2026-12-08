@@ -10,7 +10,7 @@ import ServiceSingle from './ServiceSingle'
 import { copyText } from './copyText'
 import { notify } from './settingsMsg'
 import Tile from './ServiceTile'
-import { cardKey } from './groupcards'
+import { cardKey, setsRefused } from './groupcards'
 
 /**
  * RackView — the rack services (the ones built on racklist): which band each
@@ -54,11 +54,37 @@ function SetName({ name, readOnly, onSave }) {
   )
 }
 
+/** The picked card's project: its name (kept on Enter or Update) and whether it is on the cover.
+ *  `hidden` null: no switch for this card. Nothing picked: the row is there, all of it off. */
+function ProjName({ card, readOnly, onSave, hidden, onHide }) {
+  const [v, setV] = useState(card?.name || '')
+  const canName = !readOnly && !!card?.proj
+  const ok = canName && !!v.trim() && v.trim() !== card.name
+  const save = () => { if (ok) onSave(v.trim()) }
+  const sw = !readOnly && hidden != null && !!onHide
+  return (
+    <span style={{ display: 'flex', gap: 6, alignItems: 'center', minWidth: 0 }}>
+      <input value={v} disabled={!canName} placeholder={card ? '' : tr('p_sg_pick_one')} onChange={(e) => setV(e.target.value)} style={{ flex: 1, minWidth: 0 }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} />
+      {!readOnly && <>
+        <button type="button" disabled={!ok} onClick={save}>{tr('p_update')}</button>
+        <button type="button" disabled={!sw || hidden} onClick={() => onHide(true)}>{tr('p_hide')}</button>
+        <button type="button" disabled={!sw || !hidden} onClick={() => onHide(false)}>{tr('p_show')}</button>
+      </>}
+    </span>
+  )
+}
+
 function Swatch({ color }) {
   return <span style={{ width: 10, height: 10, flex: 'none', background: color || 'var(--dock-border-strong)' }} />
 }
 
-export default function RackView({ tab, look = 'rack', cards: allCards, bands = [], onGo, onManage, onChanged, onHideCards, readOnly = false, iconFor, onlySet, sideGroups = [] }) {
+export default function RackView({ tab, look = 'rack', cards: allCards, bands = [], onGo, onManage, onChanged, onHideCards, readOnly = false, iconFor, onlySet, onlyGroup, onHideGroup, own = false, sideGroups = [], onRenameGroup, onDeleteGroup }) {
+  // onlyGroup: a sidebar group's id — only its panel, numbered as Service groups numbers it (a group's
+  // page in Manage sidebar shows it). onHideGroup(id, hidden): that page's Visibility row.
+  const single = !!(onlySet || onlyGroup)
+  // own: one's own sidebar (Manage sidebar → My sidebar): a group that is no set is this account's copy.
+  const ownOf = (g) => !!(g.personal || own)
   // sideGroups: the sidebar's groups in its order (not No group): the sets' panels stand in that order,
   // and a group that is no set is listed with them, unlinked, and may become one (Link projects).
   // onlySet: a set's id or name — only that set's panel (a set group's page shows it), the same parts as here.
@@ -110,16 +136,15 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   const [msg, setMsg] = useState(null)        // { tone, text }
   const take = (d) => { setSets(d.sets || []); setStored(!!d.stored); setDirty(false) }
   useEffect(() => {
-    launcher.get('/share-sets').then((r) => take(r.data)).catch((e) => setMsg({ tone: 'bad', text: errText(e) }))
+    launcher.get('/share-sets').then((r) => take(r.data))
+      .catch((e) => { const none = setsRefused(e); if (none) take(none); else setMsg({ tone: 'bad', text: errText(e) }) })
   }, [])
 
   // A set made from a template in one go: the projects it lacks are made, then joined.
   const [tpls, setTpls] = useState([])
-  const [mk, setMk] = useState({ tpl: 0, name: '', hide: null })   // hide: services ticked, null = default
-  // Ticked to start hidden: a service whose cards this account already hides, all of them (the inbox, say).
-  // Ticked to start with: what the template keeps off the cover. Saved in the set (its `hidden`), and the
-  // cover follows it; the set's own row below changes it later.
-  const hideSet = mk.hide ?? new Set(tpls[mk.tpl]?.hidden || [])
+  const [mk, setMk] = useState({ tpl: 0, name: '' })
+  // What the template keeps off the cover, as it is saved: the group's own Hide/Show changes it later.
+  const hideSet = new Set(tpls[mk.tpl]?.hidden || [])
   const loadTpls = () => launcher.get('/share-sets/templates').then((r) => setTpls(r.data || [])).catch(() => {})
   useEffect(() => { loadTpls() }, [sets])   // eslint-disable-line react-hooks/exhaustive-deps
   // A set's shape kept as a template (a manager's): { i, name } while its name is being asked for.
@@ -135,7 +160,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   const [tplDel, setTplDel] = useState(false)
   const delTpl = async (t) => {
     setTplDel(false)
-    try { await launcher.delete(`/share-sets/templates/${encodeURIComponent(t.name)}`); setMk((m) => ({ ...m, tpl: 0, hide: null })); loadTpls() }
+    try { await launcher.delete(`/share-sets/templates/${encodeURIComponent(t.name)}`); setMk((m) => ({ ...m, tpl: 0 })); loadTpls() }
     catch (e) { notify(errText(e), 'bad') }
   }
   // The set just made: scrolled to, and its title bar blinks once.
@@ -159,7 +184,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       const hide = t.services.filter((v) => hideSet.has(v)).map((v) => `${v}/${project}`)
       if (hide.length) onHideCards?.(hide)
       setMsg({ tone: 'ok', text: tr('p_share_made', name, r.data.made.length, r.data.joined.length) })
-      setMk({ ...mk, name: '', hide: null })
+      setMk({ ...mk, name: '' })
       setFlash(name)
       onChanged?.()
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
@@ -203,7 +228,12 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   const cards = services.flatMap((s) => (s.multi_project ? (projects[s.name] || [])
     .map((p) => ({ key: `${s.name}/${p.name}`, svc: s.name, proj: p.name, name: p.label || p.name, color: s.color }))
     : [{ key: s.name, svc: s.name, proj: '', name: label(s.name), color: s.color }]))
-  const outside = cards.filter((c) => setOf(c.svc, c.proj) < 0)
+  // No group: in no set and in no sidebar group. A group's project card holds its project; a
+  // service's own card (not split into projects) holds the whole service, every project of it.
+  const grouped = new Set(sideGroups.filter((g) => !g.loose).flatMap((g) => g.members || [])
+    .map((k) => (allCards || []).find((x) => cardKey(x) === k)).filter(Boolean)
+    .map((x) => (x.project_card ? `${x.name}/${x.project_card}` : x.name)))
+  const outside = cards.filter((c) => setOf(c.svc, c.proj) < 0 && !grouped.has(`${c.svc}/${c.proj}`) && !grouped.has(c.svc))
   const [picked, setPicked] = useState(() => new Set())
   const pickedCards = cards.filter((c) => picked.has(c.key))
   // A set holds one project per service: a link to that service needs one place.
@@ -239,10 +269,8 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     </div>
   )
   const zoneStyle = (at) => (over === at ? { outline: '2px solid var(--dock-info-text)', outlineOffset: -1 } : undefined)
-  // A card's name is changed on the card: click the name, type, Enter (Esc drops it). The folder id stays.
-  const [naming, setNaming] = useState(null)       // { key, v }
+  // A card's name is changed in its panel's project row (ProjName). The folder id stays.
   const rename = async (c, v) => {
-    setNaming(null)
     if (!v.trim() || v.trim() === c.name) return
     try { await launcher.put(`/services/${c.svc}/projects/${c.proj}/name`, { name: v.trim() }); loadProjects(c.svc); onChanged?.() }
     catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
@@ -262,20 +290,20 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   }
   const card = (c, to) => {                          // to: the name it would get (Unify names preview)
     const on = picked.has(c.key)
-    const typing = naming?.key === c.key
     return (
       // Not a <button>: Firefox will not drag one.
-      <div key={c.key} role="button" tabIndex={0} aria-pressed={on} draggable={!typing} onClick={() => typing || toggle(c.key)}
-        onKeyDown={(e) => { if (typing) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(c.key) } }}
+      <div key={c.key} role="button" tabIndex={0} aria-pressed={on} draggable onClick={() => toggle(c.key)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(c.key) } }}
         onDragStart={(e) => {
           dragged.current = on ? pickedCards : [c]
           e.dataTransfer.effectAllowed = 'move'
           e.dataTransfer.setData('text/plain', c.name)
         }}
         onDragEnd={() => { dragged.current = []; setOver(null) }}
-        style={{ display: 'flex', alignItems: 'stretch', textAlign: 'left', padding: 0, minWidth: 130, cursor: 'grab',
-          font: 'inherit', color: 'var(--dock-text-primary)',
-          border: `1px solid ${on ? 'var(--dock-info-text)' : 'var(--dock-border-default)'}`,
+        // One size for every card, in the panel's grid: the name is cut, not the card stretched.
+        style={{ display: 'flex', alignItems: 'stretch', textAlign: 'left', padding: 0, minWidth: 0, height: 46, boxSizing: 'border-box', cursor: 'grab',
+          font: 'inherit', color: 'var(--dock-text-primary)', overflow: 'hidden',
+          border: `1px solid ${on ? 'var(--dock-info-text)' : 'var(--dock-border-strong)'}`,
           boxShadow: on ? 'inset 0 0 0 1px var(--dock-info-text)' : 'none',
           background: on ? 'var(--dock-info-bg)' : 'var(--dock-surface)' }}>
         <span style={{ width: 5, flex: 'none', background: c.color || 'var(--dock-border-strong)' }} />
@@ -284,24 +312,11 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
           <Icon name={iconFor ? iconFor(c.svc, byName[c.svc]?.icon) : (byName[c.svc]?.icon || 'circle')} size={16}
             color={c.color || 'var(--dock-text-secondary)'} />
         </span>
-        <span style={{ display: 'flex', flexDirection: 'column', padding: '4px 10px 4px 8px', lineHeight: 1.35 }}>
-          <span style={{ color: 'var(--dock-text-secondary)', fontSize: 'var(--fs-small)' }}>{label(c.svc)}</span>
+        <span style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '4px 10px 4px 8px', lineHeight: 1.35, minWidth: 0, whiteSpace: 'nowrap' }}>
+          <span style={{ color: 'var(--dock-text-secondary)', fontSize: 'var(--fs-small)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label(c.svc)}</span>
           {to !== undefined && to !== c.name
             ? <span><s style={{ color: 'var(--dock-text-secondary)' }}>{c.name}</s> → <b style={{ fontWeight: 600 }}>{to}</b></span>
-            : typing
-            // Drawn in the name's own place and size (its width taken when the edit began, the
-            // edge inside): the card does not change size while you type.
-            ? <input autoFocus value={naming.v} aria-label={label(c.svc)}
-                style={{ display: 'block', width: naming.w, height: naming.h, minHeight: 0, minWidth: 0, boxSizing: 'border-box', margin: 0, padding: '0 2px',
-                  font: 'inherit', lineHeight: 'inherit', color: 'inherit', background: 'var(--dock-surface)',
-                  border: 0, outline: 'none', boxShadow: 'inset 0 0 0 1px var(--dock-info-text)', borderRadius: 0 }}
-                onDoubleClick={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => setNaming({ key: c.key, v: e.target.value })}
-                onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.currentTarget.dataset.cancel = '1'; rename(c, naming.v) } if (e.key === 'Escape') { e.currentTarget.dataset.cancel = '1'; setNaming(null) } }}
-                onBlur={(e) => e.currentTarget.dataset.cancel || rename(c, naming.v)} />
-            : <span title={readOnly || !c.proj ? undefined : tr('p_share_click_rename')} style={readOnly || !c.proj ? undefined : { cursor: 'text' }}
-                onDoubleClick={readOnly || !c.proj ? undefined : (e) => { e.stopPropagation(); setNaming({ key: c.key, v: c.name, w: e.currentTarget.getBoundingClientRect().width, h: e.currentTarget.getBoundingClientRect().height }) }}>{c.name}</span>}
+            : <span title={c.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</span>}
         </span>
       </div>
     )
@@ -334,7 +349,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     : msg || (picked.size ? { text: tr('p_share_picked', picked.size) } : { tone: 'hint', text: tr('p_share_pick_hint') })
   // One list with the sidebar: its groups in its order, a set's panel where its group stands and a
   // group that is no set as an unlinked panel; a set with no group in sight (hidden, just added) after.
-  const entries = (() => {
+  const allEntries = (() => {
     if (onlySet) return (sets || []).map((_, i) => ({ i }))
     const out = [], used = new Set()
     for (const g of sideGroups) {
@@ -346,6 +361,18 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     }
     ;(sets || []).forEach((_, i) => { if (!used.has(i)) out.push({ i }) })
     return out
+  })().map((e, n) => ({ ...e, n }))
+  // A set's group is held by its set's id once found: renaming it in its Name box must not lose the panel.
+  const pinned = useRef(null)
+  const entries = !onlyGroup ? allEntries : (() => {
+    const g = sideGroups.find((x) => x.id === onlyGroup)
+    if (pinned.current == null && g?.share_set) {
+      const i = (sets || []).findIndex((s) => s.name === g.share_set)
+      if (i >= 0) pinned.current = sets[i].id ?? `#${i}`
+    }
+    if (pinned.current != null) return allEntries.filter((e) => e.i != null && (sets[e.i].id ?? `#${e.i}`) === pinned.current)
+    const hit = allEntries.filter((e) => e.g?.id === onlyGroup)
+    return hit.length ? hit : g && !g.share_set ? [{ g, n: allEntries.length }] : []
   })()
   // The shared groups as stored: only one of those can be linked (an account's own copy in its
   // layout gives way to the set's group by itself, ProjectsPage's fixedIds).
@@ -381,37 +408,132 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       setMsg({ tone: 'ok', text: tr('p_sg_linked', name) })
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
   }
-  const plainGroup = (g) => {
+  // ── One panel for every group, linked (a set) or not: 1 name, 2 project name, 3 cards, 4 MCP, 5 admins.
+  // A plain group's cards are the sidebar's; a linked group's are its set's projects.
+  const plainCards = (g) => (g.members || []).map((k) => (allCards || []).find((x) => cardKey(x) === k)).filter(Boolean)
+    .map((c) => {
+      const proj = c.project_card || (c.multi_project ? (c.link_project || c.entry_project || '') : '')
+      return { key: cardKey(c), svc: c.name, proj, name: c.project_card ? (c.label || c.name) : label(c.name), color: c.color,
+        whole: !c.project_card, hidden: !!c.hidden }
+    })
+  // The one card picked in this panel, or none (the project row works on it).
+  const oneOf = (list) => { const p = list.filter((c) => picked.has(c.key)); return p.length === 1 ? p[0] : null }
+  const [delAsk, setDelAsk] = useState(null)      // the panel key whose Delete is being asked
+  const renameGroup = async (g, v) => {
+    try {
+      if (ownOf(g)) await onRenameGroup?.(g.id, v)
+      else await launcher.put(`/admin/service-groups/${g.id}`, { name: v })
+      onChanged?.()
+    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
+  }
+  const hideService = async (svc, h) => {
+    try { await launcher.put('/admin/home-service', { name: svc, hidden: h }); onChanged?.() }
+    catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
+  }
+  const GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(176px, 1fr))', gap: 8, height: 'auto', paddingTop: 8, paddingBottom: 8 }
+  // 2) [project name] [Update] [Hide] [Show]: lit by one picked card. Hide/Show: only the one that changes something.
+  const projRow = (one, hidden, onHide) => (
+    <Row className="cols" style={TWO}>
+      <span className="sub">{tr('p_sg_proj_name')}</span>
+      <ProjName key={one?.key || ''} card={one} readOnly={readOnly} onSave={(v) => rename(one, v)}
+        hidden={hidden} onHide={onHide} />
+    </Row>
+  )
+  // Delete asks which. A linked group: only the link (its sidebar group stays, unlinked); another
+  // shared group: only the group (its cards go to No group); a personal one: only that. A manager also
+  // gets "the group and its projects": the server's plan (GET …/delete-all) is shown in the panel, and
+  // POST …/delete-all archives its projects (Settings → Archive), drops its set and the group.
+  const [plan, setPlan] = useState(null)          // { k, …the server's plan }
+  const askDel = async (k, gid) => {
+    setDelAsk(k); setPlan(null)
+    if (!gid || readOnly) return
+    try { setPlan({ k, ...(await launcher.get(`/admin/service-groups/${gid}/delete-all`)).data }) } catch { /* not a stored group */ }
+  }
+  const archiveAll = async () => {
+    const p = plan
+    setDelAsk(null); setPlan(null)
+    try {
+      const r = (await launcher.post(`/admin/service-groups/${p.id}/delete-all`, { name: p.group })).data
+      for (const v of new Set(p.projects.map((x) => x.service))) loadProjects(v)
+      launcher.get('/share-sets').then((x) => take(x.data)).catch(() => {})
+      loadShared(); onChanged?.()
+      setMsg({ tone: 'ok', text: tr('p_gdel_done', r.archived.length) })
+    } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
+  }
+  // The title bar's Delete: [first choice] [group + projects to the archive] [Cancel].
+  const delButtons = (k, gid, first, go) => (delAsk === k
+    ? <>
+        <button type="button" onClick={() => { setDelAsk(null); setPlan(null); go() }}>{first}</button>
+        {plan?.k === k && <button type="button" disabled={dirty} title={dirty ? tr('p_share_tok_save_first') : undefined}
+          onClick={archiveAll}>{tr('p_sg_delete_all', plan.projects.length)}</button>}
+        <button type="button" onClick={() => { setDelAsk(null); setPlan(null) }}>{tr('p_cancel')}</button>
+      </>
+    : <button type="button" onClick={() => askDel(k, gid)}>{tr('p_share_delete_set')}</button>)
+  // What "the group and its projects" takes, under the title while it is asked.
+  const planRow = (k) => plan?.k === k && delAsk === k && (
+    <Row className="sub" style={{ display: 'block', height: 'auto', paddingTop: 6, paddingBottom: 6, whiteSpace: 'normal', background: 'var(--dock-warning-bg, var(--dock-info-bg))' }}>
+      <div>{plan.projects.length ? tr('p_gdel_projects', plan.projects.length) : tr('p_gdel_none')}</div>
+      {plan.projects.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, margin: '4px 0' }}>
+        {plan.projects.map((x) => <span key={`${x.service}/${x.project}`} style={fieldChip}>{x.service}/{x.project}{x.main ? ` · ${tr('p_gdel_main')}` : ''}</span>)}
+      </div>}
+      {plan.kept.length > 0 && <div>{tr('p_gdel_kept', plan.kept.join(', '))}</div>}
+      {plan.projects.some((x) => x.main) && <div>{tr('p_gdel_main_hint')}</div>}
+      {plan.projects.some((x) => x.synced) && <div>{tr('p_gdel_synced')}</div>}
+      {plan.tokens.length > 0 && <div>{tr('p_gdel_tokens', plan.tokens.join(', '))}</div>}
+      <div>{tr('p_gdel_restore_hint')}</div>
+    </Row>
+  )
+  // The group page's own row: shown or hidden in the sidebar.
+  const hideRow = (g) => onHideGroup && g && (
+    <Row className="cols" style={TWO}>
+      <span className="sub">{tr('p_my_hidden')}</span>
+      <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <button type="button" disabled={!!g.hidden} onClick={() => onHideGroup(g.id, true)}>{tr('p_hide')}</button>
+        <button type="button" disabled={!g.hidden} onClick={() => onHideGroup(g.id, false)}>{tr('p_show')}</button>
+      </span>
+    </Row>
+  )
+  const plainGroup = (g, n) => {
     const mine = shared.find((x) => x.id === g.id && !x.share_set)   // the stored group, when it is one
-    const cardsOf = (g.members || []).map((k) => (allCards || []).find((x) => cardKey(x) === k)).filter(Boolean)
+    const list = plainCards(g)
+    const one = oneOf(list)
     const ask = linking === g.id && mine && linkOf(mine)
+    const scopes = Object.entries(linkOf(g).members).map(([svc, proj]) => ({ svc, proj }))
     return (
-      <Panel key={`g:${g.id}`} title={g.label || g.name} hint={tr('p_sg_unlinked')} bare fold data-set-name={g.name}>
-        <Row className="sub">{tr('p_sg_unlinked_explain')}</Row>
-        <Row style={{ flexWrap: 'wrap', gap: 10, height: 'auto', paddingTop: 6, paddingBottom: 6 }}>
-          {cardsOf.length ? cardsOf.map((c) => (
-            <span key={cardKey(c)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Tile small icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} look={lookOf(c)} />
-              {c.label || c.name}
-            </span>
-          )) : <span className="sub">{tr('p_share_empty')}</span>}
+      <Panel key={`g:${g.id}`} title={`${n}. ${g.label || g.name}`} hint={tr('p_sg_unlinked')} bare fold data-set-name={g.name}
+        className="rk-setp rk-grp"
+        right={(!readOnly || ownOf(g)) && <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {delButtons(`g:${g.id}`, !ownOf(g) && g.id, tr(ownOf(g) ? 'p_sg_delete_yes' : 'p_sg_group_only'), () => onDeleteGroup?.(g.id))}
+        </span>}>
+        {planRow(`g:${g.id}`)}
+        <Row className="cols" style={TWO}>
+          <span className="sub">{tr('p_share_name')}</span>
+          <SetName name={g.label || g.name} readOnly={ownOf(g) ? !onRenameGroup : readOnly} onSave={(v) => renameGroup(g, v)} />
         </Row>
-        {!readOnly && (ask ? (
-          <Row style={{ background: 'var(--dock-info-bg)', flexWrap: 'wrap', gap: 6, height: 'auto', paddingTop: 6, paddingBottom: 6 }}>
+        {hideRow(g)}
+        {/* A plain group's Hide/Show is the service's card on the cover; a project card has no such switch here. */}
+        {projRow(one, one?.whole ? one.hidden : null, one?.whole ? (h) => hideService(one.svc, h) : null)}
+        <Row style={GRID}>{list.length ? list.map((c) => card(c)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>
+        <Row className="cols" style={TWO}>
+          <span className="sub">{tr('p_share_mcp')}</span>
+          <div className="sub" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, whiteSpace: 'normal' }}>
+          {ask ? <>
             <span style={{ flex: '1 1 320px' }}>
               {tr('p_sg_link_ask', g.name, Object.keys(ask.members).length)}
               {ask.skipped.length > 0 && <> {tr('p_sg_link_skipped', ask.skipped.join(', '))}</>}
             </span>
             <button type="button" disabled={!Object.keys(ask.members).length} onClick={() => link(mine)}>{tr('p_sg_link_yes')}</button>
             <button type="button" onClick={() => setLinking(null)}>{tr('p_cancel')}</button>
-          </Row>
-        ) : (
-          <Row>
-            <span className="sub" style={{ flex: 1 }}>{mine ? '' : tr('p_sg_link_personal')}</span>
-            <button type="button" disabled={!mine || dirty} title={dirty ? tr('p_share_tok_save_first') : undefined}
-              onClick={() => setLinking(g.id)}>{tr('p_sg_link')}</button>
-          </Row>
-        ))}
+          </> : <>
+            {/* Tokens are bound to a linked group: this one gets them once its projects are linked. */}
+            <span style={{ flex: 1 }}>{mine ? tr('p_sg_mcp_link_first') : tr('p_sg_link_personal')}</span>
+            {!readOnly && <button type="button" disabled={!mine || dirty} title={dirty ? tr('p_share_tok_save_first') : undefined}
+              onClick={() => setLinking(g.id)}>{tr('p_sg_link')}</button>}
+            {!readOnly && <button type="button" title={tr('p_share_mcp_go')} onClick={() => goMcp()}>{tr('p_share_mcp')}</button>}
+          </>}
+          </div>
+        </Row>
+        {!readOnly && scopes.length > 0 && <AdminEditor stack key={`g:${g.id}:${scopes.length}`} scopes={scopes} />}
       </Panel>
     )
   }
@@ -419,8 +541,8 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   const onlyId = useRef(null)          // onlySet's set, held by id once found (see the sets' map)
   // In a group's settings (onlySet) nothing is put above the panel — the page must not move under the
   // pointer. A save says nothing; a problem goes to the page's own status line at its foot.
-  useEffect(() => { if (onlySet && msg && msg.tone === 'bad') notify(msg.text, 'bad') }, [msg])   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (onlySet && twoOfOne) notify(tr('p_share_two_of_one'), 'warn') }, [twoOfOne])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (single && msg && msg.tone === 'bad') notify(msg.text, 'bad') }, [msg])   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (single && twoOfOne) notify(tr('p_share_two_of_one'), 'warn') }, [twoOfOne])   // eslint-disable-line react-hooks/exhaustive-deps
   // The MCP page (Settings → MCP), with one token opened there when it is named.
   const goMcp = (id) => {
     try { if (id != null) sessionStorage.setItem('portal.mcpToken', String(id)) } catch { /* private window */ }
@@ -534,7 +656,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       })}
 
       {tab === 'sets' && <>
-      {!onlySet && <>
+      {!single && <>
       <Panel title={tr('p_share_sets')} hint={stored ? tr('p_share_stored') : tr('p_share_default')} bare
         right={(
           !readOnly && <span style={{ display: 'flex', gap: 6 }}>
@@ -558,19 +680,28 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
         </Row>
       </Panel>
 
-      <Panel title={tr('p_share_tpl')} bare>
+      <Panel title={tr('p_share_tpl')} bare
+        right={!readOnly && tpls[mk.tpl] && (tplDel
+          // The picked template; a built-in one cannot go (only a saved one, as before).
+          ? <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span className="hint">{tr('p_share_tpl_del_ask', tpls[mk.tpl].name)}</span>
+              <button type="button" onClick={() => delTpl(tpls[mk.tpl])}>{tr('p_share_tpl_del')}</button>
+              <button type="button" onClick={() => setTplDel(false)}>{tr('p_cancel')}</button>
+            </span>
+          : <button type="button" disabled={!tpls[mk.tpl].saved} title={tpls[mk.tpl].saved ? undefined : tr('p_share_tpl_builtin')}
+              onClick={() => setTplDel(true)}>{tr('p_share_tpl_del')}</button>)}>
         <Row className="sub">{tr('p_share_tpl_explain')}</Row>
         <Row style={{ gap: 6, flexWrap: 'wrap' }}>
           {/* Buttons, not a <select>: in the portal frame a native menu swallowed the next click. */}
           {tpls.map((t, k) => {
             const on = mk.tpl === k
-            // A tile like the set cards: picked = the same blue as a picked card. `set-plain` keeps the
+            // A tile like the group cards: picked = the same blue as a picked card. `set-plain` keeps the
             // panel's outlined-button rule off it.
             return (
-              <button key={k} type="button" className="set-plain" aria-pressed={on} onClick={() => setMk({ ...mk, tpl: k })}
+              <button key={k} type="button" className="set-plain" aria-pressed={on} onClick={() => { setTplDel(false); setMk({ ...mk, tpl: k }) }}
                 style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, padding: '5px 12px', minWidth: 120,
                   font: 'inherit', textAlign: 'left', cursor: 'pointer', color: 'var(--dock-text-primary)',
-                  border: `1px solid ${on ? 'var(--dock-info-text)' : 'var(--dock-border-default)'}`,
+                  border: `1px solid ${on ? 'var(--dock-info-text)' : 'var(--dock-border-strong)'}`,
                   boxShadow: on ? 'inset 0 0 0 1px var(--dock-info-text)' : 'none',
                   background: on ? 'var(--dock-info-bg)' : 'var(--dock-surface)' }}>
                 <span>{t.name}</span>
@@ -584,27 +715,10 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
             onChange={(e) => setMk({ ...mk, name: e.target.value })} />
           <button type="button" disabled={!tpls[mk.tpl] || dirty} title={dirty ? tr('p_share_tpl_save_first') : undefined} onClick={make}>{tr('p_share_tpl_make')}</button>
         </Row>
-        {tpls[mk.tpl] && (
+        {/* Named by the template but not on this portal: said, so a group made without it is not a surprise. */}
+        {(tpls[mk.tpl]?.missing || []).length > 0 && (
           <Row className="sub" style={{ flexWrap: 'wrap', gap: 6, height: 'auto', paddingTop: 6, paddingBottom: 6 }}>
-            {tpls[mk.tpl].services.map((v) => (
-              <label key={v} title={tr('p_share_tpl_hide_hint')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px',
-                border: '1px solid var(--dock-border-default)', background: hideSet.has(v) ? 'var(--dock-surface-sunken, transparent)' : 'var(--dock-surface)',
-                color: hideSet.has(v) ? 'var(--dock-text-tertiary, var(--dock-text-secondary))' : 'var(--dock-text-primary)', cursor: readOnly ? 'default' : 'pointer' }}>
-                {!readOnly && <input type="checkbox" checked={hideSet.has(v)}
-                  onChange={() => setMk((m) => { const n = new Set(m.hide ?? hideSet); if (n.has(v)) n.delete(v); else n.add(v); return { ...m, hide: n } })} />}
-                {label(v)}{hideSet.has(v) ? ` · ${tr('p_share_tpl_hidden')}` : ''}
-              </label>
-            ))}
-            {/* Named by the template but not on this portal: said, so a set made without it is not a surprise. */}
-            {/* A saved template (from a set) can go again; a built-in one cannot. */}
-            {tpls[mk.tpl].saved && !readOnly && (tplDel
-              ? <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginLeft: 'auto' }}>
-                  {tr('p_share_tpl_del_ask', tpls[mk.tpl].name)}
-                  <button type="button" onClick={() => delTpl(tpls[mk.tpl])}>{tr('p_share_tpl_del')}</button>
-                  <button type="button" onClick={() => setTplDel(false)}>{tr('p_cancel')}</button>
-                </span>
-              : <button type="button" style={{ marginLeft: 'auto' }} onClick={() => setTplDel(true)}>{tr('p_share_tpl_del')}</button>)}
-            {(tpls[mk.tpl].missing || []).map((v) => (
+            {tpls[mk.tpl].missing.map((v) => (
               <span key={v} title={tr('p_share_tpl_missing_hint')} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px',
                 border: '1px dashed var(--dock-border-strong)', color: 'var(--dock-text-secondary)' }}>
                 {v.replace(/_/g, ' ')} · {tr('p_share_tpl_missing')}
@@ -615,7 +729,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       </Panel>
       </>}
 
-      {entries.map((e) => (e.g ? plainGroup(e.g) : ((st, i) => {
+      {entries.map(({ n, ...e }) => (e.g ? plainGroup(e.g, n + 1) : ((st, i) => {
         // The set found first (by id or name) is held by its id: renaming it in its own Name box
         // must not lose the panel being typed in.
         if (onlySet) {
@@ -623,61 +737,22 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
           if (onlyId.current !== (st.id ?? `#${i}`)) return null
         }
         const inSet = cards.filter((c) => st.members?.[c.svc] === c.proj)
+        const one = oneOf(inSet)
         return (
-          zone(i, <Panel title={st.name} hint={tr('p_share_n', inSet.length)} bare fold style={zoneStyle(i)}
-            data-set-name={st.name} className={`rk-setp${flash === st.name ? ' set-flash' : ''}`}
-            right={(
+          zone(i, <Panel title={onlySet ? st.name : `${n + 1}. ${st.name}`} hint={tr('p_share_n', inSet.length)} bare fold style={zoneStyle(i)}
+            data-set-name={st.name} className={`rk-setp rk-grp${flash === st.name ? ' set-flash' : ''}`}
+            right={!readOnly && (
               <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 {/* The set's sidebar group follows it on its own (service_groups.sync_set_groups). */}
-                {!readOnly && <>
-                  <button type="button" disabled={!picked.size || twoOfOne} onClick={() => moveHere(i)}>{tr('p_share_move_here')}</button>
-                  {inSet.length > 0 && <button type="button" disabled={!st.name.trim()} title={tr('p_share_click_rename')}
-                    aria-pressed={unify === i} onClick={() => setUnify(unify === i ? null : i)}>{tr('p_share_name_all')}</button>}
-                  <button type="button" onClick={() => edit((s) => s.filter((_, k) => k !== i))}>{tr('p_share_delete_set')}</button>
-                  <button type="button" disabled={dirty || !st.name.trim()} title={dirty ? tr('p_share_tok_save_first') : tr('p_share_as_tpl_hint')}
-                    aria-pressed={asTpl?.i === i} onClick={() => setAsTpl(asTpl?.i === i ? null : { i, name: st.name })}>{tr('p_share_as_tpl')}</button>
-                </>}
-                {/* To the MCP page (a manager's); a new token is made from the tokens' own line below. */}
-                {!readOnly && <button type="button" title={tr('p_share_mcp_go')} onClick={() => goMcp()}>{tr('p_share_mcp')}</button>}
+                <button type="button" disabled={!picked.size || twoOfOne} onClick={() => moveHere(i)}>{tr('p_share_move_here')}</button>
+                {inSet.length > 0 && <button type="button" disabled={!st.name.trim()}
+                  aria-pressed={unify === i} onClick={() => setUnify(unify === i ? null : i)}>{tr('p_share_name_all')}</button>}
+                {delButtons(`s:${st.id || i}`, shared.find((x) => x.share_set === st.name)?.id, tr('p_sg_unlink_only'),
+                  () => edit((s) => s.filter((_, j) => j !== i)))}
+                <button type="button" disabled={dirty || !st.name.trim()} title={dirty ? tr('p_share_tok_save_first') : tr('p_share_as_tpl_hint')}
+                  aria-pressed={asTpl?.i === i} onClick={() => setAsTpl(asTpl?.i === i ? null : { i, name: st.name })}>{tr('p_share_as_tpl')}</button>
               </span>
             )}>
-            {Object.keys(st.members || {}).length > 0 && (
-              <Row className="sub" style={{ flexWrap: 'wrap', gap: 6, height: 'auto', paddingTop: 4, paddingBottom: 4 }}>
-                <span title={tr('p_share_hidden_hint')}>{tr('p_share_hidden')}</span>
-                {Object.keys(st.members).map((v) => {
-                  const hid = setHidden(st).has(v)
-                  return (
-                    <label key={v} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px',
-                      border: '1px solid var(--dock-border-default)', cursor: readOnly ? 'default' : 'pointer',
-                      color: hid ? 'var(--dock-text-tertiary, var(--dock-text-secondary))' : 'var(--dock-text-primary)' }}>
-                      {!readOnly && <input type="checkbox" checked={hid} onChange={() => edit((all) => {
-                        const n = setHidden(all[i]); if (n.has(v)) n.delete(v); else n.add(v)
-                        all[i].hidden = [...n].sort(); return all
-                      })} />}
-                      {label(v)}
-                    </label>
-                  )
-                })}
-              </Row>
-            )}
-            {mayIssue(st) && (
-              <Row className="sub" style={{ display: 'block', height: 'auto', paddingTop: 4, paddingBottom: 4 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ flex: 1 }}>{tr('p_share_tok_bound')}</span>
-                  <button type="button" disabled={dirty} title={dirty ? tr('p_share_tok_save_first') : undefined}
-                    onClick={() => setTok(tok?.i === i ? null : { i, write: true })}>{tr('p_share_tok_new')}</button>
-                </div>
-                {/* One token a line; a manager's opens that token on the MCP page. */}
-                {boundTo(st).length ? boundTo(st).map((t) => {
-                  const line = <><span style={fieldChip} title={t.name}>{t.client || t.name}</span> · {t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')} · {tr('p_mcp_used')} {t.last_used_at
-                    ? new Date(`${t.last_used_at}Z`).toLocaleString('sv').slice(0, 16) : tr('p_mcp_never')}</>
-                  return readOnly
-                    ? <div key={t.id} style={{ padding: '2px 0' }}>{line}</div>
-                    : <button key={t.id} type="button" className="set-plain" title={tr('p_share_mcp_go')} onClick={() => goMcp(t.id)}
-                        style={{ display: 'block', width: '100%', textAlign: 'left', padding: '2px 0', font: 'inherit', color: 'inherit', background: 'none', border: 0, cursor: 'pointer' }}>{line}</button>
-                }) : <div style={{ padding: '2px 0' }}>{tr('p_share_tok_none')}</div>}
-              </Row>
-            )}
             {asTpl?.i === i && (
               <Row style={{ background: 'var(--dock-info-bg)', flexWrap: 'wrap', gap: 6 }}>
                 <span style={{ flex: '1 1 260px' }}>{tr('p_share_as_tpl_explain', st.name)}</span>
@@ -688,6 +763,51 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                 <button type="button" onClick={() => setAsTpl(null)}>{tr('p_cancel')}</button>
               </Row>
             )}
+            {planRow(`s:${st.id || i}`)}
+            {/* 1 */}
+            <Row className="cols" style={TWO}>
+              <span className="sub">{tr('p_share_name')}</span>
+              <SetName name={st.name} readOnly={readOnly} onSave={(v) => edit((s) => { s[i].name = v; return s })} />
+            </Row>
+            {hideRow(sideGroups.find((x) => x.share_set === st.name))}
+            {/* 2: Hide/Show keep the picked project's card off the cover (the set's `hidden`). */}
+            {projRow(one, one ? setHidden(st).has(one.svc) : null, one ? (h) => edit((all) => {
+              const hs = setHidden(all[i]); if (h) hs.add(one.svc); else hs.delete(one.svc)
+              all[i].hidden = [...hs].sort(); return all
+            }) : null)}
+            {/* 3 */}
+            <Row style={GRID}>{inSet.length ? inSet.map((c) => card(c, unify === i ? unified(st, c) : undefined)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>
+            {unify === i && (() => {
+              const k = inSet.filter((c) => unified(st, c) !== c.name).length
+              return (
+                <Row style={{ background: 'var(--dock-info-bg)', gap: 6 }}>
+                  <span style={{ flex: 1 }}>{k ? tr('p_share_unify_ask', k, st.name.trim()) : tr('p_share_unify_none')}</span>
+                  {k > 0 && <button type="button" onClick={() => nameAll(st, inSet)}>{tr('p_share_unify_apply')}</button>}
+                  <button type="button" onClick={() => setUnify(null)}>{tr('p_cancel')}</button>
+                </Row>
+              )
+            })()}
+            {/* 4 */}
+            <Row className="cols" style={TWO}>
+              <span className="sub">{tr('p_share_mcp')}</span>
+              <div className="sub" style={{ whiteSpace: 'normal' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ flex: 1 }}>{tr('p_share_tok_bound')}</span>
+                {mayIssue(st) && <button type="button" disabled={dirty} title={dirty ? tr('p_share_tok_save_first') : undefined}
+                  onClick={() => setTok(tok?.i === i ? null : { i, write: true })}>{tr('p_share_tok_new')}</button>}
+                {!readOnly && <button type="button" title={tr('p_share_mcp_go')} onClick={() => goMcp()}>{tr('p_share_mcp')}</button>}
+              </div>
+              {/* One token a line; a manager's opens that token on the MCP page. */}
+              {boundTo(st).length ? boundTo(st).map((t) => {
+                const line = <><span style={fieldChip} title={t.name}>{t.client || t.name}</span> · {t.can_write ? tr('p_mcp_write') : tr('p_mcp_read')} · {tr('p_mcp_used')} {t.last_used_at
+                  ? new Date(`${t.last_used_at}Z`).toLocaleString('sv').slice(0, 16) : tr('p_mcp_never')}</>
+                return readOnly
+                  ? <div key={t.id} style={{ padding: '2px 0' }}>{line}</div>
+                  : <button key={t.id} type="button" className="set-plain" title={tr('p_share_mcp_go')} onClick={() => goMcp(t.id)}
+                      style={{ display: 'block', width: '100%', textAlign: 'left', padding: '2px 0', font: 'inherit', color: 'inherit', background: 'none', border: 0, cursor: 'pointer' }}>{line}</button>
+              }) : <div style={{ padding: '2px 0' }}>{tr('p_share_tok_none')}</div>}
+              </div>
+            </Row>
             {tok?.i === i && (
               <Row style={{ background: 'var(--dock-info-bg)', flexWrap: 'wrap', gap: 6 }}>
                 {tok.made ? <>
@@ -706,33 +826,18 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                 </>}
               </Row>
             )}
-            <Row className="cols" style={TWO}>
-              <span className="sub">{tr('p_share_name')}</span>
-              <SetName name={st.name} readOnly={readOnly} onSave={(v) => edit((s) => { s[i].name = v; return s })} />
-            </Row>
-            <Row>{inSet.length ? inSet.map((c) => card(c, unify === i ? unified(st, c) : undefined)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>
-            {unify === i && (() => {
-              const n = inSet.filter((c) => unified(st, c) !== c.name).length
-              return (
-                <Row style={{ background: 'var(--dock-info-bg)', gap: 6 }}>
-                  <span style={{ flex: 1 }}>{n ? tr('p_share_unify_ask', n, st.name.trim()) : tr('p_share_unify_none')}</span>
-                  {n > 0 && <button type="button" onClick={() => nameAll(st, inSet)}>{tr('p_share_unify_apply')}</button>}
-                  <button type="button" onClick={() => setUnify(null)}>{tr('p_cancel')}</button>
-                </Row>
-              )
-            })()}
-            {/* Admins of every project in the set at once (one per row of a set: n/all). */}
-            {/* A project admin sees this on the sets that are wholly theirs (the API decides). */}
+            {/* 5: admins of every project in the group at once (one per row: n/all). A project admin
+                sees this on the groups that are wholly theirs (the API decides). */}
             {st.id && Object.keys(st.members || {}).length > 0 && (
-              <AdminEditor key={`${st.id}:${JSON.stringify(st.members)}`} setKey={st.id}
+              <AdminEditor stack key={`${st.id}:${JSON.stringify(st.members)}`} setKey={st.id}
                 scopes={Object.entries(st.members).map(([svc, proj]) => ({ svc, proj }))} />
             )}
           </Panel>)
         )
       })(sets[e.i], e.i)))}
 
-      {!onlySet && zone('out', <Panel title={tr('p_share_outside')} hint={tr('p_share_n', outside.length)} bare fold style={zoneStyle('out')}>
-        <Row>{outside.length ? outside.map((c) => card(c)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>
+      {!single && zone('out', <Panel title={tr('p_share_outside')} hint={tr('p_share_n', outside.length)} bare fold style={zoneStyle('out')}>
+        <Row style={GRID}>{outside.length ? outside.map((c) => card(c)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>
       </Panel>)}
       </>}
     </>

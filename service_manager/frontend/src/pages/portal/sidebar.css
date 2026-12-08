@@ -794,16 +794,16 @@
   --plate-fg: #e6ecff;
   --plate-btn: #8fa3cf;
 }
-.pl-panel.mgrpage .set-bar .hint { color: color-mix(in srgb, var(--plate-fg) 75%, transparent); }
+:is(.pl-panel.mgrpage, .rk-grp) .set-bar .hint { color: color-mix(in srgb, var(--plate-fg) 75%, transparent); }
 /* Buttons on that dark strip: light text and edge, so they read as buttons. */
-.pl-panel.mgrpage .set-bar button:not(.set-plain) {
+:is(.pl-panel.mgrpage, .rk-grp) .set-bar button:not(.set-plain) {
   color: var(--plate-fg) !important; background: transparent !important;
   border-color: var(--plate-btn) !important;
   white-space: nowrap;
 }
-.pl-panel.mgrpage .set-bar .hint, .pl-panel.mgrpage .set-bar b { white-space: nowrap; }
-.pl-panel.mgrpage .set-bar button:not(.set-plain):hover:not(:disabled) { background: color-mix(in srgb, var(--plate-fg) 15%, transparent) !important; }
-.pl-panel.mgrpage .set-bar button:not(.set-plain):disabled { opacity: .6; }
+:is(.pl-panel.mgrpage, .rk-grp) .set-bar .hint, :is(.pl-panel.mgrpage, .rk-grp) .set-bar b { white-space: nowrap; }
+:is(.pl-panel.mgrpage, .rk-grp) .set-bar button:not(.set-plain):hover:not(:disabled) { background: color-mix(in srgb, var(--plate-fg) 15%, transparent) !important; }
+:is(.pl-panel.mgrpage, .rk-grp) .set-bar button:not(.set-plain):disabled { opacity: .6; }
 
 /* Opened from the account menu, Home has no head row: the scrolling body runs to
    the panel's top edge, and its own padding keeps the first line where it was. */
@@ -1080,3 +1080,22 @@
 /* A special card with nothing to point at yet (Previous before a second service was opened). */
 .pl-card.idle .pl-row { opacity: .5; }
 .pl-row .pl-txt .pl-sub { display: block; font-size: var(--fs-small); color: var(--dock-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A service group's panel (Service groups screen): its own plate, so the groups stand apart from the
+   page's other panels (Make a group from a template …), which keep the manager page's navy. */
+.rk-grp { --plate: #4b3f8a; --plate-border: #4b3f8a; --plate-fg: #ffffff; --plate-btn: #cbd5e1; }
+.pl-root.neon-dark .rk-grp { --plate: #2e2650; --plate-border: #3d3366; --plate-fg: #e6ecff; --plate-btn: #8fa3cf; }
+/* Its strip is the same on a group's own page (Manage sidebar), where the manage page's mustard hint would win. */
+.pl-root.managing .pl-mgpage .rk-grp .set-bar .hint { color: color-mix(in srgb, var(--plate-fg) 75%, transparent); }
+/* A group panel's rows: the title cell is tinted down its whole row, as a RACK editor's field labels
+   stand out from their values; every title column one width (TWO in RackView). */
+.rk-grp .set-row.cols { padding: 0 13px 0 0; align-items: stretch; column-gap: 13px; height: auto; min-height: var(--rack-row); }
+.rk-grp .set-row.cols > :not(:first-child) { white-space: normal; overflow: visible; }
+.rk-grp .set-row.cols > * { align-self: center; padding-block: 6px; }
+.rk-grp .set-row.cols > :first-child,
+.rk-grp .set-card > :nth-child(odd) {
+  align-self: stretch; display: flex; align-items: center; padding: 6px 13px; background: var(--dock-surface-2);
+}
+.rk-grp .set-card { grid-template-columns: minmax(140px, 200px) 1fr; border: 0; border-radius: 0; border-top: 1px solid var(--dock-border-default); }
+.rk-grp .set-card.adm-stack > :first-child { align-items: flex-start; }
+.rk-grp .set-card + .set-row { border-top: 1px solid var(--dock-border-default); }

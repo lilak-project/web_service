@@ -410,6 +410,8 @@ SET_TEMPLATES = [
      "hidden": ["project_manager", "inbox"]},
     {"name": "analysis", "services": ["lilak_flow", "nptool_runner", "note", "logbook", "scope", "project_manager", "inbox"],
      "hidden": ["logbook", "project_manager", "inbox"]},
+    {"name": "conference", "services": ["conference", "authors", "activities", "note", "inbox", "project_manager"],
+     "hidden": ["inbox", "project_manager"]},
 ]
 # A set saved before sets had `hidden` keeps these off the cover, as every set did then: project_manager
 # holds the set's projects, which every service's tags tab shows and edits, so its own card is not opened;
@@ -458,9 +460,13 @@ def saved_templates() -> list[dict]:
 
 
 def all_templates() -> list[dict]:
-    """The built-in templates, then the saved ones (`saved`: true, may be removed)."""
-    return SET_TEMPLATES + [{"name": t["name"], "services": list(t.get("services") or []),
-                             "hidden": list(t.get("hidden") or []), "saved": True} for t in saved_templates()]
+    """The built-in templates, then the saved ones (`saved`: true, may be removed). A saved one under
+    a built-in's name (a portal that saved "conference" before it was built in) wins: it is listed
+    once, as the saved one, and make_set uses it."""
+    saved = [{"name": t["name"], "services": list(t.get("services") or []),
+              "hidden": list(t.get("hidden") or []), "saved": True} for t in saved_templates()]
+    names = {t["name"] for t in saved}
+    return [t for t in SET_TEMPLATES if t["name"] not in names] + saved
 
 
 def _write_templates(ts: list[dict]) -> None:
@@ -475,11 +481,11 @@ class SaveTemplate(BaseModel):
 @router.post("/api/share-sets/templates")
 def save_set_template(body: SaveTemplate, _: models.User = Depends(require_portal_admin)):
     """A set's shape kept as a template (a manager's). Saving under a saved template's name replaces
-    it; a built-in template's name is refused."""
+    it; a built-in template's name is refused, unless a saved one already holds it (then it is replaced)."""
     name = body.name.strip()[:80]
     if not name:
         raise HTTPException(400, "템플릿 이름이 비어 있습니다")
-    if any(t["name"] == name for t in SET_TEMPLATES):
+    if any(t["name"] == name for t in SET_TEMPLATES) and not any(t["name"] == name for t in saved_templates()):
         raise HTTPException(400, f"'{name}' 는 기본 템플릿 이름입니다. 다른 이름을 쓰세요.")
     st = next((x for x in registry.share_sets()[0] if body.set and body.set in (x.get("id"), x.get("name"))), None)
     if not st or not st.get("members"):

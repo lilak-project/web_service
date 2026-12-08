@@ -1,5 +1,5 @@
 {
-  "kind": "monitor",
+  "kind": "control",
   "mode": "managed",
   "start": {
     "cmd": "uvicorn app.main:app",
@@ -20,7 +20,7 @@
   },
   "icon": "compass",
   "color": "#4263eb",
-  "label": "COMPASS DAQ Monitoring",
+  "label": "COMPASS DAQ Control",
   "order": 7,
   "autostart": true,
   "live": true,

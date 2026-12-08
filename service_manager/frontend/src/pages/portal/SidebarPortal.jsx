@@ -16,14 +16,13 @@ import ServiceSingle from './ServiceSingle'
 import GroupManagePanel, { FixedGroupPanel } from './GroupManagePanel'
 import RackView, { lookOf, SPECIAL } from './RackView'
 import Tile from './ServiceTile'
-import GroupDeleteAll from './GroupDeleteAll'
 import LinksView from './LinksView'
 import IconLabView from './IconLabView'
 import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
-import { MyCardPanel, MyGroupPanel } from './MyLayoutPanels'
-import { cardKey, firstFour, holdsSel, staysOpen, noProjects } from './groupcards'
+import { MyCardPanel } from './MyLayoutPanels'
+import { setMember, cardKey, firstFour, holdsSel, staysOpen, noProjects } from './groupcards'
 import './sidebar.css'
 
 /** The card a selection is on. A service split into project cards has none of its
@@ -334,6 +333,7 @@ export default function SidebarPortal({
   // Arranging the bar is everyone's now: an account arranges its own (personal.on);
   // a manager can switch to the shared default instead.
   const mineOn = !!personal?.on
+  const [copyAsk, setCopyAsk] = useState(false)   // Default: "Same as my sidebar" asked once more
   // Signed out: the bar is a list of names and the panel is the login card.
   // Nothing opens, nothing is managed, and the foot has no account to show.
   const signedOut = !!authCard
@@ -747,7 +747,9 @@ export default function SidebarPortal({
     if (!k) return { k: '' }
     const [svc, proj = ''] = k.split('/')
     const c = (cards || []).find((x) => cardKey(x) === k) || (cards || []).find((x) => x.name === svc && !x.project_card)
-    return { k, name: c ? `${c.label || c.name}${proj && !c.project_card ? ` · ${proj}` : ''}` : k }
+    return { k, name: c ? `${c.label || c.name}${proj && !c.project_card ? ` · ${proj}` : ''}` : k,
+      // The card wears the shape of where it goes (its own plate and colour stay).
+      icon: c && (iconFor ? iconFor(c.name, c.icon) : c.icon) }
   }
   const recentKeyOf = (n) => {
     const k = (recent || [])[n]
@@ -1186,7 +1188,22 @@ export default function SidebarPortal({
   // while dragging (an X on the band, a no-drop cursor), not after the drop.
   const setLocked = (gid) => !!(gid && (groups || []).find((g) => g.id === gid)?.share_set)
   // Moving a card within its own set's group only reorders it, which is allowed.
+  // A manager moves cards into and out of a linked group (its set changes, ProjectsPage.setRegroup);
+  // a portal tool or a service with no main project cannot join one. Anyone else: linked groups are fixed.
+  const canJoin = (key) => !!setMember((cards || []).find((c) => cardKey(c) === key))
   const refused = (gid) => gid !== gidOf(drag) && (setLocked(gid) || setLocked(gidOf(drag)))
+    && (!isManager || (setLocked(gid) && !canJoin(drag)))
+  // Into a linked group that holds another project of the card's service: that one goes, said before the drop.
+  const warned = useRef('')
+  const warnPush = (gid) => {
+    if (!isManager || !setLocked(gid) || gid === gidOf(drag) || warned.current === `${drag}>${gid}`) return
+    const svc = drag.split('/')[0]
+    const other = ((groups || []).find((x) => x.id === gid)?.members || []).find((k) => k !== drag && k.split('/')[0] === svc)
+    if (!other) return
+    warned.current = `${drag}>${gid}`
+    const c = (cards || []).find((x) => cardKey(x) === other)
+    notify(tr('p_sg_push_out', c?.label || other), 'warn')
+  }
   const noDrop = (e, gid) => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'none'; moveDrop({ no: gid ?? NOGROUP_ID }) }
   const onDrop = async () => {
     const key = drag
@@ -1233,7 +1250,10 @@ export default function SidebarPortal({
   // A card in hand is only a card: a group drag left over must not turn its drop into a reorder.
   const cardDragStart = (e, key) => { e.stopPropagation(); setDragG(null); setDrag(key); e.dataTransfer.effectAllowed = 'move' }
   // A refused drop fires no drop event; if the last thing shown was "no", say why.
-  const cardDragEnd = () => { if (dropRef.current?.no) notify(tr('p_group_fixed'), 'bad'); setDrag(null); setDropAt(null) }
+  const cardDragEnd = () => {
+    if (dropRef.current?.no) notify(tr(isManager ? 'p_sg_cannot_join' : 'p_group_fixed'), 'bad')
+    warned.current = ''; setDrag(null); setDropAt(null)
+  }
   const dragProps = (key) => (!manage ? {} : {
     draggable: true,
     onDragStart: (e) => cardDragStart(e, key),
@@ -1241,6 +1261,7 @@ export default function SidebarPortal({
     onDragOver: (e) => {
       if (!drag || drag === key) return
       if (refused(gidOf(key))) return noDrop(e, gidOf(key))
+      warnPush(gidOf(key))
       e.preventDefault(); e.stopPropagation()
       const r = e.currentTarget.getBoundingClientRect()
       moveDrop({ key, after: e.clientY > r.top + r.height / 2 })
@@ -1251,6 +1272,7 @@ export default function SidebarPortal({
     onDragOver: (e) => {
       if (!drag) return
       if (refused(gid)) return noDrop(e, gid)
+      warnPush(gid)
       e.preventDefault()
       // In the gap between a band's cards the line goes to the nearest gap, not the
       // whole band: only the band's title (or an empty band) means "to its end".
@@ -1736,7 +1758,7 @@ export default function SidebarPortal({
             <span className={`pl-grip${manage ? ' on' : ''}`} title={tr("p_drag_to_arrange")}>
               <Icon name="drag-handle" size={14} color="var(--dock-text-muted)" />
             </span>
-            <Tile icon={iconFor ? iconFor(s.name, s.icon) : (s.icon || 'circle')}
+            <Tile icon={back?.icon || (iconFor ? iconFor(s.name, s.icon) : (s.icon || 'circle'))}
               color={s.color} look={lookOf(s)} on={on} busy={busyCard(s)}
               badge={s.builtin === 'inbox' ? inbox.items.length : badges[`${s.name}/${s.project_card || s.link_project}`]} />
             <span className="pl-txt">
@@ -1863,12 +1885,18 @@ export default function SidebarPortal({
       <span>{tr(dragHidden ? "p_drop_to_show" : "p_drop_a_card_here_to")}</span>
     </div>
   )
-  // A share set's group shows its set's panel from Share sets too — the same component (RackView onlySet).
-  const setPanel = (g) => <>
-    {g.share_set && <RackView tab="sets" cards={cards} onlySet={g.share_set} iconFor={iconFor} onChanged={onRefresh} readOnly={!isManager} />}
-    {/* The group with its projects, archived at once (a manager's; a personal group has none on the server). */}
-    {isManager && <GroupDeleteAll key={g.id} gid={g.id} onDone={() => { setSel(null); onRefresh?.(); loadArchived() }} />}
-  </>
+  // A group's page is its panel from Service groups — the same component (RackView onlyGroup), numbered
+  // as there: name, Visibility (this page's own), project name, cards, MCP, admins; Delete asks which.
+  const groupPanel = (g) => (
+    <RackView key={g.id} tab="sets" cards={cards} sideGroups={bands.filter((b) => b.g).map((b) => b.g)} onlyGroup={g.id} own={mineOn}
+      iconFor={iconFor} readOnly={!isManager}
+      onChanged={() => { onRefresh?.(); if (isManager) loadArchived() }}
+      onRenameGroup={mineOn ? (id, v) => personal.renameGroup(id, v) : undefined}
+      onDeleteGroup={(id) => { setSel(null); return mineOn ? personal.deleteGroup(id) : onDeleteGroup?.(id) }}
+      // One's own layout cannot hide a linked group (personal.hideGroup keeps only its own groups).
+      onHideGroup={mineOn && g.share_set ? undefined : (id, h) => (mineOn ? personal.hideGroup(id, h)
+        : launcher.put(`/admin/service-groups/${id}`, { hidden: h }).then(() => onRefresh?.()).catch((e) => notify(errText(e), 'bad')))} />
+  )
   const managePanel = (() => {
     // Arranging one's own bar: a card has its own name and can be hidden; a group
     // has a name, can be hidden or removed. Nothing here touches anyone else's.
@@ -1878,7 +1906,7 @@ export default function SidebarPortal({
     }
     if (mineOn) {
       if (selBand && !selBand.g.loose && !selBand.g.fixed) {
-        return <><MyGroupPanel group={selBand.g} personal={personal} />{setPanel(selBand.g)}</>
+        return <><h1 className="pl-mgtitle">{selBand.g.label || selBand.g.name || tr('p_group')}</h1>{groupPanel(selBand.g)}</>
       }
       // No group / System on one's own sidebar: its cards, each shown or hidden on this sidebar only.
       if (selBand) {
@@ -1920,8 +1948,9 @@ export default function SidebarPortal({
       return (
         <>
           <h1 className="pl-mgtitle">{selGroup.label || selGroup.name || tr("p_group")}</h1>
+          {groupPanel(selGroup)}
+          {/* What only a shared group has: its members' own settings and what lands on all of them. */}
           <GroupManagePanel group={selGroup} members={mem} onChanged={onRefresh} />
-          {setPanel(selGroup)}
         </>
       )
     }
@@ -2111,6 +2140,22 @@ export default function SidebarPortal({
                 <span className="pl-txt">{tr('p_layout_reset')}</span>
               </button>
             )}
+            {/* The other way: the shared default made the same as this manager's own bar. It changes
+                everyone's default, so it asks once more, in the page. */}
+            {isManager && !mineOn && personal?.has && (copyAsk ? <>
+              <div className="sub" style={{ padding: '4px 6px', fontSize: 'var(--fs-small)', color: 'var(--dock-warning-text, #b45309)', whiteSpace: 'normal' }}>{tr('p_layout_copy_ask')}</div>
+              <button type="button" className="pl-c2" onClick={() => { setCopyAsk(false); personal.copyToDefault() }}>
+                <Icon name="check" size={15} /><span className="pl-txt">{tr('p_layout_copy_yes')}</span>
+              </button>
+              <button type="button" className="pl-c2" onClick={() => setCopyAsk(false)}>
+                <Icon name="x" size={15} /><span className="pl-txt">{tr('p_cancel')}</span>
+              </button>
+            </> : (
+              <button type="button" className="pl-c2" onClick={() => setCopyAsk(true)}>
+                <Icon name="copy" size={15} />
+                <span className="pl-txt">{tr('p_layout_copy')}</span>
+              </button>
+            ))}
             {/* What the cover DOES, then what you can do to it. Same items the
                 settings menu carries, in the same class, so managing is one
                 more bar beside the first rather than a mode that rearranges

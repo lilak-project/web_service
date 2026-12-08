@@ -315,7 +315,8 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
 
       {tab === 'sets' && (
         <div className="pl-hrack">
-          <RackView tab={tab} cards={cards} bands={bands} sideGroups={sortedGroups} onChanged={onRefresh} onGo={onRackGo} onManage={onManageService} onHideCards={onHideCards} readOnly={!isManager} iconFor={iconFor} />
+          <RackView tab={tab} cards={cards} bands={bands} sideGroups={sortedGroups} onChanged={onRefresh} onGo={onRackGo} onManage={onManageService} onHideCards={onHideCards} readOnly={!isManager} iconFor={iconFor}
+            onRenameGroup={onRenameGroup} onDeleteGroup={onDeleteGroup} />
         </div>
       )}
 

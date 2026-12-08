@@ -24,10 +24,20 @@ from pathlib import PurePosixPath
 # a link to an outside account (academic's Google Calendar: its token, its
 # timer, its state), which must run on ONE server or both write to Google.
 _LOCAL_TOP = ("backups/", "gcal/")
+# A service's sensitive bundle, kept on this computer by the service's own word (conference
+# backend/secure.py: passports, birth dates, their files, who read them). Not by sync either
+# way, not by export: project_runtime leaves it out of every file list.
+SECURE = ("data_secure", "uploads_secure", "secure_access.jsonl")
+
+
+def this_computer_only(rel: str) -> bool:
+    return any(p in SECURE for p in PurePosixPath(rel).parts)
 
 
 def local_only(rel: str) -> bool:
     parts = PurePosixPath(rel).parts
+    if this_computer_only(rel):
+        return True
     if any(p.startswith(".") for p in parts):          # .history, .port, .sync-*
         return True
     if rel == "data/_local.json" or rel.startswith(_LOCAL_TOP):
@@ -150,5 +160,8 @@ if __name__ == "__main__":
     assert local_only("data/.history/x/1.json") and local_only("data.json.pre-split")
     assert local_only("backups/data-2026.json") and not local_only("notes/a.md")
     assert not local_only("data/authors/x.json") and not local_only("uploads/a.pdf")
+    assert local_only("data_secure/p1.json") and local_only("uploads_secure/p1/pass.pdf")
+    assert local_only("secure_access.jsonl") and local_only("data/data_secure/p1.json")
+    assert not local_only("data/secure_notes.json")
     assert conflict_name("notes/a.md", set()).startswith("notes/a (충돌 ")
     print("sync_merge ok")

@@ -36,4 +36,34 @@ export const projectRowHidden = (c, p, cards) => {
  *  2026-12-03). Nothing yet: an empty list, so the bar stops waiting. */
 export const afterFailedRefresh = (prev) => prev ?? []
 
+/** The share-sets list refused: 403 is an account that may not see the sets (a plain user opening a
+ *  group) — an empty list, said nowhere; anything else is a problem to show. */
+export const setsRefused = (e) => (e?.response?.status === 403 ? { sets: [] } : null)
+
+/** Is card `k` hidden in this account's own bar `L` — what the account actually sees? `cHidden`: the
+ *  portal's own hidden (home.json, a set's); `byDefault`: a special card (live, prev, prev2, inbox)
+ *  hidden until shown, which no manager has decided. ProjectsPage's `named` and "Same as my
+ *  sidebar" both ask this, so the copy carries over exactly what the manager sees. */
+export const hiddenInLayout = (L, k, cHidden, byDefault) =>
+  (L.hidden || []).includes(k) || (byDefault ? !(L.shown || []).includes(k) : !!cHidden)
+
 export const noProjects = (c) => !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)
+
+/** A card as a linked group's member: [service, project]. A project card is its project, a service
+ *  card its main project ("" for a one-project service). null: a portal tool, or no project to name. */
+export const setMember = (c) => {
+  if (!c || c.builtin) return null
+  const proj = c.project_card || (c.multi_project ? (c.link_project || c.entry_project || '') : '')
+  return c.multi_project && !proj ? null : [c.name, proj]
+}
+
+/** The sets after a card moves into the set named `to` (or out of every set: to = null).
+ *  A set holds one project per service, so the one it held of that service goes: `pushed`. */
+export const moveInSets = (sets, [svc, proj], to) => {
+  const out = structuredClone(sets)
+  for (const st of out) if (st.members?.[svc] === proj) delete st.members[svc]
+  const st = to == null ? null : out.find((s) => s.name === to)
+  const pushed = st && st.members?.[svc] != null ? st.members[svc] : null
+  if (st) st.members = { ...(st.members || {}), [svc]: proj }
+  return { sets: out, pushed }
+}

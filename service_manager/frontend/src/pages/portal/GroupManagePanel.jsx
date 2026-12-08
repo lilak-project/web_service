@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Button, Icon, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
-import { Panel, Field, FieldActions, Row, Pill, fieldInput, fieldMuted, fieldChip } from './Field'
+import { Panel, Row, Pill, fieldInput, fieldMuted, fieldChip } from './Field'
 import { notify } from './settingsMsg'
 import { lookOf } from './RackView'
 import Tile from './ServiceTile'
@@ -46,18 +46,15 @@ function MemberRow({ card, L, onChanged, onHide }) {
   )
 }
 
+/** What only a shared group's own page has, under its panel from Service groups (RackView onlyGroup):
+ *  its members' own cover switch, and what lands on every member at once. The same rows as that
+ *  panel — a tinted title cell, the content beside it (.rk-grp). */
 export default function GroupManagePanel({ group, members = [], onChanged }) {
-  const { t, lang } = useLang()
-  const L = (ko, en) => (lang === 'ko' ? ko : en)
-  const [name, setName] = useState(group.name || '')
+  const { t } = useLang()
   const [users, setUsers] = useState([])
   const [info, setInfo] = useState(null)       // { services, grants }
   const [pick, setPick] = useState('')
   const [asAdmin, setAsAdmin] = useState(false)
-
-  useEffect(() => { setName(group.name || '') }, [group.id, group.name])
-
-  const dirty = name.trim() !== (group.name || '')
 
   async function load() {
     try {
@@ -74,75 +71,56 @@ export default function GroupManagePanel({ group, members = [], onChanged }) {
     try { await p; if (ok) notify(ok, 'ok'); await load(); onChanged?.() }
     catch (e) { notify(errText(e, tr("p_failed")), 'bad') }
   }
-  const patch = (body, ok) => run(launcher.put(`/admin/service-groups/${group.id}`, body), ok)
-  const save = () => patch({ name: name.trim() || undefined }, tr("p_group_saved_2"))
   const setVis = (v) => v && run(launcher.put(`/admin/service-groups/${group.id}/visibility`, { visibility: Number(v) }),
     tr("p_applied_to_every_member"))
   const grant = () => pick && run(launcher.post(`/admin/service-groups/${group.id}/permissions`, { user_id: Number(pick), admin: asAdmin }),
     tr("p_granted_2")).then(() => { setPick(''); setAsAdmin(false) })
   const revoke = (uid) => run(launcher.delete(`/admin/service-groups/${group.id}/permissions`, { data: { user_id: uid } }),
     tr("p_revoked"))
-  function remove() {
-    if (!window.confirm(tr("p_remove_group_its_cards_come", group.name))) return
-    run(launcher.delete(`/admin/service-groups/${group.id}`), tr("p_group_deleted"))
-  }
 
   const grants = info?.grants || info?.users || []
+  const LINE = { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minHeight: 30 }
+  // A title cell down the whole block, its lines one under another beside it (as Admins in the panel).
+  const stack = (label, lines) => (
+    <div className="set-card adm-stack">
+      <span>{label}</span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+        {lines.map((line, i) => <div key={i} style={LINE}>{line}</div>)}
+      </div>
+    </div>
+  )
 
   return (
-    <div className="svc-mg">
-      <Panel title={tr("p_group")}>
-        <Field label={tr("p_name")}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr("p_group_name")}
-            style={{ ...fieldInput, flex: 1 }} onKeyUp={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && dirty && save()} />
-          <Button variant="primary" disabled={!dirty} onClick={save}>{tr("p_update")}</Button>
-        </Field>
-
-        <Field label={tr("p_home_screen")}>
-          {group.hidden ? <Pill tone="warn">{tr("p_hidden")}</Pill> : <Pill tone="ok">{tr("p_shown")}</Pill>}
-          <span style={fieldMuted}>{tr("p_hiding_the_group_takes_its")}</span>
-        </Field>
-        <FieldActions>
-          <Button variant={group.hidden ? 'warning' : 'secondary'}
-            onClick={() => patch({ hidden: !group.hidden }, group.hidden ? tr("p_shown_again") : tr("p_hidden"))}>
-            <Icon name={group.hidden ? 'eye' : 'eye-off'} size={15} />
-            {group.hidden ? tr("p_show") : tr("p_hide")}
-          </Button>
-        </FieldActions>
-      </Panel>
-
+    <Panel bare className="rk-setp rk-grp" title={tr("p_to_every_member_at_once")}
+      hint={(info?.services || []).join(', ') || '—'}>
       {/* The members, with the one setting each of them has of its own. */}
-      <Panel bare title={tr("p_members_2")} hint={String(members.length)}>
-        {members.length === 0 && (
-          <Row className="empty">{tr("p_none_yet_drag_a_card")}</Row>
-        )}
-        {members.map((c) => <MemberRow key={`${c.name}/${c.project_card || ''}`} card={c} L={L} onChanged={onChanged} />)}
-      </Panel>
-
-      {/* Everything here lands on EVERY member service at once — the reason a
-          group is worth making in the first place. */}
-      <Panel title={tr("p_to_every_member_at_once")}
-        hint={(info?.services || []).join(', ') || '—'}>
-        <Field label={tr("p_visibility")}>
-          <Select value="" onChange={(e) => setVis(e.target.value)}
-            style={{ ...fieldInput, maxWidth: 220 }}>
+      {stack(`${tr("p_members_2")} (${members.length})`, members.length ? members.map((c) => <>
+        <Tile small icon={c.icon || 'circle'} color={c.color} look={lookOf(c)} />
+        <span>{c.label || c.name}</span>
+        {c.hidden ? <Pill tone="warn">{tr("p_hidden")}</Pill> : <Pill tone="ok">{tr("p_shown")}</Pill>}
+        <span style={{ flex: 1 }} />
+        <button type="button" onClick={() => setCardHidden(c, !c.hidden, null, onChanged)}>{c.hidden ? tr("p_show") : tr("p_hide")}</button>
+      </>) : [<span style={fieldMuted}>{tr("p_none_yet_drag_a_card")}</span>])}
+      {/* Everything here lands on EVERY member service at once — the reason a group is worth making. */}
+      <Row className="cols" style={TWO}>
+        <span className="sub">{tr("p_visibility")}</span>
+        <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <Select value="" onChange={(e) => setVis(e.target.value)} style={{ ...fieldInput, maxWidth: 220 }}>
             <option value="">{tr("p_apply_to_all")}</option>
             {VIS.map(([v, k]) => <option key={v} value={v}>{t(k)}</option>)}
           </Select>
-        </Field>
-
-        <Field label={tr("p_access")} align="start">
-          {grants.length === 0
-            ? <span style={fieldMuted}>{tr("p_nobody_yet")}</span>
-            : grants.map((g) => (
-                <span key={g.user_id ?? g.id ?? g.username} style={fieldChip}>
-                  {g.username}{g.admin ? ' · admin' : ''}
-                  <button type="button" className="set-plain set-x" title={tr("p_revoke")}
-                    onClick={() => revoke(g.user_id ?? g.id)}>✕</button>
-                </span>
-              ))}
-        </Field>
-        <FieldActions>
+        </span>
+      </Row>
+      {stack(tr("p_access"), [
+        grants.length === 0 ? <span style={fieldMuted}>{tr("p_nobody_yet")}</span>
+          : grants.map((g) => (
+            <span key={g.user_id ?? g.id ?? g.username} style={fieldChip}>
+              {g.username}{g.admin ? ' · admin' : ''}
+              <button type="button" className="set-plain set-x" title={tr("p_revoke")}
+                onClick={() => revoke(g.user_id ?? g.id)}>✕</button>
+            </span>
+          )),
+        <>
           <Select value={pick} onChange={(e) => setPick(e.target.value)} style={{ ...fieldInput, maxWidth: 220 }}>
             <option value="">{tr("p_pick_an_account")}</option>
             {users.map((u) => <option key={u.id} value={u.id}>{u.username}{u.role === 'manager' ? ' · admin' : ''}</option>)}
@@ -151,21 +129,13 @@ export default function GroupManagePanel({ group, members = [], onChanged }) {
             <input type="checkbox" checked={asAdmin} onChange={(e) => setAsAdmin(e.target.checked)} />
             {tr("p_as_admin")}
           </label>
-          <Button variant="primary" disabled={!pick} onClick={grant}>{tr("p_grant")}</Button>
-        </FieldActions>
-      </Panel>
-
-      <Panel danger title={tr("p_cannot_be_undone")}>
-        <Field label={tr("p_delete_group_2")}>
-          {tr("p_only_the_group_goes_the")}
-        </Field>
-        <FieldActions>
-          <Button variant="dangerSoft" onClick={remove}><Icon name="trash" size={15} /> {tr("p_delete_group_2")}</Button>
-        </FieldActions>
-      </Panel>
-    </div>
+          <button type="button" disabled={!pick} onClick={grant}>{tr("p_grant")}</button>
+        </>,
+      ])}
+    </Panel>
   )
 }
+const TWO = { gridTemplateColumns: 'minmax(140px, 200px) 1fr' }
 
 /**
  * FixedGroupPanel — the manage screen for the two bands the portal keeps for
@@ -195,23 +165,6 @@ export function FixedGroupPanel({ band, onChanged, onHide }) {
         {members.map((c) => <MemberRow key={`${c.name}/${c.project_card || ''}`} card={c} L={L} onChanged={onChanged} onHide={onHide} />)}
       </Panel>
 
-      <Panel title={tr("p_about_this_band")}>
-        <Field label={tr("p_name_icon")}>
-          <span style={fieldMuted}>
-            {system ? tr("p_the_portal_keeps_these_itself")
-              : tr("p_this_is_simply_where_ungrouped")}
-          </span>
-        </Field>
-        <Field label={tr("p_visibility_access")}>
-          <span style={fieldMuted}>
-            {system ? tr("p_builtin_tools_are_the_portal")
-              : tr("p_they_differ_per_card_so")}
-          </span>
-        </Field>
-        <Field label={tr("p_per_card")}>
-          <span style={fieldMuted}>{tr("p_press_a_card_on_the")}</span>
-        </Field>
-      </Panel>
     </div>
   )
 }

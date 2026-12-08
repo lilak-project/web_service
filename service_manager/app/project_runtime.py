@@ -405,14 +405,17 @@ def _sqlite_snapshot(f: Path) -> Optional[bytes]:
 
 def _syncable_files(d: Path) -> list[Path]:
     """Files that represent a project's state. Runtime scratch (.port, .pid) and the
-    WAL siblings are excluded — the latter are folded into the .db snapshot."""
+    WAL siblings are excluded — the latter are folded into the .db snapshot. A sensitive
+    bundle that stays on this computer (sync_merge.SECURE) is not listed: so neither a
+    one-way pull nor an export carries it."""
+    from .sync_merge import this_computer_only
     out = []
     for f in sorted(d.rglob("*")):
         # service.log is what THIS host's run printed: carried to another server
         # (sync, export) it would overwrite the log of the run that is there.
         if not f.is_file() or f.name in (".port", ".pid", "service.log", "service.log.1"):
             continue
-        if f.name.endswith(("-wal", "-shm")):
+        if f.name.endswith(("-wal", "-shm")) or this_computer_only(f.relative_to(d).as_posix()):
             continue
         out.append(f)
     return out
@@ -466,7 +469,8 @@ def project_file(svc: str, proj: str, rel: str) -> bytes:
     """One file's transfer bytes. `rel` is confined to the project dir."""
     d = project_dir(svc, proj).resolve()
     p = (d / rel).resolve()
-    if not p.is_relative_to(d) or not p.is_file():
+    from .sync_merge import this_computer_only
+    if not p.is_relative_to(d) or not p.is_file() or this_computer_only(p.relative_to(d).as_posix()):
         raise FileNotFoundError(rel)
     return file_bytes(p)
 

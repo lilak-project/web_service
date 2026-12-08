@@ -250,6 +250,15 @@ class Gates(unittest.TestCase):
         self.assertEqual((rec["target"], rec.get("status"), rec["name"], rec["start"]), ("activity", None, "TAMU", "2026-11-20"))
         self.assertTrue(rec["id"].startswith("mcp-"))
 
+    def test_a_new_talk_carries_its_event_session_speaker(self):
+        """Review: a new 발표 with parent/session/speaker/affiliation was refused (not in ACTIVITY)."""
+        tok = self.issue(write=False)
+        r = call(tok, "propose_activity", why="w", name="talk", start="2026-11-20", kind="발표",
+                 parent="ev1", session="S1", speaker="Kim", affiliation="IBS")
+        self.assertFalse(r["isError"], r)
+        rec = self.proposed[0]
+        self.assertEqual([rec[k] for k in ("parent", "session", "speaker", "affiliation")], ["ev1", "S1", "Kim", "IBS"])
+
     def test_an_activity_change_names_a_real_one_and_something_to_change(self):
         tok = self.issue()
         self.assertTrue(call(tok, "propose_activity", why="w", match_id="a1")["isError"])
@@ -1448,9 +1457,9 @@ class Gates(unittest.TestCase):
                   {"name": "y2027", "members": {"conf": "y2027", "people": "y2027"}, "hidden": ["people"]}]})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(c.post("/api/share-sets/templates", headers=h, json={"name": "jobboard", "set": "y2027"}).status_code, 400)
-        r = c.post("/api/share-sets/templates", headers=h, json={"name": "conference", "set": "y2027"})
+        r = c.post("/api/share-sets/templates", headers=h, json={"name": "y-conf", "set": "y2027"})
         self.assertEqual(r.status_code, 200, r.text)
-        t = next(x for x in c.get("/api/share-sets/templates", headers=h).json() if x["name"] == "conference")
+        t = next(x for x in c.get("/api/share-sets/templates", headers=h).json() if x["name"] == "y-conf")
         self.assertEqual((sorted(t["services"]), t["hidden"], t.get("saved")), (["conf", "people"], ["people"], True))
         with SessionLocal() as db:
             u = models.User(username="tplguest", email="tg@x.org", password_hash=security.hash_password("pw-tplguest-1"),
@@ -1463,8 +1472,21 @@ class Gates(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(sorted(r.json()["made"]), ["conf/y2028", "people/y2028"])
         self.assertFalse((registry.service_dir("conf") / "projects" / "y2028" / "data.json").exists())   # nothing copied
-        self.assertEqual(c.delete("/api/share-sets/templates/conference", headers=h).status_code, 200)
-        self.assertFalse(any(x["name"] == "conference" for x in c.get("/api/share-sets/templates", headers=h).json()))
+        self.assertEqual(c.delete("/api/share-sets/templates/y-conf", headers=h).status_code, 200)
+        self.assertFalse(any(x["name"] == "y-conf" for x in c.get("/api/share-sets/templates", headers=h).json()))
+
+    def test_a_saved_template_wins_over_a_built_in_of_its_name(self):
+        """Review: "conference" became built in while some portals had saved one: it was listed twice,
+        could not be saved again, and make_set took the built-in. Now the saved one is the one."""
+        from app.routers import project_mgmt as pm
+        f = pm._tpl_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({"templates": [{"name": "conference", "services": ["note"], "hidden": []}]}))
+        self.addCleanup(lambda: f.unlink(missing_ok=True))
+        ts = [t for t in pm.all_templates() if t["name"] == "conference"]
+        self.assertEqual([(t["services"], t.get("saved")) for t in ts], [(["note"], True)])
+        f.unlink()
+        self.assertFalse([t for t in pm.all_templates() if t["name"] == "conference"][0].get("saved"))
 
     def test_a_project_admin_cannot_make_a_set_of_projects_not_theirs(self):
         """Review: a first Make checked 'already in a set' against nothing (never saved), and joined
