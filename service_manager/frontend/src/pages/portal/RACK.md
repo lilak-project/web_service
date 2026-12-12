@@ -81,6 +81,16 @@ DOCK입니다. 설명은 `lilak_ui/README.md`에 있습니다.
 
 모서리를 되살리려면 `--rack-radius` 하나만 바꾸면 됩니다.
 
+## rack 서비스의 편집 탭
+
+rack 서비스(racklist, `lilak_rack/racklist/rack.css`)의 편집 칸도 같은 직각·한 줄 높이를 씁니다.
+
+- **탭 색:** 연 기록의 탭은 그 서비스 색(다른 서비스 기록이면 그 서비스 색 `--tone`)으로 옅게 칠합니다.
+  앞에 선 탭은 흰 바탕에 **왼쪽 3px 색 띠**입니다(위쪽 띠가 아닙니다 — 위쪽 띠는 DOCK의 표시).
+- **탭리스트:** 탭 줄 첫 버튼으로 칸 왼쪽에 탭 목록을 세웁니다. 목록은 기록을 덮지 않고 칸을 나눠 씁니다.
+  오른쪽 끝을 끌어 너비를 정하고(기록에는 240px 이상 남김), 두 번 누르면 180px로 돌아갑니다. 너비는 브라우저에 남습니다.
+- **하단 바:** 높이는 `--rk-row` 그대로이고, find 칸만 위아래 2px 남기고 그 안을 채웁니다.
+
 ## 랙에 꽂힌 화면
 
 `scripts/rack.py --write` 가 만들고 `--check` 가 지킵니다. 명판 칸만 손으로 채웁니다.
@@ -106,19 +116,23 @@ DOCK입니다. 설명은 `lilak_ui/README.md`에 있습니다.
 | `portal/InboxView.jsx` | 설정 | 모듈·표·채널·표시등 |
 | `portal/InvitesAdmin.jsx` | 설정 | 모듈·표·채널·표시등 |
 | `portal/LinksView.jsx` | 도구 | 모듈·채널 |
+| `portal/McpLine.jsx` | 관리 | 채널 |
 | `portal/McpView.jsx` | 설정 | 모듈·표·표시등 |
 | `portal/MyLayoutPanels.jsx` | 관리 | 모듈·표 |
+| `portal/NewAccount.jsx` | 설정 | 모듈·표 |
 | `portal/PasskeysPanel.jsx` | 설정 | 모듈·표 |
-| `portal/PathsAdmin.jsx` | 설정 | 모듈·표·채널·표시등 |
+| `portal/PathsAdmin.jsx` | 설정 | 모듈·표·표시등 |
 | `portal/ProjectFiles.jsx` | 관리 | 채널 |
 | `portal/RackView.jsx` | 도구 | 모듈·채널·표시등 |
+| `portal/RecList.jsx` | 설정 | 채널 |
 | `portal/ServiceManagePanel.jsx` | 관리 | 모듈·표·채널·표시등 |
 | `portal/ServiceProjects.jsx` | 관리 | 모듈·표·채널·표시등 |
 | `portal/ServiceSingle.jsx` | 관리 | 모듈·표·표시등 |
+| `portal/ShortcutsView.jsx` | 설정 | 모듈·채널 |
 | `portal/SidebarPortal.jsx` | 관리 | 모듈 |
 | `portal/StoreView.jsx` | 도구 | 모듈·표·채널·표시등 |
 | `portal/SyncAll.jsx` | 설정 | 모듈·표·표시등 |
-| `portal/SystemAdmin.jsx` | 설정 | 모듈·표·채널·표시등 |
+| `portal/SystemAdmin.jsx` | 설정 | 모듈·표·표시등 |
 
 <!-- rack:end -->
 

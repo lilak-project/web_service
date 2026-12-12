@@ -67,3 +67,14 @@ export const moveInSets = (sets, [svc, proj], to) => {
   if (st) st.members = { ...(st.members || {}), [svc]: proj }
   return { sets: out, pushed }
 }
+
+/** How long the pointer rests on the folded bar before it opens for a look (#57: 1 s felt slow). */
+export const PEEK_MS = 350
+
+/** #47: Home's list / group switch is Home's own (the sidebar's group mode is not changed by it),
+ *  remembered in this browser. `store` is localStorage (or a stand-in); `fallback` when none is kept. */
+export const HOME_VIEW_KEY = 'portal.homeView'
+export const readHomeView = (store, fallback) => {
+  try { const v = store?.getItem(HOME_VIEW_KEY); return v === 'list' || v === 'group' ? v : fallback } catch { return fallback }
+}
+export const writeHomeView = (store, v) => { try { store?.setItem(HOME_VIEW_KEY, v) } catch { /* private window */ } }

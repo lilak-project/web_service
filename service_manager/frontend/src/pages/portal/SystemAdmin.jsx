@@ -123,7 +123,7 @@ export function McpTokens({ onChanged }) {
               const reach = t.scope_label ? `${opts.find(([k]) => k === t.scope_label)?.[1] || t.scope_label} (${t.scope_label})` : tr('p_mcp_all')
               return {
                 key: t.id, dim: t.revoked,
-                cells: [<span key="n" className="mono">{t.client || t.name}{t.can_write ? ' ✎' : ''}{t.client && <span style={fieldMuted}> · {t.name}</span>}</span>, t.scope_label || tr('p_mcp_all'), t.owner,
+                cells: [<span key="n" className="mono">{t.client || t.name}{t.can_write ? ' ✎' : ''}{t.client && t.client !== t.name && <span style={fieldMuted}> · {t.name}</span>}</span>, t.scope_label || tr('p_mcp_all'), t.owner,
                   t.expires_at.slice(0, 10), day(t.last_used_at), state(t)],
                 detail: (
                   <>
@@ -144,7 +144,7 @@ export function McpTokens({ onChanged }) {
                     )}
                     {named?.id === t.id && (
                       <div className="acts">
-                        <input style={{ ...fieldInput, width: 180 }} className="mono" placeholder="lilak-manage" aria-label={tr('p_mcp_client')}
+                        <input style={{ ...fieldInput, width: 180 }} className="mono" placeholder="mcp-manage" aria-label={tr('p_mcp_client')}
                           value={named.client} onChange={(e) => setNamed({ ...named, client: e.target.value })}
                           onKeyDown={(e) => { if (e.key === 'Enter') rename() }} />
                         <Button variant="primary" onClick={rename}>{tr('p_save')}</Button>

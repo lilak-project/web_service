@@ -308,6 +308,9 @@ def api_start(name: str, user: models.User = Depends(require_portal_user),
         raise HTTPException(404, f"'{name}' 없음")
     _require_enter(db, user, name)
     manifest = registry.read_manifest(name)
+    if (manifest.get("capabilities") or {}).get("multi_project"):
+        # Started one project at a time (/api/services/<svc>/projects/<proj>/start); never as itself.
+        raise HTTPException(400, f"'{name}' 는 프로젝트를 골라 시작합니다.")
     try:
         st = get_adapter(manifest).start(name, manifest)
     except (FileNotFoundError, RuntimeError) as e:

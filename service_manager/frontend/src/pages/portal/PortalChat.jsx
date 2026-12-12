@@ -88,7 +88,7 @@ function Refs({ text }) {
 }
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-function Att({ a, room }) {
+export function Att({ a, room }) {
   const [url, setUrl] = useState(null)
   useEffect(() => {
     let u = null, alive = true
@@ -97,7 +97,8 @@ function Att({ a, room }) {
       .then((r) => { if (alive) { u = URL.createObjectURL(r.data); setUrl(u) } }).catch(() => {})
     return () => { alive = false; if (u) URL.revokeObjectURL(u) }
   }, [a.id, room])
-  const open = async () => {
+  const [big, setBig] = useState(false)                       // a picture shown large, over the page (#44)
+  const save = async () => {
     try {
       const r = await launcher.get(`/chat/files/${a.id}`, { params: { room }, responseType: 'blob' })
       const u = URL.createObjectURL(r.data)
@@ -106,8 +107,18 @@ function Att({ a, room }) {
     } catch { /* gone */ }
   }
   // A picture that arrives later makes its line taller: let the list re-fit (see fit()).
-  if (url) return <img className="pc-img" src={url} alt={a.name} onClick={open} onLoad={() => window.dispatchEvent(new Event('resize'))} />
-  return <button type="button" className="pc-file" onClick={open}><Icon name="attach" size={12} /> {a.name}</button>
+  // A click shows it large (a lightbox) instead of saving it; saving is the button there.
+  if (url) return <>
+    <img className="pc-img" src={url} alt={a.name} onClick={() => setBig(true)} onLoad={() => window.dispatchEvent(new Event('resize'))} />
+    {big && <div className="pc-lightbox" role="dialog" aria-label={a.name} tabIndex={-1} ref={(el) => el?.focus()}
+      onClick={() => setBig(false)}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setBig(false) } }}>
+      <img src={url} alt={a.name} />
+      <button type="button" className="pc-lb-save" onClick={(e) => { e.stopPropagation(); save() }}>
+        <Icon name="download" size={12} /> {tr('pc_img_save')}</button>
+    </div>}
+  </>
+  return <button type="button" className="pc-file" onClick={save}><Icon name="attach" size={12} /> {a.name}</button>
 }
 
 export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim }) {
@@ -366,7 +377,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       const r = parseReport(line)
       if (!r.body) return tr('pc_cmd_report_usage')
       try {
-        const { data } = await launcher.post('/reports', { kind: r.kind, subject: r.subject, body: r.body, attachments: atts })
+        const { data } = await launcher.post('/reports', { kind: r.kind, subject: r.subject, body: r.body, attachments: atts, chat_room: room })
         const n = atts.length
         setAtts([])
         addLocal(tr('pc_cmd_reported', tr('pc_kind_' + r.kind), r.subject) + (n ? ` · ${tr('pc_att_n', n)}` : ''), { issue: data?.id })
@@ -618,8 +629,20 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const placed = lay.at ? { left: ax, right: 'auto', [lay.pos.endsWith('j') ? 'bottom' : 'top']: ay,
     [lay.pos.endsWith('j') ? 'top' : 'bottom']: 'auto', '--pc-left': `${ax}px` } : undefined
 
+  // Focus going back to the page (a service frame, the bar) closes the chat (#42).
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) onClose?.() }
+    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') onClose?.() }, 0)
+    document.addEventListener('focusin', away)
+    window.addEventListener('blur', blur)
+    return () => { document.removeEventListener('focusin', away); window.removeEventListener('blur', blur) }
+  }, [open, onClose])
+
   if (!open) return null
-  return (
+  return (<>
+    {/* The page behind is dimmed while the chat is up (#41); a press on it closes the chat (#42). */}
+    <div className="pc-dim" onPointerDown={() => onClose?.()} />
     <div ref={wrapRef} style={placed} className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${lay.at ? ' moved' : ''}${dropping ? ' dropping' : ''}`} onKeyDown={onKey} {...dropProps}>
     <div className="pc-root">
       <div className="pc-list" ref={listRef}>
@@ -755,5 +778,5 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       </div>
     )}
     </div>
-  )
+  </>)
 }

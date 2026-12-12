@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import json
 import html as _html
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -20,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from . import config
 from . import autostart
 from .routers import service_groups  # noqa: E402
-from .routers import accounts, agent, auth, chat, passkeys, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, system
+from .routers import accounts, agent, auth, chat, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, system
 
 config.ensure_dirs()
 
@@ -95,6 +96,7 @@ async def _proxy_error_page(request: Request, exc: HTTPException):
 app.include_router(auth.router)
 app.include_router(passkeys.router)         # /api/auth/passkey* (Touch ID / Face ID sign-in)
 app.include_router(chat.router)             # /api/chat/* (speech bubbles over the cover)
+app.include_router(help_router.router)      # /api/help* (guides and release notes, read-only)
 app.include_router(agent.router)            # /api/agent/* (AI keys + platform agent runs)
 app.include_router(accounts.router)
 app.include_router(services.router)
@@ -170,6 +172,20 @@ async def _security_preflight():
             service_groups.sync_set_groups()
     except Exception as e:
         print(f"[sets] sync set groups: {e}", flush=True)
+    try:                                         # every token goes by one mcp-… name (#50, 2026-12-11): once
+        from . import mcp_tokens
+        from .db import SessionLocal
+        done = config.DATA_ROOT / "_portal" / "mcp-names"
+        if not done.exists():
+            db = SessionLocal()
+            try:
+                moved = mcp_tokens.rename_to_mcp(db)
+            finally:
+                db.close()
+            done.write_text(json.dumps(moved, ensure_ascii=False, indent=1), "utf-8")
+            print(f"[mcp] token names → mcp-…: {moved}", flush=True)
+    except Exception as e:                       # never blocks startup
+        print(f"[mcp] rename tokens: {e}", flush=True)
     autostart.run()
 
     if warns:

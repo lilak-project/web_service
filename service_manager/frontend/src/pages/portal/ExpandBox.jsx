@@ -23,7 +23,8 @@ const ANIM_MS = 260
  *   children  — revealed under the header when `open`.
  *
  * toggleable=false → header is inert (e.g. a Home card you can only "Request").
- * oneLine=true     → the title and its badges stay on one line; a long title is cut (…).
+ * oneLine=true     → the title and its badges stay on one line; a long title is cut (…), but keeps
+ *                    about 8em (its start always shows); past that the badges give way, cut at the edge.
  * manage=true      → dashed border (Home admin manage mode).
  * divider=true     → a top rule between header and children.
  * padding/titleSize → per-surface sizing (Home service cards run larger than the
@@ -84,9 +85,13 @@ export default function ExpandBox({
         <div style={{ minWidth: 0, flex: '1 1 180px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: oneLine ? 'nowrap' : 'wrap' }}>
             <span style={{ fontSize: titleSize, fontWeight: titleWeight,
-              ...(oneLine ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : {}) }}
+              // A short title keeps its own width (min-width auto); a long one shrinks to 8em, no further.
+              ...(oneLine ? { flex: '0 1 auto', minWidth: typeof title === 'string' && title.length <= 8 ? undefined : '8em',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : {}) }}
               title={oneLine && typeof title === 'string' ? title : undefined}>{title}</span>
-            {badges}
+            {oneLine && badges != null
+              ? <span className="xb-badges" style={{ display: 'flex', flex: '0 1 auto', minWidth: 0, overflow: 'hidden' }}>{badges}</span>
+              : badges}
           </div>
           {subtitle != null && <div style={{ fontSize: 'var(--fs-small, 13px)', color: 'var(--dock-text-muted)', marginTop: 0, lineHeight: 1.25 }}>{subtitle}</div>}
         </div>

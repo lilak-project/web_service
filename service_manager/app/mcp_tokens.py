@@ -17,6 +17,50 @@ from . import models
 from .db import SessionLocal
 
 
+_TASKS = {"mail-task": "mcp-mail", "tag-task": "mcp-tag"}
+
+
+def mcp_name(name: str, client: str = "") -> str:
+    """The one name a token goes by (2026-12-11, #50): `mcp-…`. A set token's `lilak-<set>` client
+    becomes `mcp-<set>`; any other name is prefixed (`laptop` → `mcp-laptop`)."""
+    if client.startswith("lilak-"):
+        return "mcp-" + client[len("lilak-"):]
+    if client.startswith("mcp-"):
+        return client
+    # Tokens from before clients were stamped: the task tokens and set tokens by their old names,
+    # so they land on the names the sender seed knows (mcp-mail, not mcp-mail-task).
+    if name in _TASKS:
+        return _TASKS[name]
+    if name.startswith("set-"):
+        return "mcp-" + name[len("set-"):]
+    return name if name.startswith("mcp-") else ("mcp-" + name)[:64]
+
+
+def rename_to_mcp(db) -> dict:
+    """Give every live token its mcp-… name, as both its name and its client; senders follow.
+    {old name: new name}. Idempotent: a token already called mcp-… whose client matches is left be."""
+    from . import senders
+    live = db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None)).order_by(models.McpToken.id).all()
+    taken = {t.name for t in live if t.name.startswith("mcp-") and t.client == t.name}
+    moved = {}
+    for t in live:
+        if t.name.startswith("mcp-") and t.client == t.name:
+            continue
+        base = mcp_name(t.name, t.client or "")
+        new, n = base, 1
+        while new in taken:
+            n += 1
+            new = f"{base}-{n}"
+        taken.add(new)
+        if new != t.name:
+            moved[t.name] = new
+        t.name, t.client = new, new
+        senders.renamed(t.id, new)
+    db.commit()
+    senders.add_aliases(moved)
+    return moved
+
+
 def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 

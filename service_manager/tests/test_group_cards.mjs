@@ -85,3 +85,25 @@ assert.equal(hiddenInLayout(L, 'inbox', true, false), true)       // a set keeps
 assert.equal(hiddenInLayout(L, 'elog', false, false), true)       // hidden by hand
 assert.equal(hiddenInLayout(L, 'note', false, false), false)
 console.log('copy-to-default hidden ok')
+
+// #57: the folded bar opens for a look quickly (it waited a full second)
+import { PEEK_MS } from '../frontend/src/pages/portal/groupcards.js'
+assert.ok(PEEK_MS > 0 && PEEK_MS <= 400, PEEK_MS)
+console.log('peek delay ok')
+
+// #45: folded, a card has no border (its row would be clipped) and the logo does not shrink
+import { readFileSync } from 'node:fs'
+const css = readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
+assert.match(css, /\.pl-root\.mini \.pl-card \{ border-width: 0; \}/)
+assert.match(css, /\.pl-root\.mini \.pl-logo \{ flex: none; \}/)
+console.log('folded rail css ok')
+
+// #47: Home's list/group choice is its own, kept apart from the sidebar's
+import { readHomeView, writeHomeView } from '../frontend/src/pages/portal/groupcards.js'
+const mem = new Map(), store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
+assert.equal(readHomeView(store, 'group'), 'group')          // nothing kept: the fallback (the sidebar's, once)
+writeHomeView(store, 'list')
+assert.equal(readHomeView(store, 'group'), 'list')           // kept: Home's own, whatever the sidebar is
+assert.equal(readHomeView({ getItem: () => 'nonsense' }, 'list'), 'list')     // anything else: the fallback
+assert.equal(readHomeView({ getItem: () => { throw new Error('blocked') } }, 'list'), 'list')
+console.log('home view ok')

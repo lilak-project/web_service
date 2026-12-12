@@ -332,10 +332,11 @@ TOOLS = [
                     "name: what people see (e.g. 메일 정리); kinds: what it sends (note, activity, tags, job, "
                     "note_delete, record_delete, file_delete); reads: when it reads a held candidate's comments — schedule "
                     "(reads_at says when, e.g. 매일 10시·17시), session (only while a session runs) or never (its "
-                    "candidates cannot be held, only approved or discarded). A manager approves, rejects or holds "
+                    "candidates cannot be held, only approved or discarded); task: the scheduled task's own name when one "
+                    "runs this token (e.g. mail-to-note-activity), shown on the portal's MCP page. A manager approves, rejects or holds "
                     "the request in the portal's inbox: call this again to see its status and comments, and again "
                     "with changes after a hold or a no (it waits again). Already approved: the same words keep it so.",
-     "inputSchema": _schema(["name", "reads"], name=_STR, reads_at=_STR,
+     "inputSchema": _schema(["name", "reads"], name=_STR, reads_at=_STR, task=_STR,
                             reads={"type": "string", "enum": ["schedule", "session", "never"]},
                             kinds={"type": "array", "items": {"type": "string", "enum": [
                                 "note", "activity", "tags", "job", "note_delete", "record_delete", "file_delete"]}})},
@@ -670,7 +671,7 @@ async def _make_set(request, grant, args):
             "next": f"이 세트는 아직 어느 MCP 연결에도 닿지 않습니다. 사용자가 포털의 MCP 메뉴에서 둘 중 하나를 합니다. "
                     f"(가) 쓰던 토큰에 더하기: 토큰을 펼쳐 '범위 바꾸기'에 set:{name} 을 넣고 저장(다시 연결할 필요 없음). "
                     f"(나) 따로 두기: 계정 메뉴 → Share sets 의 {name} 세트에서 'MCP 토큰'으로 새 토큰을 발급하면 MCP 이름이 "
-                    f"lilak-<세트 이름>(겹치면 -2, -3)으로 저절로 붙고, 그 이름이 든 연결 명령이 한 번 보입니다. 그것을 복사해 "
+                    f"mcp-<세트 이름>(겹치면 -2, -3)으로 저절로 붙고, 그 이름이 든 연결 명령이 한 번 보입니다. 그것을 복사해 "
                     f"터미널에서 실행하고 세션을 다시 엽니다."}
 
 
@@ -806,7 +807,7 @@ def _host_file(path: str) -> tuple:
 def _not_agent_run(grant: Grant, what: str) -> None:
     """A platform agent run's token (agent-run-<id>) is for its project only: nothing that reaches past it
     (a public GitHub issue, a new set, a new service), whoever owns it — a note it read may be steering it."""
-    if re.fullmatch(r"agent-run-\d+", grant.who or ""):
+    if re.fullmatch(r"(?:mcp-)?agent-run-\d+", grant.who or ""):
         raise ToolError(f"{what}은(는) 플랫폼 agent 실행 토큰으로 쓸 수 없습니다. 사람이 쓰는 연결에서 하세요.")
 
 
@@ -912,11 +913,11 @@ def _grace_until() -> str:
     return (since + timedelta(days=GRACE_DAYS)).isoformat()
 READS_SAID = {"session": "세션 중에만", "never": "읽지 않음"}
 # Registered from the start, on a portal that has never registered anyone: the session tokens the daily
-# tag task used, and the scheduled tasks' own tokens (mail-task, tag-task).
-SEED = {"set-manage": ("Claude Code 세션 · 태그 정리", ["note", "activity", "tags"], "session", ""),
-        "set-jobboard": ("Claude Code 세션 · 태그 정리", ["note", "tags", "job"], "session", ""),
-        "mail-task": ("메일 정리", ["note", "activity"], "schedule", "매일 10시·17시"),
-        "tag-task": ("태그 정리", ["tags"], "schedule", "매일 22:30")}
+# tag task used, and the scheduled tasks' own tokens (mcp-mail, mcp-tag; mail-task, tag-task before #50).
+SEED = {"mcp-manage": ("Claude Code 세션 · 태그 정리", ["note", "activity", "tags"], "session", ""),
+        "mcp-jobboard": ("Claude Code 세션 · 태그 정리", ["note", "tags", "job"], "session", ""),
+        "mcp-mail": ("메일 정리", ["note", "activity"], "schedule", "매일 10시·17시"),
+        "mcp-tag": ("태그 정리", ["tags"], "schedule", "매일 22:30")}
 
 
 def _may_send(grant: Grant, kind: str) -> tuple:
@@ -942,15 +943,21 @@ def _may_send(grant: Grant, kind: str) -> tuple:
 
 
 def _seed_senders() -> None:
-    if senders._file().exists():
+    """Once per portal. A token is matched by the mcp-… name it goes (or will go) by, so the seed
+    finds it before or after mcp_tokens.rename_to_mcp (which runs later, at startup)."""
+    if senders.seeded():
         return
+    from .. import mcp_tokens
     db = SessionLocal()
     try:
-        for t in db.query(models.McpToken).filter(models.McpToken.name.in_(list(SEED)), models.McpToken.revoked_at.is_(None)):
-            u = db.get(models.User, t.user_id)
-            senders.register(t.id, t.name, (u.email or u.username) if u else "", *SEED[t.name])
+        for t in db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None)).order_by(models.McpToken.id):
+            key = mcp_tokens.mcp_name(t.name, t.client or "")
+            if key in SEED:
+                u = db.get(models.User, t.user_id)
+                senders.register(t.id, t.name, (u.email or u.username) if u else "", *SEED[key])
     finally:
         db.close()
+    senders.mark_seeded()
 
 
 async def _leave_as(request, grant, target, args, fields, dest, home, sends_as) -> dict:
@@ -1031,7 +1038,8 @@ async def _register_sender(request, grant, args):
     if not isinstance(kinds, list):
         raise ToolError("kinds 는 목록입니다: " + ", ".join(senders.KINDS))
     try:
-        got = senders.apply(grant.tid, grant.who, grant.owner, args["name"], kinds, args["reads"], args.get("reads_at") or "")
+        got = senders.apply(grant.tid, grant.who, grant.owner, args["name"], kinds, args["reads"], args.get("reads_at") or "",
+                            args.get("task") or "")
     except ValueError as e:
         raise ToolError(str(e)) from None
     return {**got, "next": {"waiting": "매니저가 포털 받은편지함에서 승인하면 후보를 넣을 수 있습니다.",
@@ -1587,7 +1595,7 @@ AGENT = "플랫폼 agent"
 
 def _platform(grant: Grant):
     """(run id, the asker's username, the run's approval mode) when this token is a platform agent run's."""
-    m = re.fullmatch(r"agent-run-(\d+)", grant.who or "")
+    m = re.fullmatch(r"(?:mcp-)?agent-run-(\d+)", grant.who or "")
     if not m:
         return None
     db = SessionLocal()
@@ -2137,12 +2145,12 @@ def routes_to(db: Session, svc: str, proj: str = "") -> list:
 
 def _instructions(grant: Grant) -> str:
     """Sent at initialize; Claude Code puts it in the session's prompt, so an agent knows from the start which
-    of its lilak-* connections holds which project."""
+    of its mcp-* connections holds which project."""
     with SessionLocal() as db:
         rows = _live_tokens(db)
     me = next((t for t in rows if t.id == grant.tid), None)
     name = lambda t: t.client or f"(token {t.name})"
-    lines = [f"LILAK portal MCP. Every lilak-* connection is this same server with its own token; they differ only in "
+    lines = [f"LILAK portal MCP. Every mcp-* connection is this same server with its own token; they differ only in "
              f"which service/project they reach."]
     if me:
         lines.append(f"This connection: {name(me)} ({'write' if me.can_write else 'read'}) reaches: {_reach_words(me.scope)}.")
@@ -2286,6 +2294,10 @@ def rescope_token(token_id: int, body: TokenScope, _: models.User = Depends(requ
         client = body.client.strip()
         if not re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_.-]{0,63})?", client):
             raise HTTPException(400, "MCP 이름은 영문·숫자로 시작하고 영문·숫자·- _ . 로 64자까지입니다.")
+        if client and client != t.name:             # one name (#50): the token follows its MCP name, senders too
+            senders.renamed(t.id, client)
+            senders.add_aliases({t.name: client})
+            t.name = client
         t.client = client
     if body.scope is not None:
         scope = ",".join(p.strip() for p in body.scope.split(",") if p.strip())
@@ -2344,16 +2356,16 @@ def new_set_token(body: SetToken, user: models.User = Depends(require_portal_use
                                  f"set:{st.get('id') or st['name']}")
     except ValueError as e:
         raise HTTPException(400, str(e))
-    # Named at once, as the connect line names it: lilak-<set>, numbered when another live token has that name.
+    # Named at once, as the connect line names it: mcp-<set>, numbered when another live token has that name.
     t = db.query(models.McpToken).filter(models.McpToken.token_hash == mcp_tokens.digest(token)).one()
-    t.client = set_client(db, st["name"])
+    t.client = t.name = set_client(db, st["name"])     # one name: the token's and the client's (#50)
     db.commit()
     return {"token": token, "client": t.client}
 
 
 def set_client(db: Session, set_name: str) -> str:
-    """`lilak-<set>`: lower case, anything but a-z and 0-9 a hyphen; `-2`, `-3`, ... when taken by a live token."""
-    base = "lilak-" + (re.sub(r"[^a-z0-9]+", "-", set_name.lower()).strip("-") or "set")
+    """`mcp-<set>`: lower case, anything but a-z and 0-9 a hyphen; `-2`, `-3`, ... when taken by a live token."""
+    base = "mcp-" + (re.sub(r"[^a-z0-9]+", "-", set_name.lower()).strip("-") or "set")
     base = base[:58].rstrip("-")
     taken = {t.client for t in db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None)) if t.client}
     n, name = 1, base

@@ -114,7 +114,7 @@ def _view(db: Session, r: models.Report, with_user: bool = False, me: Optional[i
         "labels": labels_of(r), "comments": comments, "events": events,
         "attachments": json.loads(getattr(r, "attachments_json", None) or "[]"),
         "username": u.username if u else (r.author or "(deleted)"), "mine": bool(me and r.user_id == me),
-        "origin": r.origin or "", "upstream": issues.link_of(r),
+        "origin": r.origin or "", "upstream": issues.link_of(r), "chat_room": getattr(r, "chat_room", None),
         "created_at": _iso(r.created_at), "updated_at": _iso(r.updated_at), "edited_at": _iso(r.edited_at),
     }
     if with_user:
@@ -128,6 +128,7 @@ class ReportCreate(BaseModel):
     subject: str = ""
     body: str = ""
     attachments: list[dict] = []        # files already uploaded through /api/chat/upload
+    chat_room: Optional[str] = None     # the chat room /issue was typed in (#49)
 
 
 class ReportEdit(BaseModel):
@@ -203,7 +204,16 @@ def create_report(body: ReportCreate, user: models.User = Depends(require_portal
              "size": int(a.get("size") or 0)}
             for a in (body.attachments or [])[:10]
             if isinstance(a, dict) and _FILE_ID.fullmatch(str(a.get("id", ""))) and (_uploads() / str(a["id"])).is_file()]
-    r = models.Report(user_id=user.id, kind=kind, subject=subject[:200], body=text,
+    # The room is kept only if this account may use it; a room it may not use is dropped, not refused.
+    room = None
+    if body.chat_room:
+        from . import chat
+        try:
+            chat._check_room(db, user, body.chat_room)
+            room = body.chat_room[:260]
+        except HTTPException:
+            room = None
+    r = models.Report(user_id=user.id, kind=kind, subject=subject[:200], body=text, chat_room=room,
                       labels_json=json.dumps([kind, f"server:{issues.server_name()}"], ensure_ascii=False),
                       attachments_json=json.dumps(atts, ensure_ascii=False))
     db.add(r)
@@ -272,6 +282,19 @@ def report_file(rid: int, fid: str, user: models.User = Depends(require_portal_u
     if not hit or not _FILE_ID.fullmatch(fid) or not p.is_file():
         raise HTTPException(404, "없음")
     return FileResponse(p, filename=hit.get("name") or fid)
+
+
+@router.get("/api/reports/room")
+def room_reports(room: str, user: models.User = Depends(require_portal_user), db: Session = Depends(get_db)):
+    """Issues filed from one chat room (Community, #49): the account's own; a manager sees everyone's.
+    Only for a room the account may use. "system" is each account's own, so only its own there."""
+    from . import chat
+    chat._check_room(db, user, room)
+    q = db.query(models.Report).filter(models.Report.chat_room == room)
+    if room == chat.SYSTEM_ROOM or not permissions.is_admin(user):
+        q = q.filter(models.Report.user_id == user.id)
+    rows = q.order_by(models.Report.created_at.desc()).limit(200).all()
+    return [_view(db, r, me=user.id) for r in rows]
 
 
 @router.get("/api/reports/mine")

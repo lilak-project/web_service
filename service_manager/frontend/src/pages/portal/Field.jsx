@@ -75,8 +75,8 @@ export function Row({ className, style, children, ...rest }) {
 }
 
 /** The status vocabulary: tone is undefined | "ok" | "warn" | "bad". */
-export function Pill({ tone, children }) {
-  return <span className={`set-pill${tone ? ` ${tone}` : ''}`}>{children}</span>
+export function Pill({ tone, title, children }) {
+  return <span className={`set-pill${tone ? ` ${tone}` : ''}`} title={title}>{children}</span>
 }
 
 /** Label cell + value cell. `align="start"` for a tall value (a wrapping chip list). */

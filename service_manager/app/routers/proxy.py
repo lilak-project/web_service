@@ -98,6 +98,24 @@ def _guard(request: Request, name: str) -> None:
         db.close()
 
 
+def _to_project(name: str, path: str, qs: str, manifest: dict):
+    """A multi-project service has no instance of its own: `/p/<svc>/…` is never started as one (it ran
+    with no project and wrote into the code folder's data/, lilak_flow 2026-12-09). The address is sent
+    on to a project — `/p/<svc>/<proj>/…` to that project, anything else to the main project."""
+    from fastapi.responses import RedirectResponse
+    from .. import project_runtime as pr
+    head, _, rest = path.partition("/")
+    if head and registry.valid_name(head) and pr.project_dir(name, head).is_dir():
+        proj, tail = head, rest
+    else:
+        proj, tail = registry.link_project(name, manifest), path
+        if not proj or not pr.project_dir(name, proj).is_dir():     # no main project (scope): its first
+            proj = next((x["name"] for x in pr.list_projects(name)), "")
+        if not proj:
+            raise HTTPException(404, f"'{name}' 는 프로젝트를 골라 여는 서비스입니다 (/pp/{name}/<프로젝트>/).")
+    return RedirectResponse(f"/pp/{name}/{proj}/{tail}" + (f"?{qs}" if qs else ""), status_code=307)
+
+
 @router.api_route("/p/{name}/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 async def service_proxy(name: str, path: str, request: Request):
     if not registry.service_dir(name).exists():
@@ -106,12 +124,14 @@ async def service_proxy(name: str, path: str, request: Request):
     # contention can't freeze the whole portal's async proxy path.
     await run_in_threadpool(_guard, request, name)
     manifest = registry.read_manifest(name)
+    qs = request.scope.get("query_string", b"").decode("latin-1")    # not url.query: a # in the path would hide it
+    if (manifest.get("capabilities") or {}).get("multi_project"):
+        return _to_project(name, path, qs, manifest)
     adapter = get_adapter(manifest)
     base = await run_in_threadpool(adapter.target_base, name, manifest)
     if not base:
         raise HTTPException(502, f"'{name}' is not reachable")
 
-    qs = request.scope.get("query_string", b"").decode("latin-1")    # not url.query: a # in the path would hide it
     target = f"{base}/{on_wire(path)}" + (f"?{qs}" if qs else "")
 
     fwd = {}
@@ -159,6 +179,9 @@ async def service_proxy_ws(name: str, path: str, websocket: WebSocket):
         await websocket.close(code=1008)
         return
     manifest = registry.read_manifest(name)
+    if (manifest.get("capabilities") or {}).get("multi_project"):
+        await websocket.close(code=1008)          # a project's socket is under /pp/<svc>/<proj>/
+        return
     adapter = get_adapter(manifest)
     base = await run_in_threadpool(adapter.target_base, name, manifest)
     if not base:

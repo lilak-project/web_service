@@ -28,10 +28,17 @@ step "portal chat tests"          $PY -W ignore $ROOT/service_manager/tests/test
 step "chat command tests"         node $ROOT/service_manager/tests/test_chat_commands.mjs
 step "menu find tests"          node $ROOT/service_manager/tests/test_menu_find.mjs
 step "issue nav tests"            node $ROOT/service_manager/tests/test_issue_nav.mjs
+step "mcp folded tests"           node $ROOT/service_manager/tests/test_mcp_folded.mjs
 step "group card tests"           node $ROOT/service_manager/tests/test_group_cards.mjs
+step "shortcuts tests"            node $ROOT/service_manager/tests/test_shortcuts.mjs
 step "appearance tests"           node $ROOT/service_manager/tests/test_appearance.mjs
 step "inbox made tests"           node $ROOT/service_manager/tests/test_inbox_made.mjs
+step "home status line"           node $ROOT/service_manager/tests/test_home_status.mjs
+step "chat focus/dim/lightbox"   node $ROOT/service_manager/tests/test_chat_focus.mjs
+step "community page"           node $ROOT/service_manager/tests/test_community.mjs
 step "project delete tests"       $PY -W ignore $ROOT/service_manager/tests/test_project_delete.py
+step "multi-project proxy tests"  $PY -W ignore $ROOT/service_manager/tests/test_multi_proxy.py
+step "help tests"                 $PY -W ignore $ROOT/service_manager/tests/test_help.py
 step "icon clean tests"         $PY -W ignore $ROOT/service_manager/tests/test_icon_clean.py
 step "spawn stdin tests"         $PY -W ignore $ROOT/service_manager/tests/test_spawn_stdin.py
 step "sandbox dist tests"        $PY -W ignore $ROOT/service_manager/tests/test_sandbox_dist.py

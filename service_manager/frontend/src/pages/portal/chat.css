@@ -180,3 +180,12 @@
   font: inherit; cursor: pointer; color: var(--dock-text-primary); }
 .pc-seg button:first-child { margin-left: 0; }
 .pc-seg button.on { background: var(--dock-info-bg); color: var(--accent, #2563eb); border-color: var(--accent, #2563eb); position: relative; }
+
+/* The page behind the open chat, dimmed (#41). Under the chat (z 70), over the page. */
+.pc-dim { position: fixed; inset: 0; z-index: 69; background: color-mix(in srgb, var(--dock-bg, #000) 22%, transparent); }
+/* A chat picture shown large over everything (#44); a click anywhere or Esc closes it. */
+.pc-lightbox { position: fixed; inset: 0; z-index: 90; pointer-events: auto; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 10px; background: rgba(0, 0, 0, .78); cursor: zoom-out; outline: none; }
+.pc-lightbox img { max-width: 92vw; max-height: 84vh; object-fit: contain; box-shadow: 0 8px 40px rgba(0, 0, 0, .5); }
+.pc-lb-save { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font: inherit; font-size: var(--fs-small);
+  padding: 4px 12px; border: 1px solid #fff8; background: #0008; color: #fff; }

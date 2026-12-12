@@ -214,7 +214,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       launcher.get('/share-sets').then((x) => take(x.data)).catch(() => {})
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
   }
-  // The name the portal gave the token (lilak-<set>, numbered when taken): the same in MCP menu and the agent's prompt.
+  // The name the portal gave the token (mcp-<set>, numbered when taken): the same in MCP menu and the agent's prompt.
   const mcpLine = (st, token, client) => `claude mcp add --transport http --scope user ${client || `lilak-${st.name}`} ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`
 
   // What a set keeps off the cover: its own list, else (a set saved before sets had one) project_manager and inbox.

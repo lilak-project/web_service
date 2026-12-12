@@ -42,7 +42,7 @@ def pid(token_id) -> str:
     return held.pid("sender", str(token_id))
 
 
-def _clean(token_id, token_name, by, name, kinds, reads, reads_at) -> dict:
+def _clean(token_id, token_name, by, name, kinds, reads, reads_at, task="") -> dict:
     name = " ".join(str(name or "").split())[:60]
     kinds = [k for k in dict.fromkeys(str(x).strip() for x in (kinds or [])) if k]
     if not name:
@@ -53,7 +53,54 @@ def _clean(token_id, token_name, by, name, kinds, reads, reads_at) -> dict:
         raise ValueError(f"답을 읽는 때(reads)는 다음 가운데 하나입니다: {', '.join(READS)}")
     return {"token_id": int(token_id), "token": str(token_name or "")[:64], "name": name, "kinds": kinds, "reads": reads,
             "reads_at": " ".join(str(reads_at or "").split())[:80] if reads == "schedule" else "",
+            "task": " ".join(str(task or "").split())[:80],     # the scheduled task behind it, if any
             "by": str(by or "")[:120], "at": time.time()}
+
+
+def renamed(token_id, new_name: str) -> None:
+    """A token's name changed (mcp_tokens.rename_to_mcp): its registration follows it."""
+    with _lock:
+        d = _read()
+        row = d["senders"].get(str(token_id))
+        if row and row.get("token") != new_name:
+            row["token"] = new_name
+            _write(d)
+
+
+def add_aliases(moved: dict) -> None:
+    """{old token name: new} — candidates already sent carry the old name ("MCP set-manage")."""
+    if not moved:
+        return
+    with _lock:
+        d = _read()
+        al = d.setdefault("aliases", {})
+        for old, new in moved.items():
+            for k, v in list(al.items()):          # a → b, then b → c: a → c
+                if v == old:
+                    al[k] = new
+            al[old] = new
+        _write(d)
+
+
+def seeded() -> bool:
+    """The first senders were written once (routers/mcp._seed_senders). A file holding only the
+    rename's aliases does not count: that portal never had its senders seeded."""
+    if not _file().exists():
+        return False
+    d = _read()
+    return bool(d.get("seeded") or d["senders"] or not d.get("aliases"))
+
+
+def mark_seeded() -> None:
+    with _lock:
+        d = _read()
+        d["seeded"] = True
+        _write(d)
+
+
+def current(token_name: str) -> str:
+    """A token's name now, for a name a candidate was stamped with."""
+    return _read().get("aliases", {}).get(token_name, token_name)
 
 
 def rows() -> list:
@@ -73,14 +120,14 @@ def allowed(token_id) -> bool:
     return info(token_id)["status"] == "approved"
 
 
-def apply(token_id, token_name, by, name, kinds, reads, reads_at="") -> dict:
+def apply(token_id, token_name, by, name, kinds, reads, reads_at="", task="") -> dict:
     """The token asks to be a sender (or asks again, changed): it waits for a manager. One already
     approved that asks with the same words stays approved."""
-    new = _clean(token_id, token_name, by, name, kinds, reads, reads_at)
+    new = _clean(token_id, token_name, by, name, kinds, reads, reads_at, task)
     with _lock:
         d = _read()
         old = d["senders"].get(str(token_id)) or {}
-        same = all(old.get(k) == new[k] for k in ("name", "kinds", "reads", "reads_at"))
+        same = all(old.get(k, "") == new[k] for k in ("name", "kinds", "reads", "reads_at", "task"))
         new["status"] = "approved" if old.get("status") == "approved" and same else "waiting"
         d["senders"][str(token_id)] = new
         _write(d)
@@ -89,9 +136,9 @@ def apply(token_id, token_name, by, name, kinds, reads, reads_at="") -> dict:
     return info(token_id)
 
 
-def register(token_id, token_name, by, name, kinds, reads, reads_at="") -> dict:
+def register(token_id, token_name, by, name, kinds, reads, reads_at="", task="") -> dict:
     """Registered outright (a manager's own word, or the tasks that were sending before this existed)."""
-    new = {**_clean(token_id, token_name, by, name, kinds, reads, reads_at), "status": "approved"}
+    new = {**_clean(token_id, token_name, by, name, kinds, reads, reads_at, task), "status": "approved"}
     with _lock:
         d = _read()
         d["senders"][str(token_id)] = new
@@ -121,4 +168,8 @@ def drop(token_id) -> None:
 
 def by_token_name() -> dict:
     """{token name: {name, reads, reads_at}} of the approved ones — what a candidate's card shows of its sender."""
-    return {r["token"]: {k: r[k] for k in ("name", "reads", "reads_at")} for r in rows() if r["status"] == "approved"}
+    out = {r["token"]: {k: r[k] for k in ("name", "reads", "reads_at", "task") if k != "task" or r.get(k)} for r in rows() if r["status"] == "approved"}
+    for old, new in _read().get("aliases", {}).items():   # a card stamped with a token's old name still finds it
+        if new in out and old not in out:
+            out[old] = out[new]
+    return out

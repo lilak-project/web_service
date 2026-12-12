@@ -31,7 +31,7 @@ const pp = (src, path, opts = {}) => fetch(src.portal ? `/api/inbox/portal/${pat
 // What an approval made, opened where it is: the record in its service's frame (the sidebar's
 // `lilak:open`, the same a link inside a service sends).
 const openMade = (m) => window.postMessage({ type: 'lilak:open', svc: m.svc, proj: m.proj, id: String(m.id) }, window.location.origin)
-const KIND = { activity: 'calendar', note: 'notebook', job: 'play', note_delete: 'trash', record_delete: 'trash', file_delete: 'trash', tags: 'tag',
+const KIND = { activity: 'calendar', note: 'notebook', job: 'play', note_delete: 'trash', record_delete: 'trash', file_delete: 'trash', tags: 'tag', todo_done: 'check',
   path: 'folder', access: 'key', email: 'user', sync: 'link', issues: 'link', sender: 'robot' }
 
 /** Every waiting candidate of the caller's inboxes (and, with `withDone`, what was decided,
@@ -406,10 +406,10 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
         padding="6px 13px" titleWeight="var(--rack-weight)"
         icon={<Icon name={KIND.job} size={18} color="var(--dock-text-secondary)" />}
         oneLine title={tr('p_ib_bundle', bundleTitle(x.items), x.items.length)}
-        badges={<span style={{ display: 'inline-flex', gap: 8, flex: 'none' }} title={tr('p_ib_bundle_hint')}>
-          <Pill>{tr('p_ib_k_job')}</Pill>
-          <Pill tone="warn">{`${tr('p_ib_st_waiting')} ${x.items.length}`}</Pill>
-          {many && <Pill>{x.items[0].src.set}</Pill>}
+        badges={<span style={{ display: 'inline-flex', gap: 8, minWidth: 0 }} title={tr('p_ib_bundle_hint')}>
+          <Pill title={tr('p_ib_k_job')}>{tr('p_ib_k_job')}</Pill>
+          <Pill tone="warn" title={`${tr('p_ib_st_waiting')} ${x.items.length}`}>{`${tr('p_ib_st_waiting')} ${x.items.length}`}</Pill>
+          {many && <Pill title={x.items[0].src.set}>{x.items[0].src.set}</Pill>}
         </span>}
         subtitle={[x.items[0].from, dates.length > 1 ? `${dates[0]} – ${dates[dates.length - 1]}` : dates[0],
           x.items[0].dest && `→ ${x.items[0].dest.svc}/${x.items[0].dest.proj}`, `${x.items[0].job.recipe} · ${x.items[0].job.project}`].filter(Boolean).join(' · ')}
@@ -443,12 +443,12 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
         icon={<Icon name={icon} size={18} color="var(--dock-text-secondary)" />}
         // One line, as every RACK row: a long name (a job's parameters) is cut, whole on hover.
         oneLine title={c.title || c.subject || '—'}
-        badges={<span style={{ display: 'inline-flex', gap: 8, flex: 'none' }}>
-          {c.status !== 'waiting' && <Pill tone={STATUS[c.status]}>{tr(`p_ib_st_${c.status}`)}</Pill>}
-          <Pill>{tr(`p_ib_k_${c.kind}`)}</Pill>
-          {c.mode && stillOpen(c) && <Pill tone="warn">{tr(`p_ib_m_${c.mode}`)}</Pill>}
+        badges={<span style={{ display: 'inline-flex', gap: 8, minWidth: 0 }}>
+          {c.status !== 'waiting' && <Pill tone={STATUS[c.status]} title={tr(`p_ib_st_${c.status}`)}>{tr(`p_ib_st_${c.status}`)}</Pill>}
+          <Pill title={tr(`p_ib_k_${c.kind}`)}>{tr(`p_ib_k_${c.kind}`)}</Pill>
+          {c.mode && stillOpen(c) && <Pill tone="warn" title={tr(`p_ib_m_${c.mode}`)}>{tr(`p_ib_m_${c.mode}`)}</Pill>}
           {(c.comments || []).length > 0 && <Pill>💬 {c.comments.length}</Pill>}
-          {many && <Pill>{c.src.set}</Pill>}
+          {many && <Pill title={c.src.set}>{c.src.set}</Pill>}
         </span>}
         subtitle={(stillOpen(c) ? [senderOf(c) ? `${senderOf(c).name} · ${answer(senderOf(c))}` : c.from, c.date,
           c.dest && `→ ${c.dest.svc}/${c.dest.proj}`, c.blocked]

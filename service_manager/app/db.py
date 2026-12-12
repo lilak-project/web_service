@@ -94,6 +94,7 @@ def _migrate() -> None:
         add_missing("portal_reports", {
             "attachments_json": "ALTER TABLE portal_reports ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'",
             "ext_id": "ALTER TABLE portal_reports ADD COLUMN ext_id VARCHAR(64)",
+            "chat_room": "ALTER TABLE portal_reports ADD COLUMN chat_room VARCHAR(260)",
             "labels_json": "ALTER TABLE portal_reports ADD COLUMN labels_json TEXT NOT NULL DEFAULT '[]'",
             "state_reason": "ALTER TABLE portal_reports ADD COLUMN state_reason VARCHAR(16)",
             "closed_by": "ALTER TABLE portal_reports ADD COLUMN closed_by VARCHAR(80)",

@@ -120,7 +120,7 @@ def run_one(db) -> bool:
         from . import registry
         proj = run.project or registry.link_project(run.service)
         scope = f"{run.service}/{proj}" if proj else run.service
-        token = mcp_tokens.issue(db, f"agent-run-{run.id}", user, True, 1, scope)
+        token = mcp_tokens.issue(db, f"mcp-agent-run-{run.id}", user, True, 1, scope)
         with tempfile.TemporaryDirectory(prefix="lilak-agent-") as cwd:
             go = _claude if run.provider == "claude" else _codex
             ok, text, tin, tout, cost = go(run, _prompt(run, user.username), secret, token, cwd)

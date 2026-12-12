@@ -174,6 +174,24 @@ class Chat(unittest.TestCase):
         self.assertTrue(call(tok("note"), "chat_read", room="elog/exp1")[0])
         self.assertTrue(call(t, "chat_read", room="../x")[0])
 
+    def test_issues_remember_the_room_they_were_filed_from(self):
+        """#49 Community: /issue sends its room; the room's issues are the account's own (a manager: all)."""
+        mine = c.post("/api/reports", headers=self.user, json={"subject": "from the hall", "body": "x", "chat_room": "portal"}).json()
+        self.assertEqual(mine["chat_room"], "portal")
+        theirs = c.post("/api/reports", headers=self.admin, json={"subject": "admin's", "body": "y", "chat_room": "portal"}).json()
+        # A room the account may not use is dropped, not refused: the issue still goes in.
+        no = c.post("/api/reports", headers=self.user, json={"subject": "sneaky", "body": "z", "chat_room": "elog/exp1"})
+        self.assertEqual(no.status_code, 200, no.text)
+        self.assertIsNone(no.json()["chat_room"])
+        ids = lambda h, room: [r["id"] for r in c.get("/api/reports/room", headers=h, params={"room": room}).json()]
+        self.assertEqual(ids(self.user, "portal"), [mine["id"]])
+        self.assertEqual(set(ids(self.admin, "portal")), {mine["id"], theirs["id"]})
+        self.assertEqual(c.get("/api/reports/room", headers=self.user, params={"room": "elog/exp1"}).status_code, 403)
+        # The system room is each account's own, a manager's included.
+        sy = c.post("/api/reports", headers=self.user, json={"subject": "to the agent", "body": "s", "chat_room": "system"}).json()
+        self.assertEqual(ids(self.user, "system"), [sy["id"]])
+        self.assertEqual(ids(self.admin, "system"), [])
+
     def test_a_report_keeps_its_files(self):
         up = c.post("/api/chat/upload", headers=self.user, files={"file": ("bug.png", b"PNG", "image/png")}).json()
         r = c.post("/api/reports", headers=self.user, json={"kind": "bug", "subject": "s", "body": "b",

@@ -9,6 +9,9 @@ import PathsAdmin from './PathsAdmin'
 import { Field, FieldActions, Panel, Row, Pill, fieldGrid, fieldInput, fieldMuted, fieldChip, FIELD_TEXT, FIELD_CARD_CLASS } from './Field'
 import SystemAdmin from './SystemAdmin'
 import McpView from './McpView'
+import ShortcutsView from './ShortcutsView'
+import HelpView from './HelpView'
+import CommunityView from './CommunityView'
 import SyncAll from './SyncAll'
 import { notify } from './settingsMsg'
 import FeedbackView from './FeedbackView'
@@ -77,6 +80,9 @@ export function settingsMenu(isManager, lang, canSets = false) {
     // The inbox, then the issues (the issues page keeps its old key, so a remembered menu still opens it).
     ['inbox', 'bell', tr("p_inbox")],
     ['feedback', 'warning-circle', tr("p_feedback")],
+    ['community', 'chats', tr("p_community")],     // #49: each chat room's history and the issues filed from it
+    ['shortcuts', 'keyboard', tr("p_shortcuts")],   // #43: every key, by where it works
+    ['help', 'book-open', tr("p_help")],   // #55, #27: guides and release notes (repository markdown)
     // ['agents', 'robot', tr("ag_title")],   // hidden until an AI API key is registered; the page (AgentsView) stays
     ...(isManager ? [
       ['accounts', 'users', tr("p_accounts")],
@@ -591,6 +597,9 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
     : tab === 'paths' ? <PathsAdmin />
     : tab === 'system' ? <SystemAdmin />
     : tab === 'mcp' ? <McpView />
+    : tab === 'community' ? <CommunityView />
+    : tab === 'shortcuts' ? <ShortcutsView />
+    : tab === 'help' ? <HelpView />
     : tab === 'sync' ? <SyncAll />
     : tab === 'handshake' ? <GuideView onChanged={onChanged} />
     : MyAccount

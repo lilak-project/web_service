@@ -213,6 +213,8 @@ class Report(Base):
     author = Column(String(80), nullable=False, default="")
     origin = Column(String(80), nullable=False, default="")
     origin_id = Column(Integer, nullable=True)
+    # The chat room it was filed from with /issue ("portal", "system", "svc/proj"); None otherwise (#49).
+    chat_room = Column(String(260), nullable=True)
     created_at = Column(DateTime, default=_now)
     updated_at = Column(DateTime, default=_now, onupdate=_now)
 

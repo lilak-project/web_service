@@ -19,10 +19,12 @@ export default function McpView() {
   const [conns, setConns] = useState(null)
   const [tokens, setTokens] = useState([])
   const [sets, setSets] = useState([])
+  const [senders, setSenders] = useState([])
   const load = () => Promise.all([
     launcher.get('/admin/mcp-connections').then((r) => setConns(r.data)),
     launcher.get('/admin/mcp-tokens').then((r) => setTokens(r.data)),
     launcher.get('/share-sets').then((r) => setSets(r.data.sets || [])),
+    launcher.get('/admin/senders').then((r) => setSenders(r.data.senders || [])),
   ]).catch((e) => notify(e?.response?.data?.detail || String(e), 'bad'))
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t) }, [])
 
@@ -32,8 +34,39 @@ export default function McpView() {
   const now = Date.now() / 1000
   const live = (conns || []).filter((c) => now - c.last < LIVE)
 
+  // #50: one line a connection — who runs it, its MCP name, what it reaches, what it sends, when, last call.
+  const sentBy = Object.fromEntries(senders.map((r) => [r.token_id, r]))
+  const lastOf = (id) => Math.max(0, ...(conns || []).filter((c) => c.tid === id).map((c) => c.last))
+  const reachOf = (t) => {
+    const set = t.scope_label?.startsWith('set:') && sets.find((s) => `set:${s.name}` === t.scope_label)
+    return set ? Object.entries(set.members || {}).map(([svc, proj]) => (proj ? `${svc}/${proj}` : svc))
+      : t.scope_label ? t.scope_label.split(',') : [tr('p_mcp_all')]
+  }
+  const Tasks = (
+    <Panel title={tr('p_mcp_tasks')} hint={tr('p_mcp_tasks_hint')}>
+      {usable.map((t) => {
+        const r = sentBy[t.id]
+        const when = !r ? '' : r.reads === 'schedule' ? (r.reads_at || tr('p_ib_reads_schedule')) : tr('p_ib_reads_' + r.reads)
+        const last = lastOf(t.id)
+        return (
+          <Field key={t.id} label={t.client || t.name} align="start">
+            <span style={{ fontWeight: 600 }}>{r ? r.name : tr('p_mcp_task_none')}</span>
+            {r?.task && <span style={fieldChip} className="mono" title={tr('p_mcp_task_sched')}>⏱ {r.task}</span>}
+            {r && r.status !== 'approved' && <Pill tone="warn">{r.status}</Pill>}
+            {reachOf(t).map((x) => <span key={x} style={fieldChip} className="mono">{x}</span>)}
+            <Pill tone={t.can_write ? 'ok' : undefined}>{tr(t.can_write ? 'p_mcp_task_write' : 'p_mcp_task_read')}</Pill>
+            {r && r.kinds.map((k) => <Pill key={k}>{tr('p_ib_k_' + k)}</Pill>)}
+            {when && <span style={fieldMuted}>{when}</span>}
+            <span style={fieldMuted}>· {last ? ago(last) : tr('p_mcp_task_never')}</span>
+          </Field>
+        )
+      })}
+    </Panel>
+  )
+
   return (
     <>
+      {Tasks}
       <Panel title={tr('p_mcp_by_set')} right={<Button variant="secondary" onClick={load}>{tr('p_refresh')}</Button>}>
         {scopes.map((sc) => {
           const tk = usable.filter((t) => t.scope_label === sc)
@@ -48,7 +81,7 @@ export default function McpView() {
         })}
       </Panel>
 
-      <Panel fold title={tr('p_mcp_add_cmd')} hint={tr('p_mcp_add_cmd_hint')}>
+      <Panel fold open={false} title={tr('p_mcp_add_cmd')} hint={tr('p_mcp_add_cmd_hint')}>
         {usable.filter((t) => t.client).map((t) => {
           const cmd = `claude mcp add --transport http ${t.client} ${location.origin}/mcp --header "Authorization: Bearer <token>"`
           return (
@@ -63,7 +96,7 @@ export default function McpView() {
         })}
       </Panel>
 
-      <Panel fold title={tr('p_mcp_connections')} hint={tr('p_mcp_conn_hint')}>
+      <Panel fold open={false} title={tr('p_mcp_connections')} hint={tr('p_mcp_conn_hint')}>
         {conns && !conns.length && <Field label="—">{tr('p_mcp_no_conn')}</Field>}
         {(conns || []).map((c, i) => (
           <Field key={i} label={c.client || c.agent.split(' ')[0] || tr('p_mcp_unknown_client')}>

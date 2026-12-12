@@ -71,6 +71,8 @@
 .pl-row:focus-visible { outline: none; }   /* the CARD carries the ring (see :has below) */
 .pl-root.mini .pl-brand { padding: 0 10px; }
 .pl-root.mini .pl-logo { width: 44px; padding: 7px; margin-left: 0; border-radius: var(--radius-lg, 5px); }
+/* #45: folded, the logo must not shrink in its row — its focus ring became a thin sliver. */
+.pl-root.mini .pl-logo { flex: none; }
 .pl-mark { width: 30px; height: 23px; color: var(--dock-text-emphasis); flex-shrink: 0; }
 /* Beside the mark: the host this window is on, the portal's build under it —
    cut short rather than pushing the fold button out of the bar. */
@@ -106,6 +108,9 @@
    service's colour being distinct. */
 .pl-av.round { border-radius: 50%; }
 .pl-root.mini .pl-card { background: transparent; border-color: transparent; box-shadow: none; }
+/* #45: folded, the card's 1px (invisible) border left 41px inside for a 43px row, and the card clips —
+   so the command mode's ring lost its right edge. No border there: the row fits whole. */
+.pl-root.mini .pl-card { border-width: 0; }
 /* Folded, the rail is a margin rather than a control panel: the service colours
    stand down to grey, and come back when the pointer does. */
 .pl-root.mini .pl-side { filter: grayscale(1) opacity(.6); }
@@ -1099,3 +1104,4 @@
 .rk-grp .set-card { grid-template-columns: minmax(140px, 200px) 1fr; border: 0; border-radius: 0; border-top: 1px solid var(--dock-border-default); }
 .rk-grp .set-card.adm-stack > :first-child { align-items: flex-start; }
 .rk-grp .set-card + .set-row { border-top: 1px solid var(--dock-border-default); }
+

@@ -213,9 +213,9 @@ def sender_of(c: dict) -> tuple:
     if who == "포털 정리":                       # tidy.py, on this portal's own clock
         return "tidy", who
     if via:
-        return "token", via
+        return "token", reg.current(via)                    # a token renamed since (mcp-…, #50) still groups here
     if who.startswith("MCP "):
-        return "token", who[4:].strip()
+        return "token", reg.current(who[4:].strip())
     if c.get("subject"):                         # came from a mail (the mail task's drop), `from` is who wrote it
         return "mail", "mail"
     return "other", who or "?"

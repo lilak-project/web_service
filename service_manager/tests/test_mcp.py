@@ -541,7 +541,7 @@ class Gates(unittest.TestCase):
             senders.drop(tid)
             self.assertTrue(call(tok, "propose_note", **note)["isError"])                       # dropped
             # the daily tag task's tokens: registered from the start, only on a portal that never registered anyone
-            seeded = mcp_tokens.issue(self.db, "set-manage", self.user, True, 30)
+            seeded = mcp_tokens.issue(self.db, "mcp-manage", self.user, True, 30)
             mcp._seed_senders()                                                                 # the file is there: no
             self.assertTrue(call(seeded, "propose_note", **note)["isError"])
             senders._file().unlink()
@@ -1732,6 +1732,69 @@ class Gates(unittest.TestCase):
         self.assertEqual(c.post("/mcp", headers=h, json=[1]).json()["error"]["code"], -32600)
         self.assertEqual(c.get("/mcp").status_code, 405)
 
+
+
+class McpNames(unittest.TestCase):
+    """#50 (2026-12-11): every live token goes by one mcp-… name; senders and old candidates follow."""
+    def test_rename_to_mcp(self):
+        from app import senders
+        db = SessionLocal()
+        u = db.query(models.User).filter(models.User.username == "admin").one()
+        mk = {}
+        for name, client in (("set-zz", "lilak-zz"), ("zlaptop", ""), ("agent-run-77", ""), ("mcp-zok", "mcp-zok")):
+            mcp_tokens.issue(db, name, u, True, 1, "")
+            t = db.query(models.McpToken).filter(models.McpToken.name == name).order_by(models.McpToken.id.desc()).first()
+            t.client = client
+            mk[name] = t.id
+        db.commit()
+        senders.register(mk["set-zz"], "set-zz", "admin", "세션", ["note"], "session")
+        moved = mcp_tokens.rename_to_mcp(db)
+        self.assertEqual({k: moved[k] for k in ("set-zz", "zlaptop", "agent-run-77")},
+                         {"set-zz": "mcp-zz", "zlaptop": "mcp-zlaptop", "agent-run-77": "mcp-agent-run-77"})
+        self.assertNotIn("mcp-zok", moved)                              # already one name: left be
+        t = db.get(models.McpToken, mk["set-zz"])
+        self.assertEqual((t.name, t.client), ("mcp-zz", "mcp-zz"))
+        self.assertEqual(senders.info(mk["set-zz"])["row"]["token"], "mcp-zz")    # its registration follows
+        self.assertEqual(senders.current("set-zz"), "mcp-zz")           # a card stamped "MCP set-zz" still finds it
+        self.assertIn("set-zz", senders.by_token_name())
+        from app.routers import inbox
+        self.assertEqual(inbox.sender_of({"from": "MCP set-zz"}), ("token", "mcp-zz"))
+        self.assertEqual(mcp_tokens.rename_to_mcp(db), {})              # twice: nothing more
+        self.assertTrue(mcp.re.fullmatch(r"(?:mcp-)?agent-run-\d+", "mcp-agent-run-77"))
+        db.close()
+
+    def test_old_task_tokens_land_on_the_seed_names_and_get_seeded_after_the_rename(self):
+        """A portal with tokens but no senders.json (stark, atomx): the rename's aliases-only file must
+        not stop the seed, and a client-less mail-task must become mcp-mail (the seed's key), not mcp-mail-task."""
+        from app import senders
+        self.assertEqual(mcp_tokens.mcp_name("mail-task"), "mcp-mail")
+        self.assertEqual(mcp_tokens.mcp_name("tag-task"), "mcp-tag")
+        self.assertEqual(mcp_tokens.mcp_name("set-manage"), "mcp-manage")
+        f = senders._file()
+        keep = f.read_text("utf-8") if f.exists() else None
+        db = SessionLocal()
+        try:
+            u = db.query(models.User).filter(models.User.username == "admin").one()
+            mcp_tokens.issue(db, "mail-task", u, True, 1, "")
+            t = db.query(models.McpToken).filter(models.McpToken.name == "mail-task").order_by(models.McpToken.id.desc()).first()
+            t.client = ""
+            db.commit()
+            if f.exists():
+                f.unlink()
+            senders.add_aliases({"mail-task": "mcp-mail"})              # what rename_to_mcp leaves on such a portal
+            self.assertFalse(senders.seeded())
+            mcp._seed_senders()
+            self.assertEqual(senders.info(t.id)["row"]["reads"], "schedule")   # seeded as the mail task
+            self.assertTrue(senders.seeded())
+            senders.drop(t.id)
+            mcp._seed_senders()                                          # once only: a drop is not undone
+            self.assertIsNone(senders.info(t.id)["row"])
+        finally:
+            db.close()
+            if keep is not None:
+                f.write_text(keep, "utf-8")
+            elif f.exists():
+                f.unlink()
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

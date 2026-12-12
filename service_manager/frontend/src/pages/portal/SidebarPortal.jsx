@@ -22,7 +22,7 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
-import { setMember, cardKey, firstFour, holdsSel, staysOpen, noProjects } from './groupcards'
+import { setMember, cardKey, firstFour, holdsSel, staysOpen, noProjects, PEEK_MS, readHomeView, writeHomeView } from './groupcards'
 import './sidebar.css'
 
 /** The card a selection is on. A service split into project cards has none of its
@@ -460,14 +460,18 @@ export default function SidebarPortal({
     const s0 = readSel()
     return new Set(s0?.svc && s0.proj ? [s0.svc] : [])
   })
-  // List or groups: one choice on the account for the bar AND Home (prefs.homeView,
-  // absent = groups). Whichever switch changes it saves it.
+  // List or groups: the bar's choice on the account (prefs.homeView); Home keeps its own (#47, below).
+  // Absent = groups; the bar's own switch saves it.
   const [groupView, setGroupView] = useState(() => {
     try { return JSON.parse(user?.preferences_json || '{}').homeView !== 'list' } catch { return true }
   })
   const flat = !groupView
   const saveView = (v) => { setGroupView(v === 'group'); launcher.put('/account/prefs', { homeView: v }).catch(() => {}) }
   const setFlat = (fn) => saveView(fn(flat) ? 'list' : 'group')
+  // Home's own list / group switch (#47): it changes Home only, never the sidebar's group mode.
+  // Nothing kept yet: the list.
+  const [homeView, setHomeViewS] = useState(() => readHomeView(typeof localStorage === 'undefined' ? null : localStorage, 'list'))
+  const setHomeView = (v) => { setHomeViewS(v); writeHomeView(typeof localStorage === 'undefined' ? null : localStorage, v) }
   // The group open beside the bar (#55): its card key (`#g:<id>`), one at a time, not
   // remembered. In manage mode it is the group whose cards the manage bar lists.
   const [fly, setFly] = useState(null)
@@ -505,7 +509,7 @@ export default function SidebarPortal({
   const viewBefore = useRef(null)
 
   // ── peeking ──────────────────────────────────────────────────────────────
-  // Resting the pointer on the folded rail for a second opens it; taking the
+  // Resting the pointer on the folded rail a moment (PEEK_MS) opens it; taking the
   // pointer away folds it again. It is a LOOK, not a decision: it is not
   // written down, so a reload still comes back folded, and the first press
   // inside makes it an ordinary open that stays.
@@ -516,7 +520,7 @@ export default function SidebarPortal({
     if (!mini || peek.current || manageRef.current) return
     if (window.innerWidth < PHONE) return          // a drawer, and there is no hover
     stopPeekTimer()
-    peekT.current = setTimeout(() => { peek.current = true; setMini(false) }, 1000)
+    peekT.current = setTimeout(() => { peek.current = true; setMini(false) }, PEEK_MS)
   }
   function onSideLeave() {
     stopPeekTimer()
@@ -1535,7 +1539,9 @@ export default function SidebarPortal({
   const selSvc = cardAt(cards, sel)
   // A multi-project service has nothing to show on its own — the panel asks for a
   // project instead of framing the service root.
-  const needProject = !!selSvc?.multi_project && !sel?.proj
+  // A project card (key `svc/proj`) names its project itself: the frame is that project's, never `/p/svc/proj/`.
+  const selProj = sel?.proj || selSvc?.project_card || ''
+  const needProject = !!selSvc?.multi_project && !selProj
   // A single service this user may see but not enter — no grant yet, or an
   // email verification that has lapsed. Framing it would only show the proxy's
   // refusal; the panel instead says which of the two it is and, when it can,
@@ -1543,8 +1549,10 @@ export default function SidebarPortal({
   // in its own project panel.)
   const locked = !!selSvc && !signedOut && !selSvc.builtin && !selSvc.multi_project
     && (selSvc.can_enter === false || !!selSvc.view_only)
-  const base = sel?.svc && !needProject && !locked && !selSvc?.builtin && !manage
-    ? (sel.proj ? `/pp/${sel.svc}/${sel.proj}/` : `/p/${sel.svc}/`)
+  // Nothing is framed until the card is known (a reload starts before the cards arrive): a guess from the
+  // key alone framed `/p/lilak_flow/flows/`, which started lilak_flow with no project (2026-12-09).
+  const base = sel?.svc && selSvc && !needProject && !locked && !selSvc.builtin && !manage
+    ? (selProj ? `/pp/${selSvc.name}/${selProj}/` : `/p/${selSvc.name}/`)
     : null
   // The record asked for rides along as #open=…, which the service reads.
   const src = base && deep?.id && deep.svc === sel.svc && deep.proj === (sel.proj || '')
@@ -2346,7 +2354,7 @@ export default function SidebarPortal({
             <HomeView cards={cards} groups={groups} recent={recent} isManager={isManager}
               onRefresh={onRefresh} iconFor={iconFor} bands={bands} onRackGo={rackGo}
               tab={settingsTab} onTab={onSettingsTab} canSets={canSets}
-              view={groupView ? 'group' : 'list'} onView={saveView} onManage={toggleManage}
+              view={homeView} onView={setHomeView} onManage={toggleManage}
               onRegroup={onRegroup} onCreateGroup={() => onCreateGroup?.()}
               onSetMembers={onSetMembers} onDeleteGroup={onDeleteGroup} onManageService={manageService}
               onRenameGroup={mineOn ? personal.renameGroup : undefined}
@@ -2426,15 +2434,20 @@ export default function SidebarPortal({
               <SettingsStatus />
             </>
           ) : view === 'service' && src ? null : (
+            <>
             <HomeView cards={cards} groups={groups} recent={recent} isManager={isManager}
               storeOpen={storeLink} onRefresh={onRefresh} iconFor={iconFor} bands={bands} onRackGo={rackGo}
-              view={groupView ? 'group' : 'list'} onView={saveView} onManage={toggleManage}
+              view={homeView} onView={setHomeView} onManage={toggleManage}
               onRegroup={onRegroup} onCreateGroup={() => onCreateGroup?.()}
               onSetMembers={onSetMembers} onDeleteGroup={onDeleteGroup} onManageService={manageService}
               onRenameGroup={mineOn ? personal.renameGroup : undefined}
               onHideCards={personal?.hideCard ? (keys) => { for (const k of keys) personal.hideCard(k, true) } : undefined}
               onInboxAll={() => { viaButton.current = true; openSettings('inbox') }}
               onOpen={(s, proj) => (proj ? pickProject(s, proj) : openService(s))} />
+            {/* Home's inbox decides here too: a refused one ("Move to bin" on a file a note uses again)
+                must be said somewhere, not dropped (2026-12-10). */}
+            <SettingsStatus />
+            </>
           )}
           {/* The service in the panel, and any busy one kept alive behind it
               (`kept`), in one keyed list: going back to a kept one is the same

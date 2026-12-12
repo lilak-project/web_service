@@ -75,22 +75,22 @@ class SetAdmins(unittest.TestCase):
         r = c.post(u, json={"set": "s1", "can_write": True}, headers=self.pa)
         self.assertEqual(r.status_code, 201, r.text)
         self.assertTrue(r.json()["token"].startswith("lpm_"))
-        self.assertEqual(r.json()["client"], "lilak-s")                       # named at once, as the connect line says
+        self.assertEqual(r.json()["client"], "mcp-s")                       # named at once, as the connect line says
         r2 = c.post(u, json={"set": "s1", "can_write": False}, headers=self.pa)
-        self.assertEqual(r2.json()["client"], "lilak-s-2")                    # taken: numbered
+        self.assertEqual(r2.json()["client"], "mcp-s-2")                    # taken: numbered
         from app.routers import mcp
         db = SessionLocal()
-        self.assertEqual(mcp.set_client(db, "My Set!/x"), "lilak-my-set-x")
-        self.assertEqual(mcp.set_client(db, "!!!"), "lilak-set")
+        self.assertEqual(mcp.set_client(db, "My Set!/x"), "mcp-my-set-x")
+        self.assertEqual(mcp.set_client(db, "!!!"), "mcp-set")
         db.close()
         rows = c.get(u, params={"set": "s"}, headers=self.pa).json()
         self.assertEqual([(t["scope"], t["owner"], t["client"]) for t in rows],
-                         [("set:s1", "pa", "lilak-s-2"), ("set:s1", "pa", "lilak-s")])   # bound by id, the issuer's own
+                         [("set:s1", "pa", "mcp-s-2"), ("set:s1", "pa", "mcp-s")])   # bound by id, the issuer's own
         self.assertEqual(c.get("/api/admin/mcp-tokens", headers=self.pa).status_code, 403)  # the whole list stays a manager's
         self.assertEqual(c.delete(f"{u}/{rows[0]['id']}", params={"set": "s1"}, headers=self.other).status_code, 403)
         self.assertEqual(c.delete(f"{u}/{rows[0]['id']}", params={"set": "s1"}, headers=self.pa).status_code, 200)
         self.assertTrue(c.get(u, params={"set": "s1"}, headers=self.mgr).json()[0]["revoked"])
-        self.assertEqual(c.post(u, json={"set": "s1"}, headers=self.pa).json()["client"], "lilak-s-2")   # free again
+        self.assertEqual(c.post(u, json={"set": "s1"}, headers=self.pa).json()["client"], "mcp-s-2")   # free again
 
     def test_z_a_sets_group_holds_only_its_own_project_cards(self):
         import json
