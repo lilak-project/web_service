@@ -11,6 +11,8 @@ connection or its tools (mcp__lilak-manage__… → mcp__mcp-manage__…). Each 
 ~/.claude/backup-mcp-names-<time>/ first, under its path from $HOME. Sessions already running keep
 the old names until they reconnect.
 """
+from __future__ import annotations
+
 import json
 import os
 import re
