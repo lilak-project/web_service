@@ -29,6 +29,7 @@ step "chat command tests"         node $ROOT/service_manager/tests/test_chat_com
 step "menu find tests"          node $ROOT/service_manager/tests/test_menu_find.mjs
 step "issue nav tests"            node $ROOT/service_manager/tests/test_issue_nav.mjs
 step "mcp folded tests"           node $ROOT/service_manager/tests/test_mcp_folded.mjs
+step "mcp rename script tests"   $PY -W ignore $ROOT/service_manager/tests/test_rename_mcp_clients.py
 step "group card tests"           node $ROOT/service_manager/tests/test_group_cards.mjs
 step "shortcuts tests"            node $ROOT/service_manager/tests/test_shortcuts.mjs
 step "appearance tests"           node $ROOT/service_manager/tests/test_appearance.mjs
