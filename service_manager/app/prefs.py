@@ -60,18 +60,29 @@ def session_ok(user: models.User, payload: dict) -> bool:
 
 
 def with_entries(user: models.User, cards: list[dict]) -> list[dict]:
-    """Each multi-project card's `entry_project` as THIS account sees it."""
+    """Each multi-project card's `entry_project` as THIS account sees it. The service's default is
+    the project marked main (registry.link_project: the manifest's entry_project, else the first
+    there is), so a card whose one project is marked main opens it straight away."""
     for s in cards:
         if s.get("multi_project"):
-            s["entry_project"] = entry_for(user, s["name"], s.get("entry_project") or "")
+            s["entry_project"] = entry_for(user, s["name"], s.get("entry_project") or s.get("link_project") or "")
     return cards
 
 
 def entry_for(user: models.User, svc: str, default: str = "") -> str:
     """The project this account opens a service at: its own choice when it has
-    made one (an empty one included), else the service's default."""
+    made one (an empty one — "show the list" — included), else the service's default.
+    A choice of a project that is no longer there falls back to the default."""
     e = get(user).get("entry") or {}
-    return e[svc] if svc in e else default
+    if svc not in e:
+        return default
+    mine = e[svc]
+    if mine:
+        from . import project_runtime as pr
+        root = pr.projects_root(svc)
+        if root.is_dir() and not (root / mine).is_dir():     # deleted or renamed since: not a dead end
+            return default
+    return mine
 
 
 def find_set(key: str) -> Optional[dict]:
