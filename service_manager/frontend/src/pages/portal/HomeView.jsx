@@ -7,6 +7,7 @@ import StoreView from './StoreView'
 import RackView, { lookOf } from './RackView'
 import Tile from './ServiceTile'
 import DataView from './DataView'
+import DashboardView from './DashboardView'
 import { cardKey, projectRowHidden } from './groupcards'
 
 
@@ -271,7 +272,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       {tab === 'home' && (
         <div className="pl-htool" style={words.length ? { visibility: 'hidden' } : undefined}>
           <div className="pl-hview">
-            {[['list', tr('p_home_view_list')], ['group', tr('p_home_view_group')]].map(([k, text]) => (
+            {[['dashboard', tr('p_home_view_dash')], ['list', tr('p_home_view_list')], ['group', tr('p_home_view_group')]].map(([k, text]) => (
               <button key={k} type="button" aria-pressed={view === k} className={view === k ? 'on' : ''}
                 onClick={() => { onView(k); if (k === 'list') setEditing(false) }}>{text}</button>
             ))}
@@ -323,7 +324,9 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       {/* What waits for the account's yes, five at most; the rest come up as these are done. */}
       {tab === 'home' && !words.length && <InboxView limit={5} onAll={onInboxAll} />}
 
-      {tab === 'home' && (grouped
+      {/* #56: the dashboard instead of the card list (a search still answers in the list). */}
+      {tab === 'home' && view === 'dashboard' && !words.length && <DashboardView />}
+      {tab === 'home' && !(view === 'dashboard' && !words.length) && (grouped
         ? bandsOf.map(([g, list]) => table(bandTitle(g, g.label || g.name || ''), tr('p_home_count', list.length), list, g.id, g))
         : table(words.length ? tr('p_home_found', hits.length) : tr('p_home_all'),
           words.length ? null : tr('p_home_count', rows.length), hits, 'all'))}

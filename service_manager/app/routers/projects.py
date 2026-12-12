@@ -112,7 +112,7 @@ def api_projects(user=Depends(require_portal_user), db: Session = Depends(get_db
         from .services import list_services
         seen = {s["name"] for s in list_services(user, db)}
         rows = [r for r in rows if r["name"] in seen]
-    return prefs.with_entries(user, rows)
+    return prefs.with_entries(user, rows, db)
 
 
 def entry_labels(rows: list[dict], user=None) -> list[dict]:

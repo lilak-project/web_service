@@ -84,7 +84,7 @@ def _scope(svc: str, authorization: Optional[str]) -> tuple:
 
 
 def no_sync(svc: str) -> bool:
-    """`capabilities.sync: false` — this host's data only (agents: its sessions, its key)."""
+    """`capabilities.sync: false` — this host's data only (a service whose data belongs to one machine)."""
     return (registry.read_manifest(svc).get("capabilities") or {}).get("sync") is False
 
 

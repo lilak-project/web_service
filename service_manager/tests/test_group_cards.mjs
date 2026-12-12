@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { afterFailedRefresh, cardKey, hiddenInLayout, firstFour, holdsSel, moveInSets, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { afterFailedRefresh, cardKey, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -104,6 +104,16 @@ const mem = new Map(), store = { getItem: (k) => mem.get(k) ?? null, setItem: (k
 assert.equal(readHomeView(store, 'group'), 'group')          // nothing kept: the fallback (the sidebar's, once)
 writeHomeView(store, 'list')
 assert.equal(readHomeView(store, 'group'), 'list')           // kept: Home's own, whatever the sidebar is
-assert.equal(readHomeView({ getItem: () => 'nonsense' }, 'list'), 'list')     // anything else: the fallback
+writeHomeView(store, 'dashboard')
+assert.equal(readHomeView(store, 'list'), 'dashboard')      // #56: the dashboard is one of Home's views
+assert.equal(readHomeView({ getItem: () => 'nonsense' }, 'dashboard'), 'dashboard')
 assert.equal(readHomeView({ getItem: () => { throw new Error('blocked') } }, 'list'), 'list')
 console.log('home view ok')
+
+// "make from template" (bug 2026-12-12: the new set showed 0 projects): every service it made a project in
+// or joined is read again — the answer's `made` is `svc/proj`, its `joined` plain names.
+assert.deepEqual(servicesTouched({ made: ['note/atomx', 'jobboard/atomx'], joined: ['note', 'jobboard', 'inbox'] }).sort(),
+  ['inbox', 'jobboard', 'note'])
+assert.deepEqual(servicesTouched({ made: ['note/x'] }), ['note'])
+assert.deepEqual(servicesTouched({}), [])
+assert.deepEqual(servicesTouched(null), [])

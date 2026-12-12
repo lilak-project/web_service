@@ -255,7 +255,7 @@ def link_project(name: str, manifest: Optional[dict] = None) -> str:
     if m.get("entry_project"):
         return m["entry_project"]
     root = service_dir(name) / "projects"
-    return next(iter(sorted(d.name for d in root.iterdir() if d.is_dir())), "") if root.is_dir() else ""
+    return next(iter(sorted(d.name for d in root.iterdir() if d.is_dir() and not d.name.startswith("_"))), "") if root.is_dir() else ""
 
 
 def link_projects() -> dict[str, str]:

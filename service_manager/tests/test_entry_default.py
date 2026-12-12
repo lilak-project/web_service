@@ -30,7 +30,8 @@ RACK = {"kind": "rack", "capabilities": {"multi_project": True, "tags": True}}
 class EntryDefault(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        for svc, projs in (("scope", ["atomx"]), ("note", ["atomx", "lab"]), ("named", ["a", "b"])):
+        for svc, projs in (("scope", ["atomx"]), ("note", ["atomx", "lab"]), ("named", ["a", "b"]),
+                           ("trash", ["_trash", "zed"])):
             for p in projs:
                 (D / svc / "projects" / p).mkdir(parents=True, exist_ok=True)
             m = dict(RACK, **({"entry_project": "b"} if svc == "named" else {}))
@@ -39,12 +40,30 @@ class EntryDefault(unittest.TestCase):
             boss = models.User(username="boss", email="b@x.org", password_hash=security.hash_password("pw-12345678"),
                                role="manager", is_active=True, email_verified=True,
                                preferences_json=json.dumps({"entry": {"scope": "viewer", "note": ""}}))
-            db.add(boss)
+            # A plain account that may enter only note/lab (and chose note/atomx, out of its reach now).
+            from datetime import datetime, timezone
+            pal = models.User(username="pal", email="p@x.org", password_hash=security.hash_password("pw-12345678"),
+                              role="user", is_active=True, email_verified=True,
+                              email_verified_at=datetime.now(timezone.utc).replace(tzinfo=None),
+                              preferences_json=json.dumps({"entry": {"named": "a"}}))
+            db.add_all([boss, pal])
+            db.commit()
+            db.add_all([models.ServicePermission(user_id=pal.id, service_name="note", project="lab"),
+                        models.ServicePermission(user_id=pal.id, service_name="named", project="b")])
             db.commit()
             cls.h = {"Authorization": f"Bearer {portal_token(boss)}"}
+            cls.hp = {"Authorization": f"Bearer {portal_token(pal)}"}
 
-    def entries(self):
-        return {s["name"]: s["entry_project"] for s in c.get("/api/projects", headers=self.h).json()}
+    def entries(self, h=None):
+        return {s["name"]: s["entry_project"] for s in c.get("/api/projects", headers=h or self.h).json()}
+
+    def test_underscore_folders_are_not_main(self):
+        self.assertEqual(self.entries()["trash"], "zed")   # projects/_trash is not a project
+
+    def test_no_entry_out_of_reach(self):
+        e = self.entries(self.hp)
+        self.assertEqual(e["note"], "")                    # main (atomx) not enterable: the list, not a 403
+        self.assertEqual(e["named"], "")                   # its own choice (a) without a grant: the list too
 
     def test_default_is_the_main_project(self):
         e = self.entries()

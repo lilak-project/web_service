@@ -75,6 +75,11 @@ export const PEEK_MS = 350
  *  remembered in this browser. `store` is localStorage (or a stand-in); `fallback` when none is kept. */
 export const HOME_VIEW_KEY = 'portal.homeView'
 export const readHomeView = (store, fallback) => {
-  try { const v = store?.getItem(HOME_VIEW_KEY); return v === 'list' || v === 'group' ? v : fallback } catch { return fallback }
+  try { const v = store?.getItem(HOME_VIEW_KEY); return ['dashboard', 'list', 'group'].includes(v) ? v : fallback } catch { return fallback }
 }
 export const writeHomeView = (store, v) => { try { store?.setItem(HOME_VIEW_KEY, v) } catch { /* private window */ } }
+
+/** The services whose project lists a "make from template" answer changed: the projects it made
+ *  (`made`: `svc/proj`) and the services it joined (`joined`: names). Their lists must be read again,
+ *  or the new set counts none of its projects until the page reloads. */
+export const servicesTouched = (r) => [...new Set([...(r?.joined || []), ...(r?.made || []).map((k) => String(k).split('/')[0])])]

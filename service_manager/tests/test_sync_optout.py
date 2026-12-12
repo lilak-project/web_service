@@ -1,4 +1,4 @@
-"""`capabilities.sync: false` (agents): never in Settings → Sync, no link can be set,
+"""`capabilities.sync: false` (data that belongs to one host): never in Settings → Sync, no link can be set,
 and a sync token gets nothing.
 
     cd service_manager && .venv/bin/python tests/test_sync_optout.py

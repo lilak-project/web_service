@@ -10,7 +10,7 @@ import ServiceSingle from './ServiceSingle'
 import { copyText } from './copyText'
 import { notify } from './settingsMsg'
 import Tile from './ServiceTile'
-import { cardKey, setsRefused } from './groupcards'
+import { cardKey, servicesTouched, setsRefused } from './groupcards'
 
 /**
  * RackView — the rack services (the ones built on racklist): which band each
@@ -163,15 +163,14 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     try { await launcher.delete(`/share-sets/templates/${encodeURIComponent(t.name)}`); setMk((m) => ({ ...m, tpl: 0 })); loadTpls() }
     catch (e) { notify(errText(e), 'bad') }
   }
-  // The set just made: scrolled to, and its title bar blinks once.
+  // The set just made: scrolled to, and its title bar blinks once. Scrolled to again whenever it moves
+  // while it blinks: it is drawn first after the others, then where its sidebar group stands once that reloads.
   const [flash, setFlash] = useState('')
   useEffect(() => {
-    if (!flash) return
-    const el = document.querySelector(`[data-set-name="${CSS.escape(flash)}"]`)
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    const t = setTimeout(() => setFlash(''), 1600)
+    if (!flash) return undefined
+    const t = setTimeout(() => setFlash(''), 2400)
     return () => clearTimeout(t)
-  }, [flash, sets])
+  }, [flash])
   const make = async () => {
     const t = tpls[mk.tpl]
     // An empty name is the template's.
@@ -180,6 +179,9 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       const project = name.replace(/\s+/g, '_')     // each service's project is named after the set
       const r = await launcher.post('/share-sets/make', { name, project, services: t.services, hidden: t.services.filter((v) => hideSet.has(v)) })
       take(r.data)
+      // Its projects are new: read those services' lists again, or the set shows none of them.
+      const multis = new Set(multi ? multi.split(',') : [])
+      for (const svc of servicesTouched(r.data)) if (multis.has(svc)) loadProjects(svc)
       // The new project cards start hidden in this account's own bar where ticked.
       const hide = t.services.filter((v) => hideSet.has(v)).map((v) => `${v}/${project}`)
       if (hide.length) onHideCards?.(hide)
@@ -550,6 +552,13 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   }
   // The state column is as wide as its button ("● 실행 중 →"), so it never runs into the set's name.
   const MAP_COLS = { gridTemplateColumns: 'minmax(120px, 1.2fr) minmax(100px, 1fr) 56px max-content minmax(90px, 1fr)', columnGap: 12 }
+  // Where the set just made stands now (its index among the panels): scroll there each time it changes.
+  const flashAt = flash ? entries.findIndex((e) => e.i != null && sets?.[e.i]?.name === flash) : -1
+  useEffect(() => {
+    if (flashAt < 0) return
+    document.querySelector(`[data-set-name="${CSS.escape(flash)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [flash, flashAt])  // eslint-disable-line react-hooks/exhaustive-deps
+
 
   return (
     <>
@@ -817,6 +826,11 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                   <button type="button" onClick={() => copyText(mcpLine(st, tok.made, tok.client))
                     .then((ok) => setMsg({ tone: ok ? 'ok' : 'bad', text: tr(ok ? 'p_mcp_copied' : 'p_mcp_copy_failed') }))}>
                     {tr('p_mcp_copy')}</button>
+                  {/* The token alone, for a client that takes it from an environment variable (Codex
+                      --bearer-token-env-var): copied, never shown. */}
+                  <button type="button" title={tr('p_mcp_copy_token_hint')} onClick={() => copyText(tok.made)
+                    .then((ok) => setMsg({ tone: ok ? 'ok' : 'bad', text: tr(ok ? 'p_mcp_copied' : 'p_mcp_copy_failed') }))}>
+                    {tr('p_mcp_copy_token')}</button>
                   <button type="button" onClick={() => setTok(null)}>{tr('p_mcp_done')}</button>
                 </> : <>
                   <span style={{ flex: '1 1 260px' }}>{tr('p_share_tok_explain', st.name)}</span>

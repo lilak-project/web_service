@@ -59,13 +59,18 @@ def session_ok(user: models.User, payload: dict) -> bool:
     return not after or float(payload.get("iat") or 0) >= float(after)
 
 
-def with_entries(user: models.User, cards: list[dict]) -> list[dict]:
+def with_entries(user: models.User, cards: list[dict], db=None) -> list[dict]:
     """Each multi-project card's `entry_project` as THIS account sees it. The service's default is
     the project marked main (registry.link_project: the manifest's entry_project, else the first
-    there is), so a card whose one project is marked main opens it straight away."""
+    there is), so a card whose one project is marked main opens it straight away. Given `db`, a
+    project this account may not enter (default or its own choice) gives "" — the list — not a 403."""
+    from . import permissions
     for s in cards:
         if s.get("multi_project"):
-            s["entry_project"] = entry_for(user, s["name"], s.get("entry_project") or s.get("link_project") or "")
+            e = entry_for(user, s["name"], s.get("entry_project") or s.get("link_project") or "")
+            if e and db is not None and not permissions.can_enter_project(db, user, s["name"], e):
+                e = ""
+            s["entry_project"] = e
     return cards
 
 

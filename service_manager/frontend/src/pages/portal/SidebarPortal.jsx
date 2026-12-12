@@ -469,8 +469,8 @@ export default function SidebarPortal({
   const saveView = (v) => { setGroupView(v === 'group'); launcher.put('/account/prefs', { homeView: v }).catch(() => {}) }
   const setFlat = (fn) => saveView(fn(flat) ? 'list' : 'group')
   // Home's own list / group switch (#47): it changes Home only, never the sidebar's group mode.
-  // Nothing kept yet: the list.
-  const [homeView, setHomeViewS] = useState(() => readHomeView(typeof localStorage === 'undefined' ? null : localStorage, 'list'))
+  // Nothing kept yet: the dashboard (#56).
+  const [homeView, setHomeViewS] = useState(() => readHomeView(typeof localStorage === 'undefined' ? null : localStorage, 'dashboard'))
   const setHomeView = (v) => { setHomeViewS(v); writeHomeView(typeof localStorage === 'undefined' ? null : localStorage, v) }
   // The group open beside the bar (#55): its card key (`#g:<id>`), one at a time, not
   // remembered. In manage mode it is the group whose cards the manage bar lists.

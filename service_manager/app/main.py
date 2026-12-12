@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from . import config
 from . import autostart
 from .routers import service_groups  # noqa: E402
-from .routers import accounts, agent, auth, chat, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, system
+from .routers import accounts, agent, auth, chat, dashboard, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, system
 
 config.ensure_dirs()
 
@@ -97,6 +97,7 @@ app.include_router(auth.router)
 app.include_router(passkeys.router)         # /api/auth/passkey* (Touch ID / Face ID sign-in)
 app.include_router(chat.router)             # /api/chat/* (speech bubbles over the cover)
 app.include_router(help_router.router)      # /api/help* (guides and release notes, read-only)
+app.include_router(dashboard.router)        # /api/dashboard/links (Home's dashboard, read-only)
 app.include_router(agent.router)            # /api/agent/* (AI keys + platform agent runs)
 app.include_router(accounts.router)
 app.include_router(services.router)
