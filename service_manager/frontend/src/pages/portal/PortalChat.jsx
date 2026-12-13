@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Icon, MANAGER_COLOR, avatarFor, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
-import { openIssue } from './FeedbackView'
-import { CMDS, OPTS, REF_RE, cmdOf, dragTo, dueMark, onScreen, parseReport, vimMessage } from './chatcmd'
+import { KIND as ISSUE, openIssue } from './FeedbackView'
+import { CMDS, OPTS, REF_RE, cmdOf, dueMark, parseReport, vimMessage } from './chatcmd'
 import './chat.css'
 
 // An author's colour: their account icon's (a manager's is black).
@@ -26,10 +26,16 @@ const colourOf = (m) => (m.author_admin ? MANAGER_COLOR : (m.author_color || ava
 // Where the chat sits and how big it is: the viewer's own, kept in this browser.
 // Corners are named the vi way: h left, l right, k up, j down (hj = bottom left).
 const LAY_KEY = 'lilak-chat-layout'
-// `at`: where it was dragged to by its grip ({ x, y }: from the left, and from the bottom for a
-// j corner or the top for a k one, so it grows the way its corner does); null = the corner itself.
-const LAY0 = { pos: 'hj', size: 'm', height: 'normal', at: null }
-const readLay = () => { try { return { ...LAY0, ...JSON.parse(localStorage.getItem(LAY_KEY) || '{}') } } catch { return LAY0 } }
+// The history runs to the screen's edge by default (2026-12-14). A layout saved before that (no `v`)
+// always carried height 'normal' whether chosen or not, so it moves to 'full' once; a choice made
+// after (v: 2) stays.
+const LAY0 = { pos: 'hj', size: 'm', height: 'full', v: 2 }
+const readLay = () => {
+  try {
+    const s = JSON.parse(localStorage.getItem(LAY_KEY) || '{}')
+    return { ...LAY0, ...s, ...(s.v ? {} : { height: 'full', v: 2 }) }
+  } catch { return LAY0 }
+}
 const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private window */ } },
@@ -72,6 +78,7 @@ async function addTodo(proj, text) {
 const POLL_OPEN = 3000
 const POLL_SHUT = 20000
 const timeOf = (iso) => { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
+const sizeOf = (n) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 const isImg = (a) => /^image\//.test(a.type || '') || /\.(png|jpe?g|gif|webp|svg)$/i.test(a.name || '')
 
 /** Body text with @mentions marked — the names of the room's members (`re`), as the
@@ -87,6 +94,19 @@ function Refs({ text }) {
     : p))
 }
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** A picture large over the page: Esc or a press anywhere closes it; `onSave` adds the save button. */
+export function Lightbox({ src, name, onClose, onSave }) {
+  return (
+    <div className="pc-lightbox" role="dialog" aria-label={name} tabIndex={-1} ref={(el) => el?.focus()}
+      onClick={onClose}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }}>
+      <img src={src} alt={name} />
+      {onSave && <button type="button" className="pc-lb-save" onClick={(e) => { e.stopPropagation(); onSave() }}>
+        <Icon name="download" size={12} /> {tr('pc_img_save')}</button>}
+    </div>
+  )
+}
 
 export function Att({ a, room }) {
   const [url, setUrl] = useState(null)
@@ -110,23 +130,19 @@ export function Att({ a, room }) {
   // A click shows it large (a lightbox) instead of saving it; saving is the button there.
   if (url) return <>
     <img className="pc-img" src={url} alt={a.name} onClick={() => setBig(true)} onLoad={() => window.dispatchEvent(new Event('resize'))} />
-    {big && <div className="pc-lightbox" role="dialog" aria-label={a.name} tabIndex={-1} ref={(el) => el?.focus()}
-      onClick={() => setBig(false)}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setBig(false) } }}>
-      <img src={url} alt={a.name} />
-      <button type="button" className="pc-lb-save" onClick={(e) => { e.stopPropagation(); save() }}>
-        <Icon name="download" size={12} /> {tr('pc_img_save')}</button>
-    </div>}
+    {big && <Lightbox src={url} name={a.name} onClose={() => setBig(false)} onSave={save} />}
   </>
   return <button type="button" className="pc-file" onClick={save}><Icon name="attach" size={12} /> {a.name}</button>
 }
 
-export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim }) {
+export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim, onGo }) {
   const [room, setRoom] = useState(() => {
     try { return JSON.parse(user?.preferences_json || '{}').chatRoom || 'portal' } catch { return 'portal' }
   })
   const [rooms, setRooms] = useState([])
-  const [picking, setPicking] = useState(false)
+  // What stands in the history's place: '' the messages, 'atts' the files to send, 'rooms' the rooms to pick.
+  const [panel, setPanel] = useState('')
+  const picking = panel === 'rooms'
   const [msgs, setMsgs] = useState([])
   const [me, setMe] = useState(null)
   const [text, setText] = useState('')
@@ -139,7 +155,6 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     const c = m && cmdOf(m[1])
     if (c) { setTag(c); setText(m[2]) } else { setTag(''); setText(v || '') }
   }
-  const [layOpen, setLayOpen] = useState(false)             // the layout picker (corner, size, height)
   const [reply, setReply] = useState(null)
   const [thread, setThread] = useState(null)                 // the root message whose thread is open, beside the chat
   const [tText, setTText] = useState('')                     // what is being written in that thread
@@ -311,7 +326,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   useEffect(() => { setThread(null) }, [room])
   useLayoutEffect(() => { const el = tListRef.current; if (el) el.scrollTop = el.scrollHeight }, [thread, threadLines.length])
 
-  useLayoutEffect(() => { fit() }, [msgs, open, fit, skip, locals, cleared])
+  useLayoutEffect(() => { fit() }, [msgs, open, fit, skip, locals, cleared, panel])
 
   // The list does not scroll (see fit): older messages are a page back, fetched as needed.
   async function older() {
@@ -330,6 +345,14 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     setSkip(next)
   }
   const newer = () => setSkip(pages.current.pop() || 0)
+  const wheelAt = useRef(0)
+  const wheel = (e) => {
+    const now = Date.now()
+    if (Math.abs(e.deltaY) < 4 || now - wheelAt.current < 350) return   // one page per flick, not one per wheel tick
+    wheelAt.current = now
+    if (e.deltaY < 0 && more) older()
+    else if (e.deltaY > 0 && skip > 0) newer()
+  }
   const newest = () => { pages.current = []; setSkip(0) }
   useEffect(() => {
     window.addEventListener('resize', fit)
@@ -345,7 +368,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   }, [go?.n]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickRoom = (k) => {
-    setPicking(false); setReply(null); setAdding(null); setNotice('')
+    setPanel(''); setReply(null); setAdding(null); setNotice('')
     if (k === room) return
     setRoom(k)
     launcher.put('/account/prefs', { chatRoom: k }).catch(() => {})
@@ -377,10 +400,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       const r = parseReport(line)
       if (!r.body) return tr('pc_cmd_report_usage')
       try {
-        const { data } = await launcher.post('/reports', { kind: r.kind, subject: r.subject, body: r.body, attachments: atts, chat_room: room })
+        const { data } = await launcher.post('/reports', { kind: r.kind, subject: r.subject, body: r.body, attachments: sendable(atts), chat_room: room })
         const n = atts.length
         setAtts([])
-        addLocal(tr('pc_cmd_reported', tr('pc_kind_' + r.kind), r.subject) + (n ? ` · ${tr('pc_att_n', n)}` : ''), { issue: data?.id })
+        addLocal(tr('pc_cmd_reported', tr('pc_kind_' + r.kind), r.subject) + (n ? ` · ${tr('pc_att_n', n)}` : ''), { issue: data?.id, kind: r.kind })
         return ''
       } catch (e) { return errText(e, tr('p_failed')) }
     }
@@ -427,6 +450,11 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       onOpenCard?.(c)
       return tr('pc_cmd_opened', c.label || c.name)
     }
+    if (['capture', 'live', 'prev', 'home'].includes(cmd)) {
+      // The portal does these (SidebarPortal); it answers a dictionary key when it could not.
+      const r = onGo?.(cmd)
+      return r ? tr(r) : ''
+    }
     if (cmd === 'vim') {
       // To the service in view (the note's editor answers it); nothing open, nothing to send to.
       const v = vimMessage(arg)
@@ -455,8 +483,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     setNotice('')
     setBusy(true)
     try {
-      const { data } = await launcher.post('/chat/messages', { room, body: text, reply_to_id: reply?.id || null, attachments: atts })
-      setText(''); setAtts([]); setReply(null); setErr(''); setAt(null); newest()
+      const { data } = await launcher.post('/chat/messages', { room, body: text, reply_to_id: reply?.id || null, attachments: sendable(atts) })
+      atts.forEach((a) => a.url && URL.revokeObjectURL(a.url))
+      setText(''); setAtts([]); setPanel(''); setReply(null); setErr(''); setAt(null); newest()
       lastId.current = Math.max(lastId.current, data.id - 1)
       await load(false)
     } catch (e) { setErr(errText(e, tr('p_failed'))) } finally { setBusy(false) }
@@ -473,10 +502,14 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   async function addFiles(files) {
     for (const f of files) {
       const fd = new FormData(); fd.append('file', f)
-      try { const { data } = await launcher.post('/chat/upload', fd); setAtts((a) => [...a, data]) }
+      // A picture keeps a local address for its preview (never sent; let go when it leaves the list).
+      try { const { data } = await launcher.post('/chat/upload', fd); setAtts((a) => [...a, { ...data, url: isImg(data) ? URL.createObjectURL(f) : null }]) }
       catch (e) { setErr(errText(e, tr('p_failed'))) }
     }
   }
+  const dropAtt = (a) => { if (a.url) URL.revokeObjectURL(a.url); setAtts((all) => all.filter((x) => x.id !== a.id)) }
+  const [bigAtt, setBigAtt] = useState(null)
+  const sendable = (list) => list.map(({ url, ...a }) => a)               // eslint-disable-line no-unused-vars
   async function del(m) {
     try { await launcher.delete(`/chat/messages/${m.id}`); setMsgs((all) => all.map((x) => (x.id === m.id ? { ...x, deleted: true, body: '', attachments: [] } : x))) }
     catch (e) { setErr(errText(e, tr('p_failed'))) }
@@ -510,13 +543,17 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     const m = /^\/(\S*)(\s+(\S*))?$/.exec(t)
     if (!m) return []
     const q = m[1].toLowerCase()
+    // The command the word names exactly comes first (/ㅎ is home, not /ㅎㅇ todo).
     if (m[2] === undefined) return CMDS.filter((c) => [c.name, ...(c.alias || [])].some((a) => a.startsWith(q)))
+      .sort((a, b) => (cmdOf(b.name) && b.name === cmdOf(q)) - (cmdOf(a.name) && a.name === cmdOf(q)))
       .map((c) => ({ key: c.name, fill: '/' + c.name + (c.opts || c.more ? ' ' : ''), label: tr('pc_cmd_d_' + c.name) }))
     const c = CMDS.find((x) => x.name === cmdOf(q))
     return (c?.opts || []).filter((o) => o.startsWith((m[3] || '').toLowerCase()) && o !== m[3])
       .map((o) => ({ key: `${c.name} ${o}`, fill: `/${c.name} ${o}${c.more ? ' ' : ''}`, label: tr(`pc_opt_${c.name}_${o}`) }))
   }, [line])
   useEffect(() => { setCmdI(0) }, [cmdPicks.length])
+  const typing = cmdPicks.length > 0 || picks.length > 0         // a /command or @name list stands in the history's place
+  useLayoutEffect(() => { if (!typing) fit() }, [typing, fit])      // back from a list: the history is measured again
   const reportPreview = tag === 'issue' && text.trim() ? parseReport(line) : null
   const fill = (p) => { setLine(p.fill); setTimeout(() => { const el = inputRef.current; const n = el?.value.length || 0; el?.focus(); el?.setSelectionRange(n, n) }, 0) }
 
@@ -526,6 +563,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         e.preventDefault(); setCmdI((i) => (i + (e.key === 'ArrowDown' ? 1 : cmdPicks.length - 1)) % cmdPicks.length); return
       }
       const p = cmdPicks[Math.min(cmdI, cmdPicks.length - 1)]
+      // Enter on a command that takes nothing after it (/home, /홈, /ㅈㅈ) runs it at once; others fill in first.
+      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !p.fill.endsWith(' ') && p.fill.trim() !== line.trim()) {
+        e.preventDefault(); setText(''); setTag(''); setAt(null); command(p.fill).then(setNotice); return
+      }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && p.fill.trim() !== line.trim())) { e.preventDefault(); fill(p); return }
     }
     if (picks.length && !e.nativeEvent.isComposing) {
@@ -541,61 +582,75 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     if (e.key === 'PageUp') { e.preventDefault(); older(); return }
     if (e.key === 'PageDown') { e.preventDefault(); newer(); return }
     if (e.key === 'Escape') {
-      // Ours, not the portal's: the portal would read it as command mode.
+      // Ours first: each press peels one layer (a label, a pick, a reply, a thread); with none left the
+      // chat closes and the portal goes into command mode, as Esc does everywhere else.
       e.preventDefault(); e.stopPropagation()
-      if (tag) { setTag(''); setText('') } else if (cmdPicks.length && text.length > 1) setText('/'); else if (at) setAt(null); else if (picking) setPicking(false); else if (reply) setReply(null); else if (thread) setThread(null); else onClose?.()
+      if (tag) { setTag(''); setText('') } else if (cmdPicks.length && text.length > 1) setText('/'); else if (at) setAt(null); else if (panel) setPanel(''); else if (reply) setReply(null); else if (thread) setThread(null); else onClose?.('esc')
       return
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
   }
 
   // One message as a strip (C4). `inThread`: drawn in the thread beside the chat.
+  // A box and, beside it, its tiles (the writing bar's kind): in the history a column as wide as the
+  // bar's tiles, so the boxes line up with the bar; `hov` tiles show while the pointer is on the row.
+  const row = (line, tiles = null) => <div className="pc-rl">{line}<div className="pc-acts">{tiles}</div></div>
+  const tile = (icon, label, onClick, { hov = false, on = false, n = null } = {}) => (
+    <button type="button" className={`pc-tile${hov ? ' pc-hov' : ''}${on ? ' on' : ''}`} title={label} aria-label={label} onClick={onClick}>
+      <Icon name={icon} size={18} />{n != null && <b className="pc-tn">{n}</b>}</button>
+  )
+  // Which messages run past four lines (measured as drawn), and the one shown whole.
+  const [long, setLong] = useState({})
+  const [wide, setWide] = useState(null)                     // the message opened whole, in its own place
+  useLayoutEffect(() => { fit() }, [wide, fit])                  // it grows upward: older ones make room
+  const measure = (el, id) => {
+    if (!el) return
+    const over = el.scrollHeight > el.clientHeight + 1
+    if (!!long[id] !== over) setLong((l) => ({ ...l, [id]: over }))
+  }
   const strip = (m, inThread) => {
     // A line written by a program for its owner (an MCP token, e.g. Claude answering
     // @claude) is drawn as that program, not as the person.
     const col = m.via ? '#7f77dd' : colourOf(m)
     return (
       <div key={m.id} className="pc-group">
-        <div className={`pc-line${m.user_id === me?.id ? ' mine' : ''}${m.user_id !== me?.id && (m.mentions || []).some((x) => x === 0 || x === me?.id) ? ' at-me' : ''}`} style={{ '--pc-col': col }}>
-          {m.via
-            ? <span className="pc-dot" title={tr('pc_via', m.via, m.author_name)}><Icon name="robot" size={9} color="#fff" /></span>
-            : <Avatar icon={m.author_shape} color={col} seed={m.author_username || m.author_name} size={14} />}
-          <b className="pc-name" title={m.via ? tr('pc_via', m.via, m.author_name) : undefined}>{m.via || m.author_name}</b>
+        {row(
+        <div className={`pc-line${!inThread && wide === m.id ? ' pc-whole' : ''}${m.user_id === me?.id ? ' mine' : ''}${m.user_id !== me?.id && (m.mentions || []).some((x) => x === 0 || x === me?.id) ? ' at-me' : ''}`} style={{ '--pc-col': col }}
+          title={`${m.via ? tr('pc_via', m.via, m.author_name) : m.author_name} · ${timeOf(m.created_at)}`}>
+          {/* The kind cell: a square as tall as one box, the sender's icon (a program's robot) in its middle. */}
+          <span className="pc-kind">{m.via
+            ? <span className="pc-dot"><Icon name="robot" size={16} color="#fff" /></span>
+            : <Avatar icon={m.author_shape} color={col} seed={m.author_username || m.author_name} size={28} />}</span>
+          <div className="pc-main">
           <div className="pc-body">
             {m.reply_to_id && !inThread && rootOf(m) === m.id && <span className="pc-quote">↳ {m.reply_to_author}: {m.reply_to_body || '…'}</span>}
-            <span className="pc-text"><Body text={m.body} re={atRe} /></span>
+            {/* Four lines at most here; past that a "more" tile opens the whole text (see long). */}
+            <span className={`pc-text${inThread || wide === m.id ? '' : ' pc-clamp'}`} ref={inThread || wide === m.id ? undefined : (el) => measure(el, m.id)}><Body text={m.body} re={atRe} /></span>
             {(m.attachments || []).length > 0 && <div className="pc-atts">{m.attachments.map((a) => <Att key={a.id} a={a} room={room} />)}</div>}
-            {!inThread && replies[m.id] > 0 && (
-              <button type="button" className={`pc-thread${thread === m.id ? ' on' : ''}`} onClick={() => (thread === m.id ? setThread(null) : openThread(m))}>
-                <Icon name="chats" size={11} /> {tr('pc_replies', replies[m.id])}
-              </button>
-            )}
           </div>
-          {/* Time and the actions share one slot: on hover the icons take the
-              time's place, so nothing in the line moves or widens. */}
-          <span className="pc-side">
-            <span className="pc-time">{timeOf(m.created_at)}</span>
-            <span className="pc-acts">
-              {!inThread && (
-                <button type="button" title={tr('pc_reply')} aria-label={tr('pc_reply')} onClick={() => openThread(m)}><Icon name="reply" size={13} /></button>
-              )}
-              {(m.user_id === me?.id || me?.admin) && (
-                <button type="button" title={tr('pc_delete')} aria-label={tr('pc_delete')} onClick={() => del(m)}><Icon name="trash" size={13} /></button>
-              )}
-            </span>
-          </span>
-        </div>
-        {m.run && (
+          </div>
+        </div>,
+        <>
+          {/* The thread's tile stays while it has replies (its count on it); reply and delete show on hover. */}
+          {/* Past four lines: ⋯ opens it whole right where it is (a step smaller); × in the same place folds it. */}
+          {!inThread && long[m.id] && (wide === m.id
+            ? tile('x', tr('pc_more_close'), () => setWide(null), { on: true })
+            : tile('more', tr('pc_more'), () => setWide(m.id)))}
+          {!inThread && replies[m.id] > 0 && tile('chats', tr('pc_replies', replies[m.id]), () => (thread === m.id ? setThread(null) : openThread(m)), { on: thread === m.id, n: replies[m.id] })}
+          {!inThread && tile('reply', tr('pc_reply'), () => openThread(m), { hov: true })}
+          {(m.user_id === me?.id || me?.admin) && tile('trash', tr('pc_delete'), () => del(m), { hov: true })}
+        </>)}
+        {m.run && row(
           <div className={`pc-line pc-agent ${m.run.status}`}>
-            <span className="pc-dot"><Icon name="robot" size={9} color="#fff" /></span>
-            <b className="pc-name">agent</b>
-            <div className="pc-body"><span className="pc-text">{m.run.result || '…'}</span></div>
-            <span className="pc-side"><span className="pc-time">{tr('pc_run_' + m.run.status)}</span></span>
-          </div>
-        )}
+            <span className="pc-kind"><span className="pc-dot"><Icon name="robot" size={16} color="#fff" /></span></span>
+            <div className="pc-main" title={`agent · ${tr('pc_run_' + m.run.status)}`}>
+              <div className="pc-body"><span className="pc-text">{m.run.result || '…'}</span></div>
+            </div>
+          </div>)}
       </div>
     )
   }
+
 
   // Files dropped anywhere on the chat are attached, as the clip button does.
   const dropProps = {
@@ -604,31 +659,13 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     onDrop: (e) => { e.preventDefault(); setDropping(false); const f = [...(e.dataTransfer?.files || [])]; if (f.length) addFiles(f) },
   }
 
-  // Dragged by its grip (atomx issue #5): the whole chat follows the pointer, kept on screen.
   const wrapRef = useRef(null)
-  const grab = (e) => {
-    const w = wrapRef.current
-    if (!w || e.button !== 0) return
-    e.preventDefault()
-    const r0 = w.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, low = lay.pos.endsWith('j')
-    const move = (ev) => setLay((l) => ({ ...l, at: dragTo(r0, ev.clientX - x0, ev.clientY - y0, low, window.innerWidth, window.innerHeight) }))
-    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
-    window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
-  }
-  // Placed where it was left, but on screen now: a window made smaller since (while the chat
-  // was shut, or now) does not leave it outside. The saved place itself is not changed.
-  const [, setVw] = useState(0)
+  // ⌘J while the chat is already up: back to the writing bar.
   useEffect(() => {
-    const f = () => setVw(window.innerWidth * 1e5 + window.innerHeight)
-    window.addEventListener('resize', f)
-    return () => window.removeEventListener('resize', f)
+    const f = () => setTimeout(() => inputRef.current?.focus(), 30)
+    window.addEventListener('lilak:chat-focus', f)
+    return () => window.removeEventListener('lilak:chat-focus', f)
   }, [])
-  const { x: ax, y: ay } = lay.at ? onScreen(lay.at, wrapRef.current?.offsetWidth || 0, wrapRef.current?.offsetHeight || 0,
-    window.innerWidth, window.innerHeight) : {}
-  const placed = lay.at ? { left: ax, right: 'auto', [lay.pos.endsWith('j') ? 'bottom' : 'top']: ay,
-    [lay.pos.endsWith('j') ? 'top' : 'bottom']: 'auto', '--pc-left': `${ax}px` } : undefined
-
   // Focus going back to the page (a service frame, the bar) closes the chat (#42).
   useEffect(() => {
     if (!open) return undefined
@@ -643,93 +680,117 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   return (<>
     {/* The page behind is dimmed while the chat is up (#41); a press on it closes the chat (#42). */}
     <div className="pc-dim" onPointerDown={() => onClose?.()} />
-    <div ref={wrapRef} style={placed} className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${lay.at ? ' moved' : ''}${dropping ? ' dropping' : ''}`} onKeyDown={onKey} {...dropProps}>
+    <div ref={wrapRef} className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}`} onKeyDown={onKey} {...dropProps}>
     <div className="pc-root">
-      <div className="pc-list" ref={listRef}>
-        {view.length === 0 && <div className="pc-line pc-empty">{tr('pc_empty', roomLabel(room))}</div>}
+      {/* What is being typed picks from a list in the history's place too: /commands, then @names. */}
+      {cmdPicks.length > 0 && (
+        <div className="pc-list pc-panel" role="listbox">
+          {cmdPicks.map((p, i) => (
+            <button key={p.key} type="button" role="option" aria-selected={i === cmdI} className={`pc-line pc-pick${i === cmdI ? ' on' : ''}`}
+              onMouseDown={(e) => { e.preventDefault(); fill(p) }}>
+              <span className="pc-kind pc-glyph">/</span>
+              <div className="pc-main"><b className="pc-cmdname">/{p.key}</b><span className="svc">{p.label}</span></div>
+            </button>
+          ))}
+        </div>
+      )}
+      {!cmdPicks.length && picks.length > 0 && (
+        <div className="pc-list pc-panel" role="listbox">
+          {picks.map((p, i) => (
+            <button key={p.key} type="button" role="option" aria-selected={i === at.i} className={`pc-line pc-pick${i === at.i ? ' on' : ''}`}
+              onMouseDown={(e) => { e.preventDefault(); pick(p) }}>
+              <span className="pc-kind">{p.u
+                ? <Avatar icon={p.u.shape} color={p.u.admin ? MANAGER_COLOR : (p.u.color || avatarFor(p.u.username).profile_color)} seed={p.u.username} size={28} />
+                : <span className="pc-glyph">@</span>}</span>
+              <div className="pc-main"><b className="pc-cmdname">@{p.key}</b>{p.label !== p.key && <span className="svc">{p.label}</span>}</div>
+            </button>
+          ))}
+        </div>
+      )}
+      {/* The attach and room tiles open their list here, in the history's place, one card per line. */}
+      {!typing && panel === 'atts' && (
+        <div className="pc-list pc-panel">
+          {/* A picture shows itself (from the file here, not sent yet); pressed, it opens large. */}
+          {atts.map((a) => <div key={a.id}>{row(
+            <div className="pc-line" title={a.name}>
+              <span className="pc-kind">{a.url
+                ? <img className="pc-thumb" src={a.url} alt={a.name} onClick={() => setBigAtt(a)} />
+                : <Icon name="file" size={20} />}</span>
+              <div className="pc-main"><span className="pc-text">{a.name}</span><span className="pc-size">{sizeOf(a.size)}</span></div>
+            </div>,
+            tile('x', tr('pc_att_remove'), () => dropAtt(a)))}</div>)}
+          {row(
+            <button type="button" className="pc-line pc-pick" onClick={() => fileRef.current?.click()}>
+              <span className="pc-kind"><Icon name="plus" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_att_add')}</span></div>
+            </button>)}
+          {bigAtt && <Lightbox src={bigAtt.url} name={bigAtt.name} onClose={() => setBigAtt(null)} />}
+        </div>
+      )}
+      {!typing && panel === 'lay' && (
+        <div className="pc-list pc-panel">
+          {/* The chat always stands against the sidebar: where is only top or bottom. */}
+          {[['pc_lay_pos', 'squares-four', [['hk', tr('pc_lay_top')], ['hj', tr('pc_lay_bottom')]], lay.pos.endsWith('k') ? 'hk' : 'hj', 'pos'],
+            ['pc_lay_size', 'square-half', OPTS.size.map((o) => [o, tr('pc_opt_size_' + o)]), lay.size, 'size'],
+            ['pc_lay_height', 'rows', OPTS.height.map((o) => [o, tr('pc_opt_height_' + o)]), lay.height, 'height'],
+          ].map(([k, icon, opts, cur, field]) => <div key={k}>{row(
+            <div className="pc-line">
+              <span className="pc-kind"><Icon name={icon} size={20} /></span>
+              <div className="pc-main"><span className="pc-text">{tr(k)}</span>
+                <span className="pc-opts">{opts.map(([o, label]) => (
+                  <button key={o} type="button" className={`pc-tile${cur === o ? ' on' : ''}`} onClick={() => setLay((l) => ({ ...l, [field]: o }))}>{label}</button>
+                ))}</span></div>
+            </div>)}</div>)}
+        </div>
+      )}
+      {!typing && panel === 'rooms' && (
+        <div className="pc-list pc-panel" role="listbox">
+          {(rooms.length ? rooms : [{ key: 'portal' }]).map((r) => (
+            <button key={r.key} type="button" role="option" aria-selected={r.key === room}
+              className={`pc-line pc-pick${r.key === room ? ' on' : ''}`} onClick={() => pickRoom(r.key)}>
+              <span className="pc-kind"><Icon name={r.key === 'portal' ? 'users' : r.key === 'system' ? 'gear' : 'chats'} size={20} /></span>
+              <div className="pc-main"><span className="pc-text">
+                {r.key === 'portal' ? tr('pc_room_all') : r.key === 'system' ? tr('pc_room_system') : <><span className="svc">{r.service_label}</span> {r.label}</>}
+              </span>
+              {counts.rooms?.[r.key] && r.key !== room && (
+                <b className="pc-n">{counts.rooms[r.key].mentions ? `@${counts.rooms[r.key].mentions} ` : ''}{counts.rooms[r.key].unread || ''}</b>
+              )}</div>
+            </button>
+          ))}
+          {/* A project's room is there once someone opens it. */}
+          {(adding || []).map((r) => (
+            <button key={r.key} type="button" className="pc-line pc-pick" onClick={() => openRoom(r)}>
+              <span className="pc-kind"><Icon name="plus" size={20} /></span>
+              <div className="pc-main"><span className="pc-text"><span className="svc">{r.service_label}</span> {r.label}</span></div>
+            </button>
+          ))}
+          {adding?.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span><div className="pc-main">{tr('pc_room_none')}</div></div>}
+          {!adding && (
+            <button type="button" className="pc-line pc-pick" onClick={() => launcher.get('/chat/rooms/new').then((r) => setAdding(r.data)).catch((e) => setErr(errText(e, tr('p_failed'))))}>
+              <span className="pc-kind"><Icon name="plus" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_room_open')}</span></div>
+            </button>
+          )}
+        </div>
+      )}
+      {!typing && !panel && (<>
+      {/* No older / newest buttons: the wheel over the list pages back and forward (PageUp too). */}
+      <div className="pc-list" ref={listRef} onWheel={wheel}>
+        {view.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span>
+          <div className="pc-main">{tr('pc_empty', roomLabel(room))}</div></div>}
         {view.map((m) => (m.local
-          ? <div key={m.id} className="pc-group"><div className="pc-line pc-local"><Icon name="info" size={12} />
-            <span className="pc-text"><Refs text={m.text} />
-              {m.issue != null && <> <a href={`#issue-P${m.issue}`} className="pc-ref" onClick={(e) => { e.preventDefault(); openIssue({ id: m.issue }) }}>{tr('pc_issue_open')}</a></>}
-            </span><span className="pc-side"><span className="pc-time">{m.time}</span></span></div></div>
+          // A line of the viewer's own (a /report sent): an issue's mark, or a note's.
+          // An issue's box wears its kind's mark from the issue list (ask → the inquiry's; older lines had no kind: inquiry).
+          ? <div key={m.id} className="pc-group">{row(<div className={`pc-line pc-local${m.issue != null ? ' pc-issue' : ''}`}
+              style={m.issue != null ? { '--pc-col': (ISSUE[m.kind] || ISSUE.inquiry).color } : undefined}
+              title={m.issue != null ? `${tr('pc_issue_open')} · ${m.time}` : m.time}
+              onClick={m.issue != null ? () => openIssue({ id: m.issue }) : undefined}>
+            <span className="pc-kind">{m.issue != null
+              ? <Icon name={(ISSUE[m.kind] || ISSUE.inquiry).icon} size={20} color={(ISSUE[m.kind] || ISSUE.inquiry).color} />
+              : <Icon name="info" size={20} />}</span>
+            <div className="pc-main"><span className="pc-text"><Refs text={m.text} /></span></div></div>)}</div>
           : strip(m, false)))}
       </div>
+      </>)}
       <div className="pc-input">
-        <div className="pc-bar">
-          {/* Drag to move the chat anywhere; a double click puts it back in its corner. */}
-          <button type="button" className="pc-icon pc-grip" title={tr('pc_grip')} aria-label={tr('pc_grip')}
-            onPointerDown={grab} onDoubleClick={() => setLay((l) => ({ ...l, at: null }))}><Icon name="drag-handle" size={13} /></button>
-          <button type="button" className="pc-room" onClick={() => setPicking((p) => !p)} title={tr('pc_room_pick')}>
-            {roomLabel(room)} <Icon name="caret-down" size={10} />
-            {Object.keys(counts.rooms || {}).some((k) => k !== room) && <i className="pc-dot2" />}
-          </button>
-          {more && (
-            <button type="button" className="pc-room" onClick={older} title="PageUp">↑ {tr('pc_older')}</button>
-          )}
-          {skip > 0 && <button type="button" className="pc-room" onClick={newest}>↓ {tr('pc_newest')}</button>}
-          <button type="button" className={`pc-icon pc-end${layOpen ? ' on' : ''}`} onClick={() => setLayOpen((o) => !o)} title={tr('pc_lay')}><Icon name="sliders" size={13} /></button>
-        </div>
-        {layOpen && (
-          <div className="pc-lay">
-            <span className="pc-lay-k">{tr('pc_lay_pos')}</span>
-            <span className="pc-corners">{['hk', 'lk', 'hj', 'lj'].map((p) => (
-              <button key={p} type="button" className={lay.pos === p ? 'on' : ''} title={tr('pc_opt_move_' + p)}
-                onClick={() => setLay((l) => ({ ...l, pos: p, at: null }))}><i className={'c-' + p} /></button>
-            ))}</span>
-            <span className="pc-lay-k">{tr('pc_lay_size')}</span>
-            <span className="pc-seg">{OPTS.size.map((o) => (
-              <button key={o} type="button" className={lay.size === o ? 'on' : ''} onClick={() => setLay((l) => ({ ...l, size: o }))}>{tr('pc_opt_size_' + o)}</button>
-            ))}</span>
-            <span className="pc-lay-k">{tr('pc_lay_height')}</span>
-            <span className="pc-seg">{OPTS.height.map((o) => (
-              <button key={o} type="button" className={lay.height === o ? 'on' : ''} onClick={() => setLay((l) => ({ ...l, height: o }))}>{tr('pc_opt_height_' + o)}</button>
-            ))}</span>
-          </div>
-        )}
-        {picking && (
-          <div className="pc-rooms" role="listbox">
-            {(rooms.length ? rooms : [{ key: 'portal' }]).map((r) => (
-              <button key={r.key} type="button" role="option" aria-selected={r.key === room}
-                className={r.key === room ? 'on' : ''} onClick={() => pickRoom(r.key)}>
-                {r.key === 'portal' ? tr('pc_room_all') : r.key === 'system' ? tr('pc_room_system') : <><span className="svc">{r.service_label}</span> {r.label}</>}
-                {counts.rooms?.[r.key] && r.key !== room && (
-                  <b className="pc-n">{counts.rooms[r.key].mentions ? `@${counts.rooms[r.key].mentions} ` : ''}{counts.rooms[r.key].unread || ''}</b>
-                )}
-              </button>
-            ))}
-            {/* A project's room is there once someone opens it. */}
-            <button type="button" className="pc-add" onClick={() => (adding ? setAdding(null)
-              : launcher.get('/chat/rooms/new').then((r) => setAdding(r.data)).catch((e) => setErr(errText(e, tr('p_failed')))))}>
-              <Icon name="plus" size={11} /> {tr('pc_room_open')}
-            </button>
-            {adding && (adding.length ? adding.map((r) => (
-              <button key={r.key} type="button" className="pc-new" onClick={() => openRoom(r)}>
-                <span className="svc">{r.service_label}</span> {r.label}
-              </button>
-            )) : <span className="pc-new pc-none">{tr('pc_room_none')}</span>)}
-          </div>
-        )}
-        {picks.length > 0 && (
-          <div className="pc-rooms" role="listbox">
-            {picks.map((p, i) => (
-              <button key={p.key} type="button" role="option" aria-selected={i === at.i} className={i === at.i ? 'on' : ''}
-                onMouseDown={(e) => { e.preventDefault(); pick(p) }}>
-                {p.u && <Avatar icon={p.u.shape} color={p.u.admin ? MANAGER_COLOR : (p.u.color || avatarFor(p.u.username).profile_color)} seed={p.u.username} size={14} />}
-                {' '}<b>@{p.key}</b> {p.label !== p.key && <span className="svc">{p.label}</span>}
-              </button>
-            ))}
-          </div>
-        )}
-        {cmdPicks.length > 0 && (
-          <div className="pc-rooms pc-cmds" role="listbox">
-            {cmdPicks.map((p, i) => (
-              <button key={p.key} type="button" role="option" aria-selected={i === cmdI} className={i === cmdI ? 'on' : ''}
-                onMouseDown={(e) => { e.preventDefault(); fill(p) }}>
-                <b>/{p.key}</b> <span className="svc">{p.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
         {reportPreview && (
           <div className="pc-preview">
             {reportPreview.body
@@ -739,22 +800,33 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         )}
         {notice && <div className="pc-notice">{notice}</div>}
         {reply && <div className="pc-quote">{tr('pc_replying', reply.author_name)}: {reply.body.slice(0, 80)} <button type="button" onClick={() => setReply(null)}><Icon name="x" size={10} /></button></div>}
-        {atts.length > 0 && (
-          <div className="pc-atts">{atts.map((a) => (
-            <span key={a.id} className="pc-file">{a.name}<button type="button" onClick={() => setAtts((all) => all.filter((x) => x.id !== a.id))}><Icon name="x" size={10} /></button></span>
-          ))}</div>
-        )}
-        <div className="pc-row">
-          {tag && (
-            <span className="pc-cmdtag" title={tr('pc_cmd_d_' + tag)}>/{tag}
-              <button type="button" onClick={() => { setTag(''); setText(''); inputRef.current?.focus() }} title="Esc"><Icon name="x" size={9} /></button>
-            </span>
-          )}
-          <textarea ref={inputRef} rows={1} value={text} onChange={onText}
-            onPaste={(e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f) } }}
-            placeholder={tag ? tr('pc_cmd_d_' + tag) : room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr('pc_ph_system') : tr('pc_ph_project')} />
-          <button type="button" className="pc-icon" onClick={() => fileRef.current?.click()} title={tr('pc_attach')}><Icon name="attach" size={14} /></button>
-          <button type="button" className="pc-icon" disabled={busy} onClick={send} title={tr('pc_send')}><Icon name="send" size={14} /></button>
+        {/* Like Spotlight: one long writing bar, and beside it, apart, tiles as tall as it — room, attach,
+            settings, grip. No send button: Enter sends, Shift+Enter starts a new line. */}
+        <div className="pc-compose">
+          <div className="pc-row">
+            {/* My own icon in front, in a square like a message box's. */}
+            <span className="pc-kind"><Avatar icon={user?.profile_shape} color={me?.admin ? MANAGER_COLOR : user?.profile_color}
+              seed={user?.username} size={28} /></span>
+            {tag && (
+              <span className="pc-cmdtag" title={tr('pc_cmd_d_' + tag)}>/{tag}
+                <button type="button" onClick={() => { setTag(''); setText(''); inputRef.current?.focus() }} title="Esc"><Icon name="x" size={9} /></button>
+              </span>
+            )}
+            <textarea ref={inputRef} rows={1} value={text} onChange={onText} aria-label={tr('pc_input')}
+              onPaste={(e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f) } }}
+              placeholder={tag ? tr('pc_cmd_d_' + tag) : room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr('pc_ph_system') : tr('pc_ph_project')} />
+          </div>
+          <div className="pc-tools">
+            <button type="button" className={`pc-icon pc-room${picking ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'rooms' ? '' : 'rooms'))}
+              title={`${tr('pc_room_pick')} · ${roomLabel(room)}`} aria-label={`${tr('pc_room_pick')} · ${roomLabel(room)}`}>
+              <Icon name="chats" size={18} />
+              {Object.keys(counts.rooms || {}).some((k) => k !== room) && <i className="pc-dot2" />}
+            </button>
+            <button type="button" className={`pc-icon pc-room${panel === 'atts' ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'atts' ? '' : 'atts'))}
+              title={tr('pc_attach')} aria-label={tr('pc_attach')}><Icon name="attach" size={18} />
+              {atts.length > 0 && <b className="pc-badge">{atts.length}</b>}</button>
+            <button type="button" className={`pc-icon${panel === 'lay' ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'lay' ? '' : 'lay'))} title={tr('pc_lay')} aria-label={tr('pc_lay')}><Icon name="sliders" size={17} /></button>
+          </div>
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = '' }} />
         </div>
         {err && <div className="pc-err">{err}</div>}
@@ -764,7 +836,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       <div className="pc-tpanel">
         <div className="pc-bar">
           <b className="pc-tt"><Icon name="chats" size={12} /> {tr('pc_thread')}</b>
-          <button type="button" className="pc-room" onClick={() => setThread(null)} title="Esc">× {tr('pc_thread_close')}</button>
+          {tile('x', `${tr('pc_thread_close')} (Esc)`, () => setThread(null))}
         </div>
         <div className="pc-tlist" ref={tListRef}>{threadLines.map((m) => strip(m, true))}</div>
         <div className="pc-row">
@@ -773,7 +845,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); sendThread() }
               if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setThread(null); inputRef.current?.focus() }
             }} />
-          <button type="button" className="pc-icon" disabled={busy} onClick={sendThread} title={tr('pc_send')}><Icon name="send" size={14} /></button>
+          <button type="button" className="pc-tile" disabled={busy} onClick={sendThread} title={tr('pc_send')} aria-label={tr('pc_send')}><Icon name="send" size={18} /></button>
         </div>
       </div>
     )}

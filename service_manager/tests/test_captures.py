@@ -41,7 +41,7 @@ class Captures(unittest.TestCase):
             cls.bob = {"Authorization": f"Bearer {portal_token(bob)}"}
 
     def test_only_the_sender_sees_a_capture(self):
-        r = c.post("/api/captures", content=PNG, headers={"Authorization": "Bearer tok-ann-w"})  # the /capture curl
+        r = c.post("/api/captures", content=PNG, headers=self.ann)
         self.assertEqual(r.status_code, 200, r.text)
         name = r.json()["name"]
         self.assertEqual(c.post("/api/captures", content=PNG, params={"name": name}, headers=self.ann).json()["name"],
@@ -52,7 +52,10 @@ class Captures(unittest.TestCase):
         self.assertEqual(c.get(f"/api/captures/{name}", headers=self.bob).status_code, 404)    # … nor shown
         self.assertEqual(c.delete(f"/api/captures/{name}", headers=self.bob).status_code, 404)  # … nor deleted
         self.assertEqual(c.get("/api/captures").status_code, 401)
-        self.assertEqual(c.post("/api/captures", content=PNG, headers={"Authorization": "Bearer tok-ann-r"}).status_code, 401)
+        for tok in ("tok-ann-w", "tok-ann-r"):                                  # an MCP token, even a write one: no
+            h = {"Authorization": f"Bearer {tok}"}
+            self.assertEqual(c.post("/api/captures", content=PNG, headers=h).status_code, 401)
+            self.assertEqual(c.get("/api/captures", headers=h).status_code, 401)
         self.assertEqual(c.post("/api/captures", content=b"<svg/>", headers=self.ann).status_code, 415)
         self.assertEqual(c.delete(f"/api/captures/{name}", headers=self.ann).json(), {"ok": True})
 
@@ -62,6 +65,16 @@ class Captures(unittest.TestCase):
         self.assertEqual(c.post("/api/captures/shot").status_code, 401)
         self.assertEqual(c.post("/api/captures/shot", headers={"Authorization": "Bearer tok-ann-w"}).status_code, 401)
         self.assertEqual(c.post("/api/captures/shot", headers=self.ann).status_code, 501)
+
+    def test_shot_takes_the_front_browser_window_only(self):
+        # The browser window's id from front_window.js; anything else (no browser on screen, an error) is "".
+        from unittest import mock
+        from app.routers import captures as cap
+        for out, want in (("129 Google Chrome\n", "129"), ("", ""), ("execution error: …", "")):
+            with mock.patch.object(cap.subprocess, "run", return_value=mock.Mock(stdout=out)):
+                self.assertEqual(cap.front_browser_window(), want)
+        with mock.patch.object(cap.subprocess, "run", return_value=mock.Mock(stdout="129 10,25,1200,800 Google Chrome\n")):
+            self.assertEqual(cap.front_browser_window(bounds=True), ("129", (10, 25, 1200, 800)))
 
     def test_names_outside_are_refused(self):
         for bad in ("../x.png", "..%2Fx.png", ".hidden.png", "a/b.png", "x.svg", "x..png"):

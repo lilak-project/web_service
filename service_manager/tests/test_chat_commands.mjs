@@ -29,6 +29,7 @@ assert.equal(dueMark('a >> -1', D), 'a » 2026-11-19')
 assert.equal(dueMark('a >> tomorrow', D), 'a >> tomorrow')
 // /vim: toggle with no word, on/off as said, anything else refused (note vim, issue #9).
 assert.equal(cmdOf('빔'), 'vim')
+for (const [w, c] of [['캡쳐', 'capture'], ['ㅋㅊ', 'capture'], ['라이브', 'live'], ['ㄹㅇㅂ', 'live'], ['직전', 'prev'], ['ㅈㅈ', 'prev'], ['-1', 'prev'], ['홈', 'home'], ['ㅎ', 'home'], ['ㅎㅇ', 'todo']]) assert.equal(cmdOf(w), c, w)   // the portal's own moves
 assert.deepEqual(['', 'on', 'off', 'maybe'].map(vimMessage), ['toggle', true, false, null])
 // Dragged by its grip (atomx issue #5): follows the pointer, stays on screen, measured from its corner's side.
 const box = { left: 100, top: 500, height: 200 }

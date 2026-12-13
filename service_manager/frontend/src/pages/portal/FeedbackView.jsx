@@ -71,7 +71,7 @@ function ReportFiles({ r }) {
  * what they wrote; an admin closes, reopens, labels and deletes. `#n` in a text links to issue n
  * (its GitHub number). Rows reuse the shared ExpandBox so they match the other boxes.
  */
-const KIND = {
+export const KIND = {
   bug:            { icon: 'warning-circle', color: '#dc2626', ko: '버그 신고', en: 'Bug' },
   recommendation: { icon: 'lightbulb',      color: '#ca8a04', ko: '제안',      en: 'Recommendation' },
   inquiry:        { icon: 'chats',          color: '#2563eb', ko: '문의',      en: 'Inquiry' },

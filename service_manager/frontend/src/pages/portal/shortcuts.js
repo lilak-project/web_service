@@ -24,5 +24,5 @@ export const SHORTCUT_GROUPS = [
     ['⌘S / Ctrl+S', 'p_sc_save'],
     ['⌥W / Alt+W', 'p_sc_close'],
   ] },
-  { title: 'p_sc_g_chat', hint: 'p_sc_g_chat_hint', rows: CMDS.map((c) => [`/${c.name}${c.alias?.length ? `  ·  /${c.alias[0]}` : ''}`, `p_sc_chat_${c.name}`]) },
+  { title: 'p_sc_g_chat', hint: 'p_sc_g_chat_hint', rows: [['⌘J / Ctrl+J', 'p_sc_chat_key'], ...CMDS.map((c) => [`/${c.name}${c.alias?.length ? `  ·  /${c.alias[0]}` : ''}`, `p_sc_chat_${c.name}`])] },
 ]

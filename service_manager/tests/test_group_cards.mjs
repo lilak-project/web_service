@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { afterFailedRefresh, cardKey, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { chatKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -88,7 +88,7 @@ console.log('copy-to-default hidden ok')
 
 // #57: the folded bar opens for a look quickly (it waited a full second)
 import { PEEK_MS } from '../frontend/src/pages/portal/groupcards.js'
-assert.ok(PEEK_MS > 0 && PEEK_MS <= 400, PEEK_MS)
+assert.equal(PEEK_MS, 600)   // 2026-12-14: 0.6 s, the user's choice
 console.log('peek delay ok')
 
 // #45: folded, a card has no border (its row would be clipped) and the logo does not shrink
@@ -117,3 +117,67 @@ assert.deepEqual(servicesTouched({ made: ['note/atomx', 'jobboard/atomx'], joine
 assert.deepEqual(servicesTouched({ made: ['note/x'] }), ['note'])
 assert.deepEqual(servicesTouched({}), [])
 assert.deepEqual(servicesTouched(null), [])
+
+// One command mode (2026-12-13): Esc always goes in, never out (no toggling back to a service mode);
+// it closes the chat and an open group on the way (a group stays while managing).
+assert.deepEqual(escPress({ cmd: false }), { closeChat: false, closeFly: false, enter: true })
+assert.deepEqual(escPress({ cmd: true }), { closeChat: false, closeFly: false, enter: false })   // pressed again: stays in
+assert.deepEqual(escPress({ cmd: false, chat: true, fly: 'g1' }), { closeChat: true, closeFly: true, enter: true })
+assert.deepEqual(escPress({ cmd: true, fly: 'g1', managing: true }), { closeChat: false, closeFly: false, enter: false })
+// …and nothing in the portal turns a service's own command mode on any more.
+const sp = readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
+assert.ok(!sp.includes("type: 'lilak:cmd'") && !sp.includes('svc-cmd'), 'the service command mode is gone')
+// The chat's writing box has no send button (Enter sends).
+const pc = readFileSync(new URL('../frontend/src/pages/portal/PortalChat.jsx', import.meta.url), 'utf8')
+const compose = pc.slice(pc.indexOf('className="pc-compose"'), pc.indexOf('{err && <div className="pc-err">'))
+assert.ok(compose.includes('pc-tools') && !compose.includes('onClick={send}'), 'no send button in the chat box')
+console.log('one command mode ok')
+
+// The chat's boxes (2026-12-13): every message box starts with its kind cell (sender's icon, issue mark …),
+// and the boxes and the writing box share one height, --pc-box-h (the kind cell is that wide: a square).
+{
+  const lines = (pc.match(/className=\{?[`"]pc-line(?![-\w])/g) || []).length
+  const kinds = (pc.match(/className="pc-kind"/g) || []).length
+  assert.ok(lines >= 4 && kinds >= lines, `a kind cell in every message box (${kinds}/${lines})`)
+  const css = readFileSync(new URL('../frontend/src/pages/portal/chat.css', import.meta.url), 'utf8')
+  assert.ok(/\.pc-line \{[^}]*min-height: var\(--pc-box-h\)/.test(css), 'a message box is one box tall')
+  assert.ok(/\.pc-kind \{[^}]*width: calc\(var\(--pc-box-h\)/.test(css), 'its kind cell is as wide as that')
+  assert.ok(/\.pc-wrap \{ --pc-box-h: 44px;/.test(css), 'one box = a sidebar card (44px)')
+  assert.ok(/\.pc-row \{[^}]*min-height: var\(--pc-box-h\)/.test(css) && /\.pc-tools > button \{[^}]*height: var\(--pc-box-h\)/.test(css), 'the writing bar and its tiles are that tall')
+  assert.ok(!/pc_older|pc_newest/.test(pc) && /onWheel=\{wheel\}/.test(pc), 'no older / newest buttons: the wheel pages')
+  assert.ok(!/className="pc-time"/.test(pc), 'a message box draws only its icon and text')
+  assert.ok(/<div className="pc-row">\s*\{\/\*[^*]*\*\/\}\s*<span className="pc-kind"><Avatar/.test(pc), 'my own icon in front of the writing bar')
+  assert.ok(!/warning-circle/.test(pc) && /ISSUE\[m\.kind\]/.test(pc), "an issue's box wears its kind's mark from the issue list")
+  assert.ok(/\.pc-tools > button \{[^}]*border-radius: 0/.test(css), 'square tiles')
+  assert.ok(!/pc-grip|className="pc-atts">\{atts\.map/.test(pc), 'no grip tile, no chip row over the bar')
+  assert.ok(/panel === 'atts'/.test(pc) && /panel === 'rooms'/.test(pc) && /pc-badge/.test(pc), "the attach and room tiles open their lists in the history's place")
+  assert.ok(/pc-glyph">\/</.test(pc) && /!typing && !panel/.test(pc), '/commands and @names list in the history\'s place')
+  assert.ok(chatKey({ metaKey: true, code: 'KeyJ', key: 'ㅓ' }) && chatKey({ ctrlKey: true, code: 'KeyJ', key: 'j' }), '⌘J / Ctrl+J, Korean layout too')
+  assert.ok(!chatKey({ metaKey: true, shiftKey: true, code: 'KeyJ' }) && !chatKey({ code: 'KeyJ', key: 'j' }), 'not ⇧⌘J, not a bare j')
+  assert.ok(/pc-hov/.test(pc) && !/className="pc-side"/.test(pc), 'reply / delete are tiles beside the box, not icons over it')
+  assert.ok(/panel === 'lay'/.test(pc) && !/layOpen/.test(pc), 'settings open in the history\'s place')
+  assert.ok(/URL\.createObjectURL\(f\)/.test(pc) && /revokeObjectURL\(a\.url\)/.test(pc) && /sendable\(atts\)/.test(pc), 'a picture to send previews from the file, its address never sent')
+  assert.ok(!/style=\{placed\}/.test(pc) && /\.pc-at-lj \{ left: var\(--pc-left/.test(css), 'the chat stands against the sidebar')
+  assert.ok(/-webkit-line-clamp: 4/.test(css) && /setWide\(m\.id\)/.test(pc) && /tile\('x', tr\('pc_more_close'\)/.test(pc) && !/panel === 'more'/.test(pc), 'past four lines: ⋯ opens it where it stands, × in the same place')
+  assert.ok(/height: 'full', v: 2/.test(pc) && /s\.v \? \{\} : \{ height: 'full', v: 2 \}/.test(pc), 'the history runs to the screen edge by default, old saves moved once')
+  const sp = readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
+  const scss = readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
+  assert.ok(!/setFold\(false\)/.test(sp.slice(sp.indexOf('const openForCmd'), sp.indexOf('const enterCmd'))), 'going into command mode leaves the bar as it is')
+  assert.ok(!/\.pl-root\.cmd \.pl-side[^{]*\{[^}]*box-shadow/.test(scss), 'no ring round the bar, only the card pointed at')
+  assert.ok(/\.pc-size-s \{ --pc-box-h: 36px;/.test(css) && /\.pc-size-l \{ --pc-box-h: 56px;/.test(css), 'small and large change the boxes, not only the width')
+  assert.ok(/onGo=\{chatGoTo\}/.test(sp) && /onClick=\{\(\) => chatGoTo\('capture', true\)\}/.test(sp) && /setChatOpen\(false\)\n/.test(sp) && !/tone: 'wait' \}\)/.test(sp), 'chat /capture /live /prev /home and the capture button by the theme switch')
+  assert.ok(/!p\.fill\.endsWith\(' '\)/.test(pc), 'Enter runs a command that takes nothing after it at once')
+  assert.ok(!/pc-size-s \{ --pc-w/.test(css) && !/pc-size-l \{ --pc-w/.test(css), 'one width for every size')
+  assert.ok(/\.pc-panel > \* \{ flex-shrink: 0; \}/.test(css), 'the / list scrolls to its end, cards not squeezed')
+  assert.ok((sp.match(/captureShot\(\)\.then\(shotDone\)/g) || []).length === 2 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
+  assert.ok(/chatGoTo\('capture', true\)/.test(sp) && /\.pl-shot\.top \{ top: 8px;/.test(scss), 'the camera button puts its notice up top, beside the bar')
+  console.log('chat boxes ok')
+}
+
+// Every sidebar card is one line tall (2026-12-13): Previous / Two back say where they go on the name's line, not under it.
+{
+  const css = readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
+  const sub = css.match(/\.pl-sub \{[^}]*\}/g) || []
+  assert.ok(sub.length && sub.every((r) => !/display:\s*block/.test(r)), 'the Previous card keeps its sub on one line')
+  console.log('card heights ok')
+}

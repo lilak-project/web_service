@@ -6,8 +6,8 @@ import { notify } from './settingsMsg'
 import { copyText } from './copyText'
 
 /**
- * The inbox's Screen captures panel: what the /capture command sent from this account's
- * computer (GET /api/captures, the account's own only), newest first as small pictures.
+ * The inbox's Screen captures panel: the browser windows this account captured (command-mode `s`,
+ * captureShot.js; GET /api/captures, the account's own only), newest first as small pictures.
  * One opened is shown large; ← → (buttons or keys) step through, Esc closes. Each can be
  * copied as a picture, its full path copied, or deleted (two presses, no window.confirm).
  * The pictures need the sign-in header, so they are read as blobs, not by <img src>.

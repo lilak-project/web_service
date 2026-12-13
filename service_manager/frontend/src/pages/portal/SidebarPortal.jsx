@@ -22,7 +22,7 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
-import { setMember, cardKey, firstFour, holdsSel, staysOpen, noProjects, PEEK_MS, readHomeView, writeHomeView } from './groupcards'
+import { setMember, cardKey, chatKey, escPress, firstFour, holdsSel, staysOpen, noProjects, PEEK_MS, readHomeView, writeHomeView } from './groupcards'
 import { captureShot } from './captureShot'
 import './sidebar.css'
 
@@ -397,24 +397,6 @@ export default function SidebarPortal({
     window.addEventListener('message', on)
     return () => window.removeEventListener('message', on)
   }, [])
-  // A service that takes the service command mode (racklist's cmdkeys) says so when it
-  // loads ({ type: 'lilak:cmd-ready' }); the mark sits on its frame. A service that never
-  // says it is skipped: Esc goes straight to the sidebar's mode, so the keys are never
-  // sent somewhere that does nothing with them (#40).
-  const cmdReady = () => !!frameRef.current?.__cmdOk
-  const svcAfterOpen = useRef(0)                       // a service opened from the keys: its mode once it is ready
-  const enterSvcRef = useRef(() => {})
-  useEffect(() => {
-    const on = (e) => {
-      if (e.origin !== window.location.origin || e.data?.type !== 'lilak:cmd-ready') return
-      const f = [...document.querySelectorAll('iframe')].find((x) => x.contentWindow === e.source)
-      if (!f) return
-      f.__cmdOk = true
-      if (f === frameRef.current && Date.now() - svcAfterOpen.current < 8000) { svcAfterOpen.current = 0; enterSvcRef.current() }
-    }
-    window.addEventListener('message', on)
-    return () => window.removeEventListener('message', on)
-  }, [])
   // A framed page that is busy (note recording: `lilak:busy`) is kept alive,
   // hidden, while another is looked at — a new frame would end what it is
   // doing — and its card says so. { [frame src]: service name }.
@@ -581,9 +563,9 @@ export default function SidebarPortal({
   //
   //   `  (₩ on a Korean layout)  fold the bar / bring it back — the ONLY key
   //                              that does; command mode leaves the width alone
-  //   Esc                        command mode on — and off again
-  //   1..9 · 0                  while it is on: a card, or the account
-  //   Enter                      while it is on: the chat (PortalChat); Esc closes it
+  //   Esc                        command mode on (only on: i or a click leaves it)
+  //   1..4 · 0                   while it is on: a recent service, or the account
+  //   Space                      while it is on: the chat (PortalChat)
   //
   // `\` is left alone: elog's drawer already has it.
   const foldKey = useRef(null)
@@ -655,7 +637,7 @@ export default function SidebarPortal({
   useEffect(() => {
     const el = mainRef.current
     if (!el) return
-    const at = () => setPcLeft(Math.round(el.getBoundingClientRect().left) + 8)
+    const at = () => setPcLeft(Math.round(el.getBoundingClientRect().left))   // against the sidebar, no gap
     at()
     const ro = new ResizeObserver(at)
     ro.observe(el)
@@ -674,17 +656,11 @@ export default function SidebarPortal({
   }, [fly])
   const offRef = useRef(() => {})
   // ── command mode (the user's note "명령모드") ──────────────────────────────
-  // Esc once: the SERVICE's command mode (the page in the panel takes the keys;
-  // told by `lilak:cmd`). Esc again, or `: the SIDEBAR's — vi keys move a
-  // highlight (j/k, gg/G; l into the settings menu, h back), Enter opens it,
-  // Space opens the chat, 1-4 the services opened last, t theme, u folds
-  // every group, 0 the account. ` again folds the bar and leaves.
-  const [svcCmd, setSvcCmd] = useState(false)
-  const svcCmdRef = useRef(false)
-  svcCmdRef.current = svcCmd
-  const tellCmd = useCallback((on) => {
-    try { frameRef.current?.contentWindow?.postMessage({ type: 'lilak:cmd', on }, window.location.origin) } catch { /* gone */ }
-  }, [])
+  // ONE mode, the portal's (2026-12-13: the service's own, racklist cmdkeys, is no longer turned on).
+  // Esc, from anywhere — the bar, the service in the panel, a field — goes into it; Esc again does
+  // nothing more (no toggling back). i or a click leaves it. While on, vi keys move a highlight
+  // (j/k, gg/G; l into the settings menu, h back), Enter opens it, Space opens the chat, 1-4 the
+  // services opened last, t theme, u folds every group, 0 the account, s a capture.
   const at = useRef({ zone: 'side', key: '', i: 0 })   // the highlight: a card (side) or a menu item (menu)
   const gPending = useRef(0)                           // the first g of gg
   const sideItems = () => [...(sideRef.current?.querySelectorAll('.pl-card[data-key]') || [])].filter((n) => n.offsetParent)
@@ -696,41 +672,52 @@ export default function SidebarPortal({
     const n = a.zone === 'menu' ? menuItems()[a.i] : a.zone === 'fly' ? flyItems()[a.i] : sideItems().find((x) => x.dataset.key === a.key)
     if (n) { n.classList.add('cmd-at'); n.scrollIntoView?.({ block: 'nearest' }) }
   }
-  // The bar's fold as it was before either command mode: going back to the
-  // service puts it back, whatever ` did to it in between.
+  // The bar's fold as it was before command mode: leaving it (i) puts it back,
+  // whatever ` did to it in between.
   const cmdRef = useRef(false)
   cmdRef.current = cmd
   const miniNow = useRef(mini)
   miniNow.current = mini
   const foldBase = useRef(null)
-  // Only a ` pressed inside a mode is undone: Esc alone never opens or folds the
-  // bar (a fold read while the pointer peeked had the bar open and stuck it open).
-  const markFold = () => { if (!cmdRef.current && !svcCmdRef.current) foldBase.current = null }
+  // Going in leaves the bar as it is (opening it was tried 2026-12-14 and dropped): only a ` pressed
+  // inside the mode is undone on the way out (the effect below).
+  const openForCmd = () => { if (!cmdRef.current) foldBase.current = null }
+  const byMouse = useRef(false)
   const setFold = (m) => { endPeek(); setPinned(!m); setMini(m) }
   const restoreFold = () => { const b = foldBase.current; foldBase.current = null; if (b != null && b !== miniNow.current) setFold(b) }
   const enterCmd = useCallback(() => {
-    markFold()
+    openForCmd()
     const nodes = sideItems()
     setCmdKeys(nodes.map((n) => n.dataset.key))
     // Start on the card in the panel, else the first.
     const here = nodes.find((n) => n.classList.contains('on')) || nodes[0]
     at.current = { zone: 'side', key: here?.dataset.key || '', i: 0 }
-    if (svcCmdRef.current) { setSvcCmd(false); tellCmd(false) }
     setCmd(true)
     // Take the focus back from the service, or the next key goes to it again.
     try { window.focus(); sideRef.current?.focus({ preventScroll: true }) } catch { /* no focus */ }
-  }, [tellCmd])   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (cmd) paint(); else document.querySelectorAll('.cmd-at').forEach((n) => n.classList.remove('cmd-at')) })
-  const leaveCmd = () => { setCmd(false) }
-  const enterSvcCmd = () => {
-    if (cmdRef.current) restoreFold()     // back from the sidebar's mode: the bar as it was
-    else markFold()
-    setCmd(false); setSvcCmd(true); tellCmd(true)
-    try { frameRef.current?.focus(); frameRef.current?.contentWindow?.focus() } catch { /* gone */ }
+  // Out of command mode: the bar folds back as it was. Left by a click, only once the press is
+  // over, so the card pressed is still under the pointer when the click lands.
+  useEffect(() => {
+    if (cmd) return
+    // The press may be inside a service's frame, whose mouseup never reaches this window: a short
+    // timer folds it then (whichever comes first; the second finds nothing to restore).
+    if (byMouse.current) {
+      byMouse.current = false
+      const go = () => setTimeout(restoreFold, 0)
+      window.addEventListener('mouseup', go, { once: true })
+      setTimeout(() => { window.removeEventListener('mouseup', go); restoreFold() }, 600)
+    }
+    else restoreFold()
+  }, [cmd])   // eslint-disable-line react-hooks/exhaustive-deps
+  // Space / ⌘J fold the bar for the chat themselves: the fold to restore is dropped, its pin put back.
+  const forChat = () => { const b = foldBase.current; foldBase.current = null; if (b != null) setPinned(!b); setCmd(false); endPeek(); setMini(true) }
+  // Out of command mode into the service in the panel (i, or a service opened from the keys).
+  const toService = () => {
+    setCmd(false)
+    try { frameRef.current?.focus(); frameRef.current?.contentWindow?.focus() } catch { /* none, or external */ }
   }
-  enterSvcRef.current = enterSvcCmd
-  // Opened from the keys: the service's own mode if it has one (now, or when it says it is ready).
-  const svcAfter = () => { if (frameRef.current && cmdReady()) enterSvcCmd(); else svcAfterOpen.current = Date.now() }
   // The services opened last, newest first: what 1-4 press. A recent entry is a
   // card key, or svc/proj of a service drawn as one card.
   const recentOpen = (n) => openKey((recent || [])[n])
@@ -765,6 +752,15 @@ export default function SidebarPortal({
     return c ? cardKey(c) : ''
   }
   foldKey.current = (e) => {
+    // ⌘J / Ctrl+J, anywhere (a field, a service's frame): straight into the chat's writing bar.
+    // By the key's place (KeyJ), so it works on a Korean layout (ㅓ) too.
+    if (chatKey(e)) {
+      e.preventDefault()
+      forChat()
+      setChatOpen(true)
+      window.dispatchEvent(new Event('lilak:chat-focus'))
+      return
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const el = (e.target?.ownerDocument || document).activeElement
     const tag = (el?.tagName || '').toUpperCase()
@@ -776,45 +772,38 @@ export default function SidebarPortal({
       // Escape out of a field is the whole point of Escape: the field lets go,
       // and the keys mean the bar again.
       if (typing) { try { el.blur() } catch { /* gone already */ } }
-      if (chatRef.current) { setChatOpen(false); return }   // Esc closes the chat first
-      // An open group (#55) closes next; in command mode the keys go back to its card.
-      if (fly && !manageRef.current) {
+      // The chat closes (its own Esc peels its layers first), an open group (#55) too, and the keys
+      // go into command mode — never out of it: i or a click leaves (escPress).
+      const esc = escPress({ cmd, chat: chatRef.current, fly, managing: manageRef.current })
+      if (esc.closeChat) setChatOpen(false)
+      if (esc.closeFly) {
         setFly(null)
         if (cmd && at.current.zone === 'fly') { at.current = { zone: 'side', key: at.current.key, i: 0 }; setTimeout(paint, 0) }
-        return
       }
-      // From the sidebar's mode Esc goes back to the service's (or out, with none).
-      if (cmd) { if (frameRef.current && view === 'service' && cmdReady()) enterSvcCmd(); else { leaveCmd(); restoreFold() } return }
-      // A service in the panel takes the first Esc; the second (or none) is the bar's.
-      if (frameRef.current && !svcCmdRef.current && view === 'service' && cmdReady()) { enterSvcCmd(); return }
-      enterCmd()
+      if (esc.enter) enterCmd()
       return
     }
     if (typing) return
     if (e.key === '`' || e.key === '₩') {
       if (manageRef.current) return               // managing holds the bar open
       e.preventDefault()
-      // In either command mode (or none): fold the bar if it is open, open it if
-      // folded. The mode stays; going back to the service restores the fold.
-      if ((cmd || svcCmdRef.current) && foldBase.current == null) foldBase.current = peek.current ? true : miniNow.current
+      // In command mode (or not): fold the bar if it is open, open it if folded.
+      // The mode stays; leaving it (i) restores the fold.
+      if (cmd && foldBase.current == null) foldBase.current = peek.current ? true : miniNow.current
       setFold(!miniNow.current)
       if (cmd) setTimeout(paint, 0)
       return
     }
-    // i (vi's insert): out of either command mode, the bar as it was.
-    if (e.key === 'i' && (cmd || svcCmdRef.current)) {
+    // i (vi's insert): out of command mode, into the service, the bar as it was.
+    if (e.key === 'i' && cmd) {
       e.preventDefault()
-      setCmd(false); setSvcCmd(false); tellCmd(false)
-      restoreFold()
-      try { frameRef.current?.focus() } catch { /* none */ }
+      toService()
       return
     }
-    // Space: the chat, from either command mode.
-    if (e.key === ' ' && (cmd || svcCmdRef.current)) {
+    // Space: the chat, from command mode.
+    if (e.key === ' ' && cmd) {
       e.preventDefault()
-      setCmd(false); setSvcCmd(false); tellCmd(false)
-      endPeek()
-      setMini(true)
+      forChat()
       setChatOpen(true)
       return
     }
@@ -863,10 +852,9 @@ export default function SidebarPortal({
       const n = list[idx]
       if (!n) return
       if (a.zone === 'menu') { n.click(); setTimeout(paint, 0); return }   // the menu stays: pick, look, pick again
-      setCmd(false)
       ;(n.querySelector('.pl-row') || n).click()
-      // A service opened from here comes up in its own command mode.
-      setTimeout(svcAfter, 0)
+      // A service opened from here takes the keys (one command mode: the portal's).
+      setTimeout(toService, 0)
       return
     }
     if (k === 't') {
@@ -879,8 +867,9 @@ export default function SidebarPortal({
     // s: a screen capture into this account's Screen captures (the inbox page), said in a short notice.
     if (k === 's') {
       e.preventDefault()
-      setShot({ tone: 'wait' })
-      captureShot().then((r) => setShot(r.ok ? { tone: 'ok', name: r.name } : { tone: 'bad', key: r.key }))
+      // No "taking…" notice first: it would be in the picture (2026-12-14). Only the result is said.
+      shotTop.current = false
+      captureShot().then(shotDone)
       return
     }
     if (k === 'u') { e.preventDefault(); setFly(null); setOpenSvcs(new Set()); setTimeout(paint, 0); return }
@@ -900,7 +889,7 @@ export default function SidebarPortal({
     }
     if (/^[1-4]$/.test(k)) {
       e.preventDefault()
-      if (recentOpen(Number(k) - 1)) { setCmd(false); setTimeout(svcAfter, 0) }
+      if (recentOpen(Number(k) - 1)) setTimeout(toService, 0)
     }
   }
   // ⌘R / Ctrl+R with the portal focused reloads the service in the panel,
@@ -936,7 +925,8 @@ export default function SidebarPortal({
     window.addEventListener('keydown', on)
     // A click is you pointing at what you want; the keys are not needed for it.
     const off = (e) => {
-      setCmd(false); if (svcCmdRef.current) { setSvcCmd(false); tellCmd(false) }
+      if (cmdRef.current) byMouse.current = true
+      setCmd(false)
       // A press outside the open group (and its card) closes it; managing keeps it.
       if (!manageRef.current && !e?.target?.closest?.('.pl-fly, .pl-gcard')) setFly(null)
     }
@@ -1544,9 +1534,34 @@ export default function SidebarPortal({
     fold()                                       // a wall wants the width
   }
 
+  // The chat's /capture /live /prev /home. '' done, else the dictionary key of why not.
+  const chatGoTo = (c, byIcon) => {
+    if (c === 'capture') {
+      shotTop.current = !!byIcon                 // from the logo row's button: the notice goes up there, by the bar
+      // The chat closes first, so the picture is of the page, not of the chat over it.
+      setChatOpen(false)
+      setTimeout(() => captureShot().then(shotDone), 300)
+      return ''
+    }
+    if (c === 'live') { enterLive(); return '' }
+    if (c === 'home') { openSettings('home'); return '' }
+    const b = backOf(0)
+    return b.k && openKey(b.k) ? '' : 'pc_cmd_noprev'
+  }
+
   const selSvc = cardAt(cards, sel)
   // Command-mode s (captureShot): the notice it leaves, gone by itself after a while.
   const [shot, setShot] = useState(null)
+  // Taken: the screen blinks once, faintly, as a camera would (2026-12-14); a new key replays it.
+  const [flash, setFlash] = useState(0)
+  const shotTop = useRef(false)
+  function shotDone(r) {
+    // Gone by a timer, not animationend: a hidden tab pauses the animation and would keep the white layer.
+    if (r.ok) { setFlash((n) => n + 1); setTimeout(() => setFlash(0), 400) }
+    // Up top, it stands just right of whatever bar is out now (the panel's left edge, measured then).
+    const left = shotTop.current ? Math.round(mainRef.current?.getBoundingClientRect().left || 72) + 8 : null
+    setShot({ ...(r.ok ? { tone: 'ok', name: r.name } : { tone: 'bad', key: r.key }), left })
+  }
   useEffect(() => {
     if (!shot || shot.tone === 'wait') return undefined
     const t = setTimeout(() => setShot(null), 8000)
@@ -2026,7 +2041,7 @@ export default function SidebarPortal({
 
   return (
     <div className={`pl-root${mini ? ' mini' : ''}${view === 'settings' ? ' settings' : ''}`
-      + `${manage ? ' managing' : ''}${cmd ? ' cmd' : ''}${svcCmd && view === 'service' ? ' svc-cmd' : ''}${neonDark ? ' neon-dark' : ''}${neonPick === 'dark' ? ' theme-dark' : ''}${vimOn && view === 'service' ? ' vim' : ''}`}>
+      + `${manage ? ' managing' : ''}${cmd ? ' cmd' : ''}${neonDark ? ' neon-dark' : ''}${neonPick === 'dark' ? ' theme-dark' : ''}${vimOn && view === 'service' ? ' vim' : ''}`}>
       <aside className="pl-side" ref={sideRef} tabIndex={-1}
         onMouseEnter={onSideEnter} onMouseLeave={onSideLeave} onMouseDown={endPeek}>
         <div className="pl-brand">
@@ -2043,6 +2058,11 @@ export default function SidebarPortal({
             </span>
           </button>
           <span style={{ flex: 1 }} />
+          {/* A picture of the page (as /capture and command-mode s), into Inbox → Screen captures. */}
+          <button type="button" className="pl-fold" title={tr('p_cap_button')} aria-label={tr('p_cap_button')}
+            onClick={() => chatGoTo('capture', true)}>
+            <Icon name="camera" size={14} color="var(--dock-text-secondary)" />
+          </button>
           {/* Bright/dark for NEON's pages and the rack services: the account's. */}
           <button type="button" className="pl-fold"
             title={neonPick === 'dark' ? 'Bright' : 'Dark'}
@@ -2485,7 +2505,6 @@ export default function SidebarPortal({
                 // Same origin all the way down: the service's own inner frames (a PDF
                 // viewer, a preview) pass their keys on too, so Esc works from them.
                 hookKeys(e.target)
-                if (f === shownFrame && svcCmdRef.current) tellCmd(true)
                 // A fresh load with nothing else focused: the keyboard goes to the
                 // service, so its own keys (Scope's Space = next event) work at once.
                 const idle = !document.activeElement || document.activeElement === document.body
@@ -2495,16 +2514,17 @@ export default function SidebarPortal({
         </div>
       </main>
       {ctxMenu()}
+      {flash > 0 && <div key={flash} className="pl-flash" aria-hidden />}
       {shot && (
-        <div className={`pl-shot ${shot.tone}`} role="status">
+        <div className={`pl-shot ${shot.tone}${shot.left != null ? ' top' : ''}`} role="status" style={shot.left != null ? { left: shot.left } : undefined}>
           <span>{shot.tone === 'wait' ? tr('p_cap_shot_wait') : shot.tone === 'ok' ? tr('p_cap_shot_ok', shot.name) : tr(shot.key)}</span>
           {shot.tone === 'ok' && <button type="button" onClick={() => { setShot(null); viaButton.current = true; openSettings('inbox') }}>{tr('p_cap_shot_see')}</button>}
         </div>
       )}
       {!signedOut && user && (
         <div style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
-          <PortalChat open={chatOpen} onClose={() => setChatOpen(false)} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
-            cards={cards || []} onVim={sendVim} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
+          <PortalChat open={chatOpen} onClose={(why) => { setChatOpen(false); if (why === 'esc') enterCmd() }} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
+            cards={cards || []} onVim={sendVim} onGo={chatGoTo} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
         </div>
       )}
     </div>

@@ -956,14 +956,10 @@
 .pl-card.cmd-at > .pl-row, .pl-c2.cmd-at {
   box-shadow: inset 0 0 0 2px var(--dock-info-text); background: var(--dock-info-bg) !important; color: var(--dock-text-primary);
 }
-/* The bar (sidebar's mode) or the panel (service's mode) is ringed while its keys are on. */
-.pl-root.cmd .pl-side, .pl-root.cmd .pl-bar2, .pl-root.cmd .pl-fly { box-shadow: inset 0 0 0 2px var(--dock-info-text); }
-.pl-root.svc-cmd .pl-main { box-shadow: inset 0 0 0 2px var(--dock-warning-text, #d97706); }
-/* Which command mode is on, told by the lilak mark alone (no words over the page):
-   blue = the sidebar's, amber = the service's. */
+/* No ring round the bar in command mode (2026-12-14): the card the keys point at is ringed, the mark turns blue, the bar stands open. */
+/* Command mode on, told by the lilak mark alone (no words over the page): blue. */
 .pl-mark { transition: color .15s; }
 .pl-root.cmd .pl-mark { color: var(--dock-border-focus); }
-.pl-root.svc-cmd .pl-mark { color: var(--dock-warning-text, #d97706); }
 .pl-badge.pl-issues { background: #7c3aed; }   /* issues: violet, apart from the inbox's red */
 
 /* vim on in the service in view (the note's editor): the bars step back, the page is where the keys go. */
@@ -1084,7 +1080,8 @@
 .pl-av.look-plain, .pl-gtile > i.look-plain { background: var(--mark); }
 /* A special card with nothing to point at yet (Previous before a second service was opened). */
 .pl-card.idle .pl-row { opacity: .5; }
-.pl-row .pl-txt .pl-sub { display: block; font-size: var(--fs-small); color: var(--dock-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where Previous / Two back would go: on the name's own line, so the card stays as tall as every other (2026-12-13). */
+.pl-row .pl-txt .pl-sub { font-family: inherit; color: var(--dock-text-muted); }
 
 /* A service group's panel (Service groups screen): its own plate, so the groups stand apart from the
    page's other panels (Make a group from a template …), which keep the manager page's navy. */
@@ -1142,6 +1139,13 @@
 /* Command-mode s: the notice a screen capture leaves (SidebarPortal, captureShot.js). */
 .pl-shot { position: fixed; right: 16px; bottom: 16px; z-index: 900; display: flex; align-items: center; gap: 10px; max-width: min(520px, calc(100vw - 32px));
   padding: 8px 12px; border: 1px solid var(--dock-border-default); background: var(--dock-surface); color: var(--dock-text-primary); font-size: var(--fs-small); box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); }
+/* Taken with the logo row's camera: up top, beside the bar (left set from the panel's edge). */
+.pl-shot.top { top: 8px; right: auto; bottom: auto; }
 .pl-shot.ok { border-color: var(--dock-success-text); }
 .pl-shot.bad { border-color: var(--dock-danger-text); color: var(--dock-danger-text); }
 .pl-shot button { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--dock-border-default); background: var(--dock-surface-2); color: var(--dock-text-link); font: inherit; cursor: pointer; }
+
+/* A capture taken: one faint white blink over everything (SidebarPortal shotDone). */
+.pl-flash { position: fixed; inset: 0; z-index: 200; background: #fff; pointer-events: none; animation: pl-flash .35s ease-out forwards; }
+@keyframes pl-flash { from { opacity: .35; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .pl-flash { animation-duration: .01s; } }

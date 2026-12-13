@@ -14,6 +14,11 @@ export const CMDS = [
   { name: 'room', more: true, alias: ['방', 'ㅂ'] },
   { name: 'open', more: true, alias: ['열기', 'ㅇㄱ'] },
   { name: 'vim', opts: ['on', 'off'], alias: ['빔', 'ㅂㅇ'] },
+  // Moves of the portal itself (2026-12-14): a picture of the page, the live wall, the service before, Home.
+  { name: 'capture', alias: ['캡쳐', '캡처', 'ㅋㅊ'] },
+  { name: 'live', alias: ['라이브', 'ㄹㅇㅂ'] },
+  { name: 'prev', alias: ['직전', 'ㅈㅈ', '-1'] },
+  { name: 'home', alias: ['홈', 'ㅎ'] },
   { name: 'help', alias: ['도움', 'ㄷㅇ'] },
 ]
 /** What `/vim [on|off]` sends the service in view (`{ lilakVim }`): true, false, or 'toggle'; null for a bad word. */

@@ -68,8 +68,8 @@ export const moveInSets = (sets, [svc, proj], to) => {
   return { sets: out, pushed }
 }
 
-/** How long the pointer rests on the folded bar before it opens for a look (#57: 1 s felt slow). */
-export const PEEK_MS = 350
+/** How long the pointer rests on the folded bar before it opens for a look (#57: 1 s felt slow; 0.35 s too eager, 0.6 s from 2026-12-14). */
+export const PEEK_MS = 600
 
 /** #47: Home's list / group switch is Home's own (the sidebar's group mode is not changed by it),
  *  remembered in this browser. `store` is localStorage (or a stand-in); `fallback` when none is kept. */
@@ -83,3 +83,11 @@ export const writeHomeView = (store, v) => { try { store?.setItem(HOME_VIEW_KEY,
  *  (`made`: `svc/proj`) and the services it joined (`joined`: names). Their lists must be read again,
  *  or the new set counts none of its projects until the page reloads. */
 export const servicesTouched = (r) => [...new Set([...(r?.joined || []), ...(r?.made || []).map((k) => String(k).split('/')[0])])]
+
+/** What one Esc does in the portal (2026-12-13: one command mode, the portal's). It closes the chat
+ *  and an open group (not while managing), and goes INTO command mode — never out of it: i or a
+ *  click leaves. `{ cmd, chat, fly, managing }` → `{ closeChat, closeFly, enter }`. */
+/** ⌘J / Ctrl+J (KeyJ: the place, so ㅓ on a Korean layout counts): open the chat and write. */
+export const chatKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyJ'
+
+export const escPress = ({ cmd, chat, fly, managing }) => ({ closeChat: !!chat, closeFly: !!fly && !managing, enter: !cmd })

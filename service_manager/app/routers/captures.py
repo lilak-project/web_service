@@ -1,14 +1,15 @@
-"""Screen captures: a picture of the whole screen sent from this account's computer (the /capture
-command: `screencapture -x`, then curl with an MCP token) and read in the inbox's Captures panel.
+"""Screen captures: the portal's command-mode `s` takes a picture of the browser window the portal is
+in, and the inbox's Screen captures panel shows them.
 
 A capture can show anything that was on the screen, secrets included, so each is its owner's alone:
 kept under DATA_ROOT/_captures/<account id>/ (not _portal), listed, shown and deleted only for the
-account that sent it. Signed-in portal sessions and this account's write MCP tokens may send.
+account that took it. Only a signed-in portal page may send, read or delete one (no MCP token).
 
-POST /api/captures/shot (the portal's command-mode `s`) takes the shot on the server itself with
-`screencapture -x` — only for a signed-in page on the machine the portal runs on (auth.is_local), so
-nobody elsewhere can photograph that machine's screen. Anywhere else it answers 501 and the page
-asks the browser for one frame of a screen the person picks (getDisplayMedia), then POSTs that.
+POST /api/captures/shot takes the shot on the server itself: the browser window nearest the front
+(`screencapture -x -o -l<window id>`, app/front_window.js) — only for a page on the machine the portal
+runs on (auth.is_local), so nobody elsewhere can photograph that machine's screen. Anywhere else it
+answers 501 and the page asks the browser for one frame (getDisplayMedia, this tab offered first),
+then POSTs it to /api/captures.
 """
 import re
 import shutil
@@ -16,38 +17,19 @@ import subprocess
 import tempfile
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session
 
-from .. import config, mcp_tokens, models, security
+from .. import config, models
 from .auth import is_local
-from ..db import get_db
-from ..deps import _portal_user
+from ..deps import require_portal_user
 
 router = APIRouter()
 
 MAX_BYTES = 20 * 1024 * 1024
 KINDS = {b"\x89PNG\r\n\x1a\n": ".png", b"\xff\xd8\xff": ".jpg"}
 NAME = re.compile(r"^[A-Za-z0-9가-힣][A-Za-z0-9가-힣._ -]{0,99}\.(png|jpg|jpeg)$", re.IGNORECASE)
-
-
-def _who(authorization: Optional[str] = Header(default=None), db: Session = Depends(get_db)) -> models.User:
-    """The signed-in account, or the owner of a write MCP token (the /capture command's curl)."""
-    token = security.bearer(authorization)
-    if token and not (security.decode_access_token(token) or {}).get("portal"):
-        found = mcp_tokens.owner_of(db, token)
-        if not found or not found[0].can_write:
-            raise HTTPException(401, "로그인이 필요합니다.")
-        return found[1]
-    return _portal_user(authorization, db, delegated=False)
-
-
-def _portal_user_dep(authorization: Optional[str] = Header(default=None), db: Session = Depends(get_db)) -> models.User:
-    """A signed-in page only (no MCP token): the shot is taken where the portal runs."""
-    return _portal_user(authorization, db, delegated=False)
 
 
 def _dir(user: models.User) -> Path:
@@ -77,7 +59,7 @@ def listing(user: models.User) -> list[dict]:
 
 
 @router.post("/api/captures")
-async def upload(request: Request, name: str = "", user: models.User = Depends(_who)) -> dict:
+async def upload(request: Request, name: str = "", user: models.User = Depends(require_portal_user)) -> dict:
     """The body is the picture itself (PNG or JPEG, at most 20 MB). `name` is optional; a taken one gets -2, -3…"""
     if int(request.headers.get("content-length") or 0) > MAX_BYTES:
         raise HTTPException(413, "캡처는 20 MB까지입니다.")
@@ -106,14 +88,22 @@ def _save(user: models.User, raw: bytes, name: str, ext: str) -> dict:
 
 
 @router.post("/api/captures/shot")
-def shot(request: Request, user: models.User = Depends(_portal_user_dep)) -> dict:
-    """The whole screen of the machine the portal runs on, for a page open on that machine."""
+def shot(request: Request, top: int = 0, user: models.User = Depends(require_portal_user)) -> dict:
+    """The browser window the portal is open in (the one nearest the front, app/front_window.js), on the
+    machine the portal runs on, for a page open on that machine. Not the whole screen. `top`: the page's
+    own toolbar height (outerHeight - innerHeight, points); given, only the page below it is taken."""
     tool = shutil.which("screencapture")
-    if not tool or not is_local(request):
+    if not tool or not shutil.which("osascript") or not is_local(request):
         raise HTTPException(501, "이 포털은 화면을 직접 찍지 않습니다.")
+    win, box = front_browser_window(bounds=True)
+    if not win:
+        raise HTTPException(409, "no-browser")
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "shot.png"
-        r = subprocess.run([tool, "-x", "-t", "png", str(f)], capture_output=True, text=True, timeout=20)
+        # ponytail: the page is assumed to fill the window below its toolbar (a docked devtools panel is taken too).
+        x, y, w, h = box or (0, 0, 0, 0)
+        where = [f"-R{x},{y + top},{w},{h - top}"] if box and 0 < top < h - 50 else ["-o", f"-l{win}"]
+        r = subprocess.run([tool, "-x", "-t", "png", *where, str(f)], capture_output=True, text=True, timeout=20)
         raw = f.read_bytes() if r.returncode == 0 and f.is_file() else b""
     if not raw.startswith(b"\x89PNG"):
         # The portal's process lacks macOS Screen Recording ("could not create image from display").
@@ -121,18 +111,39 @@ def shot(request: Request, user: models.User = Depends(_portal_user_dep)) -> dic
     return _save(user, raw, "", ".png")
 
 
+FRONT = Path(__file__).resolve().parent.parent / "front_window.js"
+
+
+def front_browser_window(bounds: bool = False):
+    """The id of the browser window nearest the front, "" when no browser window is on screen.
+    bounds=True: (id, (x, y, w, h) in points or None)."""
+    try:
+        out = subprocess.run(["osascript", "-l", "JavaScript", str(FRONT)], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    parts = out.split()
+    wid = parts[0] if parts and parts[0].isdigit() else ""
+    if not bounds:
+        return wid
+    try:
+        box = tuple(int(float(v)) for v in parts[1].split(","))
+    except (IndexError, ValueError):
+        box = None
+    return wid, (box if box and len(box) == 4 else None)
+
+
 @router.get("/api/captures")
-def captures(user: models.User = Depends(_who)) -> list[dict]:
+def captures(user: models.User = Depends(require_portal_user)) -> list[dict]:
     """This account's captures, newest first: {name, size, at, path}."""
     return listing(user)
 
 
 @router.get("/api/captures/{name}")
-def one(name: str, user: models.User = Depends(_who)):
+def one(name: str, user: models.User = Depends(require_portal_user)):
     return FileResponse(_path(user, name), headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/api/captures/{name}")
-def remove(name: str, user: models.User = Depends(_who)) -> dict:
+def remove(name: str, user: models.User = Depends(require_portal_user)) -> dict:
     _path(user, name).unlink()
     return {"ok": True}

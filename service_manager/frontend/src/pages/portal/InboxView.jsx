@@ -525,7 +525,7 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
             : ready && <Row className="empty">{tr('p_ib_decided_none')}</Row>}
         </Panel>
       )}
-      {/* The screen captures this account sent (/capture): its own, nobody else's. */}
+      {/* The captures this account took (command-mode s): its own, nobody else's. */}
       {decided && <Captures />}
       {/* Who sends here, last: it is looked up now and then, the candidates are what the page is for. */}
       {decided && <Senders only={only} onOnly={setOnly} stamp={all.items.length + all.done.length} isManager={isManager} />}

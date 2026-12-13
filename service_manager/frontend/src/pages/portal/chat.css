@@ -9,13 +9,13 @@
   font-size: var(--fs-medium); color: var(--dock-text-primary);
 }
 .pc-wrap.pc-at-hj { left: var(--pc-left, 72px); bottom: 10px; }
-.pc-wrap.pc-at-lj { right: 16px; bottom: 10px; flex-direction: row-reverse; }
+.pc-wrap.pc-at-lj { left: var(--pc-left, 72px); bottom: 10px; }   /* against the sidebar too (2026-12-13) */
 .pc-wrap.pc-at-hk { left: var(--pc-left, 72px); top: 10px; align-items: flex-start; }
-.pc-wrap.pc-at-lk { right: 16px; top: 10px; flex-direction: row-reverse; align-items: flex-start; }
-/* `/size`: s m l — wider strips, larger type (each step ~1.4× wider). The width is capped to the
+.pc-wrap.pc-at-lk { left: var(--pc-left, 72px); top: 10px; align-items: flex-start; }
+/* `/size`: s m l — larger boxes and type (the width stays 640px). The width is capped to the
    screen in .pc-root, so l never runs off a phone. */
-.pc-wrap.pc-size-s { --pc-w: 460px; font-size: var(--fs-small); }
-.pc-wrap.pc-size-l { --pc-w: 880px; font-size: var(--fs-large); }
+.pc-wrap.pc-size-s { font-size: var(--fs-small); }   /* one width for every size (2026-12-14): size is the boxes and type */
+.pc-wrap.pc-size-l { font-size: var(--fs-large); }
 .pc-root {
   width: min(var(--pc-w), calc(100vw - var(--pc-left, 72px) - 16px));
   display: flex; flex-direction: column; gap: 6px; pointer-events: none;
@@ -27,6 +27,21 @@
 /* The strips' outline: a step darker than the kit's strong border, so a strip
    holds its shape over any page underneath. */
 .pc-root { --pc-edge: color-mix(in srgb, var(--dock-border-strong) 55%, var(--dock-text-secondary)); }
+/* One box's height — a sidebar service card's (44px) — for every message box, the writing bar and its
+   tiles (2026-12-13). A message box's kind cell is that wide: a square, growing only in height with the
+   text, the icon kept in its middle. The type is sized to the box. */
+.pc-wrap { --pc-box-h: 44px; --pc-fs: var(--fs-large); }
+/* Small and large change the boxes too (2026-12-14): a box's height (so its square and the tiles), its type,
+   and the icon in the square — s 36px / 13px, m 44px / 16px, l 56px / 22px. */
+.pc-wrap.pc-size-s { --pc-box-h: 36px; --pc-fs: var(--fs-body); --pc-fs-sm: var(--fs-small); }
+.pc-wrap.pc-size-l { --pc-box-h: 56px; --pc-fs: var(--fs-title); --pc-fs-sm: var(--fs-xlarge); }
+.pc-size-s .pc-kind > :not(.pc-thumb), .pc-size-s .pc-tile svg, .pc-size-s .pc-tools svg { transform: scale(.8); }
+.pc-size-l .pc-kind > :not(.pc-thumb), .pc-size-l .pc-tile svg, .pc-size-l .pc-tools svg { transform: scale(1.3); }
+.pc-wrap { --pc-fs-sm: var(--fs-medium); }
+/* A message past four lines shows four; ⋯ opens the whole of it where it stands, a step smaller (scrolling if taller than the room). */
+.pc-clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.pc-line.pc-whole { font-size: var(--pc-fs-sm); align-items: stretch; }
+.pc-whole .pc-text { display: block; max-height: calc(var(--pc-h, 62vh) - 110px); overflow-y: auto; }   /* the rest of the room keeps its newest lines in view */
 .pc-list {
   max-height: var(--pc-h, 62vh); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 5px;
   pointer-events: none; padding: 2px;
@@ -36,23 +51,29 @@
 /* One message, one strip: the author's colour down the left edge, their icon and
    name in it, the text, and the time at the right end. */
 .pc-line {
-  display: flex; align-items: baseline; gap: 6px; padding: 3px 8px 3px 7px;
-  background: var(--dock-surface); border: 1px solid var(--pc-edge);
-  border-left: 3px solid var(--pc-col, var(--dock-border-strong));
-  box-shadow: 0 2px 8px rgba(15, 23, 42, .12); pointer-events: auto;
+  position: relative; display: flex; align-items: stretch; min-height: var(--pc-box-h); font-size: var(--pc-fs);
+  background: var(--dock-surface); border: 1px solid var(--dock-border-strong); border-radius: var(--radius-lg, 5px);
+  overflow: hidden; box-shadow: 0 2px 8px rgba(15, 23, 42, .12); pointer-events: auto;
 }
-.pc-line > .pc-av, .pc-line > span:first-child { align-self: center; flex: none; }
+.pc-line.pc-issue { cursor: pointer; }
+/* The kind cell: the sender's icon, an issue's mark …, in the middle of a square that grows with the box. */
+.pc-kind { flex: none; width: calc(var(--pc-box-h) - 2px); display: flex; align-items: center; justify-content: center;
+  border-right: 1px solid var(--dock-border-default); background: var(--dock-surface-2); color: var(--pc-col, var(--dock-text-secondary)); }
+.pc-kind .pc-dot { width: 28px; height: 28px; }
+.pc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: max(4px, calc((var(--pc-box-h) - 2px - 1.4em) / 2)) 10px; }
 .pc-line.pc-empty { color: var(--dock-text-secondary); }
 .pc-name { flex: none; font-weight: 600; color: var(--pc-col, var(--dock-text-primary)); }
 .pc-body { flex: 1; min-width: 0; }
-.pc-side { flex: none; margin-left: auto; position: relative; align-self: flex-start; }
 .pc-time { font-family: var(--font-mono); font-size: var(--fs-tiny); color: var(--dock-text-muted); white-space: nowrap; }
-.pc-acts { position: absolute; inset: 0; display: none; align-items: center; justify-content: flex-end; gap: 5px; }
-.pc-line:hover .pc-acts { display: flex; }
-.pc-line:hover .pc-time { visibility: hidden; }
-.pc-acts button { display: inline-flex; }
-.pc-acts button, .pc-quote button { border: 0; background: none; padding: 0; cursor: pointer; color: var(--dock-text-muted); font: inherit; }
-.pc-acts button:hover { color: var(--dock-text-primary); }
+.pc-quote button { border: 0; background: none; padding: 0; cursor: pointer; color: var(--dock-text-muted); font: inherit; }
+/* A box and its tiles beside it. In the history the tiles' column is as wide as the bar's three, so
+   every box ends where the bar does; reply and delete show only while the pointer is on the row. */
+.pc-rl { display: flex; align-items: flex-start; gap: 6px; }
+.pc-rl > .pc-line { flex: 1; min-width: 0; }
+.pc-acts { flex: none; display: flex; gap: 6px; justify-content: flex-end; }
+.pc-list .pc-acts { width: calc(var(--pc-box-h) * 3 + 12px); }
+.pc-hov { visibility: hidden; }
+.pc-rl:hover .pc-hov, .pc-hov:focus-visible { visibility: visible; }
 .pc-text { white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
 .pc-at { color: var(--accent, #2563eb); font-weight: 600; }
 .pc-gone { color: var(--dock-text-muted); }
@@ -68,11 +89,10 @@
 .pc-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--pc-col); display: inline-flex; align-items: center; justify-content: center; }
 
 /* The input: the same strip, in my colour, a step heavier. */
-.pc-input {
-  position: relative; background: var(--dock-surface); border: 1px solid var(--pc-edge);
-  border-left: 3px solid var(--dock-text-primary);
-  box-shadow: 0 4px 16px rgba(15, 23, 42, .2); padding: 4px 8px 5px;
-}
+.pc-input { position: relative; display: flex; flex-direction: column; gap: 4px; }
+/* What opens over the bar (rooms, @names, /commands, settings, notices …) keeps a panel of its own. */
+.pc-input > :not(.pc-compose) { background: var(--dock-surface); border: 1px solid var(--pc-edge); padding: 4px 8px;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .2); margin: 0; }
 .pc-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
 .pc-room { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--dock-border-strong); background: var(--dock-surface-2);
   padding: 1px 6px; font: inherit; font-size: var(--fs-tiny); cursor: pointer; color: var(--dock-text-primary);
@@ -85,9 +105,43 @@
 .pc-rooms button.on { background: var(--dock-info-bg); color: var(--accent, #2563eb); }
 .pc-rooms .svc { color: var(--dock-text-muted); }
 .pc-atts { display: flex; flex-wrap: wrap; }
-.pc-row { display: flex; align-items: flex-end; gap: 4px; }
+/* Spotlight-like: the writing bar, and apart from it, tiles as tall as it. */
+.pc-compose { display: flex; align-items: flex-start; gap: 6px; }
+.pc-row { flex: 1; min-width: 0; display: flex; align-items: stretch; gap: 6px; min-height: var(--pc-box-h); padding: 0 12px 0 0; overflow: hidden;
+  background: var(--dock-surface); border: 1px solid var(--dock-border-strong); border-radius: var(--radius-lg, 5px);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, .2); }
 .pc-row textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: transparent; font: inherit;
-  color: var(--dock-text-primary); max-height: 120px; field-sizing: content; padding: 3px 0; }
+  font-size: var(--pc-fs); line-height: 1.4; color: var(--dock-text-primary); max-height: 200px; field-sizing: content; padding: calc((var(--pc-box-h) - 2px - 1.4em) / 2) 0 calc((var(--pc-box-h) - 2px - 1.4em) / 2) 4px; }
+.pc-row .pc-cmdtag { align-self: center; }
+.pc-tools { flex: none; display: flex; gap: 6px; }
+.pc-tile, .pc-tools > button { position: relative; flex: none; height: var(--pc-box-h); min-width: var(--pc-box-h); display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 0 10px; border: 1px solid var(--dock-border-strong); border-radius: 0; background: var(--dock-surface);
+  color: var(--dock-text-primary); font: inherit; font-size: var(--fs-body); cursor: pointer; box-shadow: 0 4px 16px rgba(15, 23, 42, .2); }
+.pc-tile:hover, .pc-tile.on, .pc-tools > button:hover, .pc-tools > button.on { background: var(--dock-surface-2); border-color: var(--dock-border-focus); }
+.pc-tools .pc-icon, .pc-acts .pc-tile { width: var(--pc-box-h); padding: 0; }
+.pc-tile:disabled { opacity: .5; cursor: default; }
+.pc-tn { position: absolute; bottom: 2px; right: 4px; font-size: var(--fs-tiny); font-weight: 700; color: var(--accent, #2563eb); }
+.pc-tools .pc-room { position: relative; max-width: 120px; }
+/* The attach tile's count; the room tile's dot (unread elsewhere) — both on the tile's corner. */
+.pc-badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
+  background: var(--accent, #2563eb); color: #fff; font-size: var(--fs-tiny); font-weight: 700; line-height: 18px; text-align: center; }
+.pc-tools .pc-dot2 { position: absolute; top: 5px; right: 5px; margin: 0; }
+/* A tile's list (files to send, rooms) in the history's place: the same cards, the last one adds. */
+.pc-panel { pointer-events: auto; overflow-y: auto; justify-content: flex-start; }
+.pc-panel > * { flex-shrink: 0; }   /* cards keep their height and the panel scrolls (they were squeezed to fit, the last ones cut) */
+.pc-pick { width: 100%; padding: 0; text-align: left; font: inherit; font-size: var(--pc-fs); color: var(--dock-text-primary); cursor: pointer; }
+.pc-pick:hover { background: var(--dock-surface-2); }
+.pc-pick.on { border-color: var(--dock-border-focus); }
+.pc-pick .pc-n { margin-left: auto; }
+.pc-glyph { font-family: var(--font-mono); font-size: var(--fs-xlarge); font-weight: 700; color: var(--dock-text-secondary); }
+.pc-cmdname { font-family: var(--font-mono); font-weight: 600; white-space: nowrap; }
+.pc-pick .svc { color: var(--dock-text-muted); }
+/* An attached picture in its square, pressed to open large; the settings' choices as tiles in the box. */
+.pc-thumb { width: 100%; height: calc(var(--pc-box-h) - 2px); object-fit: cover; cursor: zoom-in; display: block; }
+.pc-kind:has(.pc-thumb) { padding: 0; align-self: stretch; }
+.pc-opts { margin-left: auto; display: flex; gap: 6px; }
+.pc-opts .pc-tile { height: 34px; font-size: var(--fs-body); }
+.pc-size { color: var(--dock-text-muted); font-family: var(--font-mono); font-size: var(--fs-small); white-space: nowrap; }
 .pc-icon { border: 0; background: none; padding: 3px; cursor: pointer; color: var(--dock-text-secondary); }
 .pc-icon:hover { color: var(--dock-text-primary); }
 /* The grip the whole chat is dragged by. */
@@ -137,7 +191,7 @@
 .pc-tpanel .pc-bar .pc-room { margin-left: auto; }
 .pc-thread.on { font-weight: 600; }
 /* The viewer's own lines in the history: a /report sent, kept in this browser. */
-.pc-line.pc-local { --pc-col: var(--dock-text-muted); color: var(--dock-text-secondary); background: var(--dock-surface-2); align-items: center; }
+.pc-line.pc-local { --pc-col: var(--dock-text-muted); color: var(--dock-text-secondary); background: var(--dock-surface-2); }
 /* While a /command is typed: what fits, and what /report will send. */
 .pc-cmds b { font-family: var(--font-mono); font-weight: 600; }
 .pc-preview { font-size: var(--fs-tiny); color: var(--dock-text-secondary); border-left: 2px solid var(--accent, #2563eb);
