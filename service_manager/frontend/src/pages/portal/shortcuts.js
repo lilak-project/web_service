@@ -14,6 +14,7 @@ export const SHORTCUT_GROUPS = [
     ['1 – 4', 'p_sc_14'],
     ['`', 'p_sc_tick'],
     ['t', 'p_sc_t'],
+    ['s', 'p_sc_s'],
     ['i', 'p_sc_i'],
     ['Space', 'p_sc_space'],
     ['⌘R / Ctrl+R', 'p_sc_reload'],

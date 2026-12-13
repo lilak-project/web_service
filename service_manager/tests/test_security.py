@@ -78,6 +78,15 @@ class Accounts(unittest.TestCase):
         finally:
             config.AUTO_ADMIN = False
 
+    def test_health_names_the_host_before_sign_in(self):
+        # The tab title "<host>" comes from here, signed out: PORTAL_HOSTNAME first.
+        os.environ["PORTAL_HOSTNAME"] = "lp-test.example"
+        try:
+            r = c.get("/api/health")
+            self.assertEqual((r.status_code, r.json()["host"]), (200, "lp-test.example"))
+        finally:
+            del os.environ["PORTAL_HOSTNAME"]
+
     def test_login_guessing_is_slowed(self):
         self.register("guessme")
         codes = [c.post("/api/auth/login", json={"username": "guessme", "password": f"wrong{i}"}).status_code

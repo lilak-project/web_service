@@ -42,6 +42,7 @@ step "multi-project proxy tests"  $PY -W ignore $ROOT/service_manager/tests/test
 step "help tests"                 $PY -W ignore $ROOT/service_manager/tests/test_help.py
 step "dashboard tests"            $PY -W ignore $ROOT/service_manager/tests/test_dashboard.py
 step "entry default tests"        $PY -W ignore $ROOT/service_manager/tests/test_entry_default.py
+step "capture tests"              $PY -W ignore $ROOT/service_manager/tests/test_captures.py
 step "icon clean tests"         $PY -W ignore $ROOT/service_manager/tests/test_icon_clean.py
 step "spawn stdin tests"         $PY -W ignore $ROOT/service_manager/tests/test_spawn_stdin.py
 step "sandbox dist tests"        $PY -W ignore $ROOT/service_manager/tests/test_sandbox_dist.py

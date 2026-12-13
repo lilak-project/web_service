@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button, Icon, tr } from 'lilak-ui'
 import Select from 'lilak-ui/components/Select.jsx'
 import { launcher } from '../../api'
+import Captures from './Captures'
 import ExpandBox from './ExpandBox'
 import { opensMade } from './inboxmade.js'
 import { Field, Panel, Pill, Row } from './Field'
@@ -524,6 +525,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
             : ready && <Row className="empty">{tr('p_ib_decided_none')}</Row>}
         </Panel>
       )}
+      {/* The screen captures this account sent (/capture): its own, nobody else's. */}
+      {decided && <Captures />}
       {/* Who sends here, last: it is looked up now and then, the candidates are what the page is for. */}
       {decided && <Senders only={only} onOnly={setOnly} stamp={all.items.length + all.done.length} isManager={isManager} />}
     </div>

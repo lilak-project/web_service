@@ -1,0 +1,76 @@
+"""Screen captures are their sender's alone, and a name never reaches outside the account's folder.
+
+    cd service_manager && .venv/bin/python tests/test_captures.py
+"""
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+
+TMP = Path(tempfile.mkdtemp())
+os.environ.update({"PORTAL_DATA_ROOT": str(TMP / "data"), "PORTAL_SECRET_KEY": "test-secret",
+                   "EMAIL_VERIFY_REQUIRED": "0"})
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from fastapi.testclient import TestClient     # noqa: E402
+
+from app import main, mcp_tokens, models, security  # noqa: E402
+from app.db import SessionLocal                # noqa: E402
+from app.deps import portal_token              # noqa: E402
+
+c = TestClient(main.app)
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
+
+
+class Captures(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with SessionLocal() as db:
+            mk = lambda n: models.User(username=n, email=f"{n}@x.org", password_hash=security.hash_password("pw-12345678"),
+                                       role="user", is_active=True, email_verified=True, email_verified_at=datetime.utcnow())
+            ann, bob = mk("ann"), mk("bob")
+            db.add_all([ann, bob])
+            db.commit()
+            far = datetime.utcnow() + timedelta(days=30)
+            db.add_all([models.McpToken(name="ann-w", token_hash=mcp_tokens.digest("tok-ann-w"), user_id=ann.id, can_write=True, expires_at=far, scope=""),
+                        models.McpToken(name="ann-r", token_hash=mcp_tokens.digest("tok-ann-r"), user_id=ann.id, can_write=False, expires_at=far, scope="")])
+            db.commit()
+            cls.ann = {"Authorization": f"Bearer {portal_token(ann)}"}
+            cls.bob = {"Authorization": f"Bearer {portal_token(bob)}"}
+
+    def test_only_the_sender_sees_a_capture(self):
+        r = c.post("/api/captures", content=PNG, headers={"Authorization": "Bearer tok-ann-w"})  # the /capture curl
+        self.assertEqual(r.status_code, 200, r.text)
+        name = r.json()["name"]
+        self.assertEqual(c.post("/api/captures", content=PNG, params={"name": name}, headers=self.ann).json()["name"],
+                         name.replace(".png", "-2.png"))                       # a taken name gets a number
+        self.assertEqual(len(c.get("/api/captures", headers=self.ann).json()), 2)
+        self.assertEqual(c.get(f"/api/captures/{name}", headers=self.ann).content, PNG)
+        self.assertEqual(c.get("/api/captures", headers=self.bob).json(), [])  # someone else: none listed …
+        self.assertEqual(c.get(f"/api/captures/{name}", headers=self.bob).status_code, 404)    # … nor shown
+        self.assertEqual(c.delete(f"/api/captures/{name}", headers=self.bob).status_code, 404)  # … nor deleted
+        self.assertEqual(c.get("/api/captures").status_code, 401)
+        self.assertEqual(c.post("/api/captures", content=PNG, headers={"Authorization": "Bearer tok-ann-r"}).status_code, 401)
+        self.assertEqual(c.post("/api/captures", content=b"<svg/>", headers=self.ann).status_code, 415)
+        self.assertEqual(c.delete(f"/api/captures/{name}", headers=self.ann).json(), {"ok": True})
+
+    def test_server_shot_only_for_a_signed_in_page_on_this_machine(self):
+        # command-mode s: never without a sign-in, never with an MCP token, and never for a page elsewhere
+        # (TestClient's Host "testserver" is not this machine) — there the page takes its own picture.
+        self.assertEqual(c.post("/api/captures/shot").status_code, 401)
+        self.assertEqual(c.post("/api/captures/shot", headers={"Authorization": "Bearer tok-ann-w"}).status_code, 401)
+        self.assertEqual(c.post("/api/captures/shot", headers=self.ann).status_code, 501)
+
+    def test_names_outside_are_refused(self):
+        for bad in ("../x.png", "..%2Fx.png", ".hidden.png", "a/b.png", "x.svg", "x..png"):
+            self.assertIn(c.post("/api/captures", content=PNG, params={"name": bad}, headers=self.ann).status_code, (400, 404), bad)
+        for bad in ("..%5C..%5Cportal.db", "%2Ehidden.png", "x..png"):
+            self.assertEqual(c.get(f"/api/captures/{bad}", headers=self.ann).status_code, 400, bad)
+        self.assertNotIn(b"SQLite", c.get("/api/captures/..%2F..%2F_portal%2Fportal.db", headers=self.ann).content)
+        self.assertFalse((TMP / "data" / "_captures" / "x.png").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

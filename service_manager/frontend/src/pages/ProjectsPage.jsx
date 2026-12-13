@@ -399,7 +399,8 @@ export default function ProjectsPage() {
   const [publicLive, setPublicLive] = useState([])     // …and its live wall (what managers opened to visitors)
 
   useEffect(() => {
-    launcher.get('/health').then((r) => setPortalInfo(r.data)).catch(() => {})
+    // The tab names the portal it is ("kiki.local"): /health answers before sign-in too.
+    launcher.get('/health').then((r) => { setPortalInfo(r.data); if (r.data?.host) document.title = r.data.host }).catch(() => {})
   }, [])
   // The signed-OUT bar's contents: its own call, because /services is
   // auth-aware and there is no session yet; an untouched portal answers [].

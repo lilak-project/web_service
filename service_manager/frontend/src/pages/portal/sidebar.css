@@ -1122,3 +1122,26 @@
 .set-panel.pl-dash .pl-dash-act { justify-self: end; height: auto; border-radius: 0; box-shadow: none; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-small); color: var(--dock-text-link); cursor: pointer; text-decoration: none; }
 .pl-dash > .cm-box { margin-top: 10px; }
 @media (max-width: 640px) { .pl-dash-todo { grid-template-columns: 52px minmax(0, 1fr) 56px; } .pl-dash-where { display: none; } }
+
+/* The inbox's Screen captures (Captures.jsx): small pictures, newest first; one opened fills the window. */
+.pl-cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 10px 12px; }
+.set-panel .pl-cap-thumb { display: flex; flex-direction: column; gap: 4px; height: auto; padding: 4px; border: 1px solid var(--dock-border-default);
+  border-radius: 0; box-shadow: none; background: var(--dock-surface-2); color: var(--dock-text-secondary); font: inherit; font-size: var(--fs-tiny); cursor: zoom-in; min-width: 0; }
+.set-panel .pl-cap-thumb:hover { border-color: var(--dock-nav-accent); }
+.pl-cap-thumb img, .pl-cap-wait { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--dock-surface-3); display: block; }
+.pl-cap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.pl-cap-big { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: rgb(0 0 0 / 0.85); }
+.pl-cap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: var(--dock-surface); }
+.pl-cap-title { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-small); }
+.pl-cap-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pl-cap-stage { flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; padding: 8px; }
+.pl-cap-stage img { flex: 1; min-width: 0; max-height: 100%; object-fit: contain; }
+.pl-cap-stage .pl-cap-step { flex: none; min-width: 44px; min-height: 44px; font-size: var(--fs-plate); }
+@media (max-width: 640px) { .pl-cap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pl-cap-stage { padding: 4px; gap: 4px; } }
+
+/* Command-mode s: the notice a screen capture leaves (SidebarPortal, captureShot.js). */
+.pl-shot { position: fixed; right: 16px; bottom: 16px; z-index: 900; display: flex; align-items: center; gap: 10px; max-width: min(520px, calc(100vw - 32px));
+  padding: 8px 12px; border: 1px solid var(--dock-border-default); background: var(--dock-surface); color: var(--dock-text-primary); font-size: var(--fs-small); box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); }
+.pl-shot.ok { border-color: var(--dock-success-text); }
+.pl-shot.bad { border-color: var(--dock-danger-text); color: var(--dock-danger-text); }
+.pl-shot button { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--dock-border-default); background: var(--dock-surface-2); color: var(--dock-text-link); font: inherit; cursor: pointer; }

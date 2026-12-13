@@ -23,6 +23,7 @@ import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
 import { setMember, cardKey, firstFour, holdsSel, staysOpen, noProjects, PEEK_MS, readHomeView, writeHomeView } from './groupcards'
+import { captureShot } from './captureShot'
 import './sidebar.css'
 
 /** The card a selection is on. A service split into project cards has none of its
@@ -875,6 +876,13 @@ export default function SidebarPortal({
       launcher.put('/account/prefs', { theme: next }).catch(() => {})
       return
     }
+    // s: a screen capture into this account's Screen captures (the inbox page), said in a short notice.
+    if (k === 's') {
+      e.preventDefault()
+      setShot({ tone: 'wait' })
+      captureShot().then((r) => setShot(r.ok ? { tone: 'ok', name: r.name } : { tone: 'bad', key: r.key }))
+      return
+    }
     if (k === 'u') { e.preventDefault(); setFly(null); setOpenSvcs(new Set()); setTimeout(paint, 0); return }
     const press = (sel2) => {
       // The whole bar, not the card list: the account card sits outside it, and
@@ -1537,6 +1545,18 @@ export default function SidebarPortal({
   }
 
   const selSvc = cardAt(cards, sel)
+  // Command-mode s (captureShot): the notice it leaves, gone by itself after a while.
+  const [shot, setShot] = useState(null)
+  useEffect(() => {
+    if (!shot || shot.tone === 'wait') return undefined
+    const t = setTimeout(() => setShot(null), 8000)
+    return () => clearTimeout(t)
+  }, [shot])
+  // The tab: "<host>", and " · <service>" while one is open (the page's own heading's name).
+  const tabName = view === 'service' && selSvc ? (selSvc.label || selSvc.name) : ''
+  useEffect(() => {
+    if (info?.host) document.title = `${info.host}${tabName ? ` · ${tabName}` : ''}`
+  }, [info?.host, tabName])
   // A multi-project service has nothing to show on its own — the panel asks for a
   // project instead of framing the service root.
   // A project card (key `svc/proj`) names its project itself: the frame is that project's, never `/p/svc/proj/`.
@@ -2475,6 +2495,12 @@ export default function SidebarPortal({
         </div>
       </main>
       {ctxMenu()}
+      {shot && (
+        <div className={`pl-shot ${shot.tone}`} role="status">
+          <span>{shot.tone === 'wait' ? tr('p_cap_shot_wait') : shot.tone === 'ok' ? tr('p_cap_shot_ok', shot.name) : tr(shot.key)}</span>
+          {shot.tone === 'ok' && <button type="button" onClick={() => { setShot(null); viaButton.current = true; openSettings('inbox') }}>{tr('p_cap_shot_see')}</button>}
+        </div>
+      )}
       {!signedOut && user && (
         <div style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
           <PortalChat open={chatOpen} onClose={() => setChatOpen(false)} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
