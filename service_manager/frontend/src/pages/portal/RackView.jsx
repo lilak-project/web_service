@@ -79,7 +79,7 @@ function Swatch({ color }) {
   return <span style={{ width: 10, height: 10, flex: 'none', background: color || 'var(--dock-border-strong)' }} />
 }
 
-export default function RackView({ tab, look = 'rack', cards: allCards, bands = [], onGo, onManage, onChanged, onHideCards, readOnly = false, iconFor, onlySet, onlyGroup, onHideGroup, own = false, sideGroups = [], onRenameGroup, onDeleteGroup }) {
+export default function RackView({ tab, look = 'rack', cards: allCards, bands = [], onGo, onManage, onChanged, onHideCards, readOnly = false, iconFor, onlySet, onlyGroup, onHideGroup, own = false, sideGroups = [], onRenameGroup, onDeleteGroup, onHideCard }) {
   // onlyGroup: a sidebar group's id — only its panel, numbered as Service groups numbers it (a group's
   // page in Manage sidebar shows it). onHideGroup(id, hidden): that page's Visibility row.
   const single = !!(onlySet || onlyGroup)
@@ -428,6 +428,10 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       onChanged?.()
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
   }
+  const hideCard = async (key, h) => {
+    try { await onHideCard(key, h); onChanged?.() }
+    catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
+  }
   const hideService = async (svc, h) => {
     try { await launcher.put('/admin/home-service', { name: svc, hidden: h }); onChanged?.() }
     catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
@@ -513,8 +517,12 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
           <SetName name={g.label || g.name} readOnly={ownOf(g) ? !onRenameGroup : readOnly} onSave={(v) => renameGroup(g, v)} />
         </Row>
         {hideRow(g)}
-        {/* A plain group's Hide/Show is the service's card on the cover; a project card has no such switch here. */}
-        {projRow(one, one?.whole ? one.hidden : null, one?.whole ? (h) => hideService(one.svc, h) : null)}
+        {/* A plain group's Hide/Show: on one's own sidebar, that sidebar's card (any card, a project card too —
+            onHideCard writes the account's layout); on the shared default, the service's card (not a project card).
+            (Writing the default from My sidebar left the card hidden there: its layout's own list won, 2026-12-14.) */}
+        {own && onHideCard
+          ? projRow(one, one ? one.hidden : null, one ? (h) => hideCard(one.key, h) : null)
+          : projRow(one, one?.whole ? one.hidden : null, one?.whole ? (h) => hideService(one.svc, h) : null)}
         <Row style={GRID}>{list.length ? list.map((c) => card(c)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>
         <Row className="cols" style={TWO}>
           <span className="sub">{tr('p_share_mcp')}</span>
@@ -780,10 +788,14 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
             </Row>
             {hideRow(sideGroups.find((x) => x.share_set === st.name))}
             {/* 2: Hide/Show keep the picked project's card off the cover (the set's `hidden`). */}
-            {projRow(one, one ? setHidden(st).has(one.svc) : null, one ? (h) => edit((all) => {
-              const hs = setHidden(all[i]); if (h) hs.add(one.svc); else hs.delete(one.svc)
-              all[i].hidden = [...hs].sort(); return all
-            }) : null)}
+            {/* On one's own sidebar: that sidebar's card (its Show wins over the set's hidden, hiddenInLayout).
+                On the shared default: the set's own hidden list (saved with the set). */}
+            {own && onHideCard
+              ? projRow(one, one ? !!(allCards || []).find((c) => cardKey(c) === one.key)?.hidden : null, one ? (h) => hideCard(one.key, h) : null)
+              : projRow(one, one ? setHidden(st).has(one.svc) : null, one ? (h) => edit((all) => {
+                const hs = setHidden(all[i]); if (h) hs.add(one.svc); else hs.delete(one.svc)
+                all[i].hidden = [...hs].sort(); return all
+              }) : null)}
             {/* 3 */}
             <Row style={GRID}>{inSet.length ? inSet.map((c) => card(c, unify === i ? unified(st, c) : undefined)) : <span className="sub">{tr('p_share_empty')}</span>}</Row>
             {unify === i && (() => {

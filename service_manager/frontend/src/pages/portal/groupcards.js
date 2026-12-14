@@ -44,8 +44,10 @@ export const setsRefused = (e) => (e?.response?.status === 403 ? { sets: [] } : 
  *  portal's own hidden (home.json, a set's); `byDefault`: a special card (live, prev, prev2, inbox)
  *  hidden until shown, which no manager has decided. ProjectsPage's `named` and "Same as my
  *  sidebar" both ask this, so the copy carries over exactly what the manager sees. */
+// One's own Show wins over the portal's hidden too (a set's hidden project card, 2026-12-14: atomx's
+// logbook/analysis stayed hidden though its key was in L.shown); only one's own Hide wins over that.
 export const hiddenInLayout = (L, k, cHidden, byDefault) =>
-  (L.hidden || []).includes(k) || (byDefault ? !(L.shown || []).includes(k) : !!cHidden)
+  (L.hidden || []).includes(k) || (!(L.shown || []).includes(k) && (byDefault || !!cHidden))
 
 export const noProjects = (c) => !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)
 

@@ -1935,6 +1935,7 @@ export default function SidebarPortal({
       iconFor={iconFor} readOnly={!isManager}
       onChanged={() => { onRefresh?.(); if (isManager) loadArchived() }}
       onRenameGroup={mineOn ? (id, v) => personal.renameGroup(id, v) : undefined}
+      onHideCard={mineOn ? (k, h) => personal.hideCard(k, h) : undefined}
       onDeleteGroup={(id) => { setSel(null); return mineOn ? personal.deleteGroup(id) : onDeleteGroup?.(id) }}
       // One's own layout cannot hide a linked group (personal.hideGroup keeps only its own groups).
       onHideGroup={mineOn && g.share_set ? undefined : (id, h) => (mineOn ? personal.hideGroup(id, h)

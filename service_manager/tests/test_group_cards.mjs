@@ -84,6 +84,9 @@ assert.equal(hiddenInLayout(L, '@prev', true, true), false)       // shown by th
 assert.equal(hiddenInLayout(L, 'inbox', true, false), true)       // a set keeps it off the cover
 assert.equal(hiddenInLayout(L, 'elog', false, false), true)       // hidden by hand
 assert.equal(hiddenInLayout(L, 'note', false, false), false)
+// A set's hidden card shown again on one's own sidebar (its key in L.shown) is shown there (2026-12-14, atomx).
+assert.equal(hiddenInLayout({ hidden: [], shown: ['logbook/analysis'] }, 'logbook/analysis', true, false), false)
+assert.equal(hiddenInLayout({ hidden: ['logbook/analysis'], shown: [] }, 'logbook/analysis', true, false), true)
 console.log('copy-to-default hidden ok')
 
 // #57: the folded bar opens for a look quickly (it waited a full second)
@@ -174,6 +177,10 @@ console.log('one command mode ok')
   { const cs = readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
     assert.ok(/return drawPage\(\)/.test(cs) && /await import\('modern-screenshot'\)/.test(cs) && /'pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash'/.test(cs) && /fr\.contentDocument/.test(cs),
       'no screen sharing (http): the page draws itself, frames laid in, chat and notices left out') }
+  { // 2026-12-14: Show in a group's panel on My sidebar wrote the shared default, so the card stayed hidden there.
+    const rv = readFileSync(new URL('../frontend/src/pages/portal/RackView.jsx', import.meta.url), 'utf8')
+    assert.ok(/own && onHideCard\s*\? projRow\(one, one \? one\.hidden : null, one \? \(h\) => hideCard\(one\.key, h\)/.test(rv)
+      && /onHideCard=\{mineOn \? \(k, h\) => personal\.hideCard\(k, h\) : undefined\}/.test(sp), 'a group panel shows and hides on one\'s own sidebar there') }
   console.log('chat boxes ok')
 }
 
