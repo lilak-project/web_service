@@ -171,6 +171,9 @@ console.log('one command mode ok')
   assert.ok(/\.pc-panel > \* \{ flex-shrink: 0; \}/.test(css), 'the / list scrolls to its end, cards not squeezed')
   assert.ok((sp.match(/captureShot\(\)\.then\(shotDone\)/g) || []).length === 2 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
   assert.ok(/chatGoTo\('capture', true\)/.test(sp) && /\.pl-shot\.top \{ top: 8px;/.test(scss), 'the camera button puts its notice up top, beside the bar')
+  { const cs = readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
+    assert.ok(/return drawPage\(\)/.test(cs) && /await import\('modern-screenshot'\)/.test(cs) && /'pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash'/.test(cs) && /fr\.contentDocument/.test(cs),
+      'no screen sharing (http): the page draws itself, frames laid in, chat and notices left out') }
   console.log('chat boxes ok')
 }
 

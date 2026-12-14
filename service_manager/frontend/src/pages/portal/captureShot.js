@@ -18,7 +18,8 @@ export async function captureShot() {
     if (st === 409) return { ok: false, key: 'p_cap_shot_nowin' }
     if (st !== 501) return { ok: false, key: 'p_cap_shot_failed' }
   }
-  if (!navigator.mediaDevices?.getDisplayMedia) return { ok: false, key: 'p_cap_shot_nobrowser' }
+  // No screen sharing (an http address: Chrome hides mediaDevices there): the page draws itself.
+  if (!navigator.mediaDevices?.getDisplayMedia) return drawPage()
   let stream
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
@@ -40,5 +41,40 @@ export async function captureShot() {
     return { ok: false, key: 'p_cap_shot_failed' }
   } finally {
     stream.getTracks().forEach((t) => t.stop())
+  }
+}
+
+// Left out of a drawn picture: the chat over the page and the capture's own notices.
+const SKIP = ['pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash']
+const keep = (n) => !(n.classList && SKIP.some((c) => n.classList.contains(c)))
+
+/** Third way, where neither of the others can: the page drawn as a picture by the browser itself
+ *  (modern-screenshot: DOM → SVG foreignObject → canvas), loaded only then. A frame is a document of
+ *  its own that the drawing does not walk into, so each visible same-origin frame (a service, through
+ *  the portal's proxy) is drawn apart and laid in its place. Limits: a WebGL canvas drawn without
+ *  preserveDrawingBuffer comes out empty; a cross-origin frame stays blank. */
+export async function drawPage() {
+  try {
+    const { domToCanvas } = await import('modern-screenshot')
+    const scale = window.devicePixelRatio || 1
+    const w = window.innerWidth, h = window.innerHeight
+    const cv = await domToCanvas(document.body, { width: w, height: h, scale, filter: keep })
+    const g = cv.getContext('2d')
+    for (const fr of document.querySelectorAll('iframe')) {
+      const r = fr.getBoundingClientRect()
+      if (r.width < 2 || r.height < 2 || r.right < 0 || r.bottom < 0 || r.left > w || r.top > h) continue
+      if (fr.closest('.' + SKIP.join(', .'))) continue
+      let doc
+      try { doc = fr.contentDocument } catch { doc = null }   // another origin: left blank
+      if (!doc?.body) continue
+      const fw = fr.clientWidth, fh = fr.clientHeight
+      const inner = await domToCanvas(doc.body, { width: fw, height: fh, scale, filter: keep }).catch(() => null)
+      if (inner) g.drawImage(inner, (r.left + fr.clientLeft) * scale, (r.top + fr.clientTop) * scale, fw * scale, fh * scale)
+    }
+    const png = await new Promise((ok) => cv.toBlob(ok, 'image/png'))
+    const res = await launcher.post('/captures', png, { headers: { 'Content-Type': 'image/png' } })
+    return { ok: true, name: res.data.name }
+  } catch {
+    return { ok: false, key: 'p_cap_shot_failed' }
   }
 }
