@@ -412,6 +412,7 @@ class PrefsBody(BaseModel):
     homeView: Optional[str] = None
     # Bright (the default) or dark, for NEON's pages and the rack services alike.
     theme: Optional[str] = None
+    neonSkin: Optional[str] = None
     # The time zone calendars read and write times in (IANA name). Absent = each one's own.
     zone: Optional[str] = None
     # The zones a calendar's menu offers, in order: [{zone, name}]. Absent = its own list.
@@ -537,6 +538,11 @@ def update_prefs(body: PrefsBody, user: models.User = Depends(require_portal_use
         if data["theme"] not in ("bright", "dark", None):
             raise HTTPException(400, "테마 값이 올바르지 않습니다.")
         prefs.put(user, theme=None if data["theme"] == "bright" else data["theme"])
+    if "neonSkin" in data:
+        # neon/tong: every NEON page in that skin; auto (or none): each service its own default.
+        if data["neonSkin"] not in ("auto", "neon", "tong", None):
+            raise HTTPException(400, "NEON 스킨 값이 올바르지 않습니다.")
+        prefs.put(user, neonSkin=None if data["neonSkin"] in ("auto", None) else data["neonSkin"])
     if "chatRoom" in data:
         room = (data["chatRoom"] or "").strip()
         if room and not re.fullmatch(r"portal|system|[A-Za-z0-9_\-]{1,64}/[A-Za-z0-9_\-]{1,64}", room):

@@ -55,7 +55,8 @@ async def _strip_launcher_prefix(request: Request, call_next):
     return await call_next(request)
 
 
-RENAMED = {"academic_activities": "activities", "author_manager": "authors", "asset_manager2": "inventory"}
+RENAMED = {"academic_activities": "activities", "author_manager": "authors", "asset_manager2": "inventory",
+           "logbook": "runboard"}   # 2026-12-14
 
 
 # A browser NAVIGATING into a proxied service (/p, /pp) that errors used to get a

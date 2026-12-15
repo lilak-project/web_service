@@ -128,8 +128,11 @@ def entry_labels(rows: list[dict], user=None) -> list[dict]:
             continue
         p = next((x for x in pr.list_projects(r["name"]) if x["name"] == proj), None)
         if p:
+            # split_cards may have named a set's card after its project already: the service's own name
+            # is then in service_label, not label (else "Unify names" appends the set again and again).
             r.update(label=p["label"] or p["name"], labels=None,
-                     service_label=r.get("label"), service_labels=r.get("labels"))
+                     service_label=r.get("service_label") or r.get("label"),
+                     service_labels=r.get("service_labels") if r.get("service_label") else r.get("labels"))
     return rows
 
 

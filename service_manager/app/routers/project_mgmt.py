@@ -406,10 +406,10 @@ SET_TEMPLATES = [
      "hidden": ["project_manager", "inbox"]},
     {"name": "manage", "services": ["project_manager", "inbox", "activities", "authors", "reference_manager",
                                     "note"], "hidden": ["project_manager", "inbox"]},
-    {"name": "lilak flow", "services": ["lilak_flow", "logbook", "note", "project_manager", "inbox"],
+    {"name": "lilak flow", "services": ["lilak_flow", "runboard", "note", "project_manager", "inbox"],
      "hidden": ["project_manager", "inbox"]},
-    {"name": "analysis", "services": ["lilak_flow", "nptool_runner", "note", "logbook", "scope", "project_manager", "inbox"],
-     "hidden": ["logbook", "project_manager", "inbox"]},
+    {"name": "analysis", "services": ["lilak_flow", "nptool_runner", "note", "runboard", "scope", "project_manager", "inbox"],
+     "hidden": ["project_manager", "inbox"]},
     {"name": "conference", "services": ["conference", "authors", "activities", "note", "inbox", "project_manager"],
      "hidden": ["inbox", "project_manager"]},
 ]

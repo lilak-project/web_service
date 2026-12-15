@@ -200,7 +200,7 @@ build; the elog/asset frontends are served by their own backends through the pro
   jobboard, manage, lilak flow) by a manager or a project admin (`/api/share-sets/make`).
   A project admin sees Share sets read-only and may only make (or fill up their own) sets from a template.
 - **One install for every rack-framed service:** the catalog's `rack` entry carries `with: [log, pipeline]`
-  (`store._chain`), so installing or updating rack services also does lilak_log (logbook, parameters) and
+  (`store._chain`), so installing or updating rack services also does lilak_log (runboard, parameters) and
   lilak_pipeline (jobboard); those entries are `part_of: rack` and not offered on their own.
 - **A multi-project service can be drawn as one card per project** (right-click its card; `home.json`
   `split_cards`, expanded by `projects.split_cards` in `/api/services`). A project card is the service with

@@ -211,7 +211,7 @@
       "color": "#2563eb",
       "needs_kit": true,
       "bundle": [
-        "logbook",
+        "runboard",
         "parameters"
       ],
       "pip": [

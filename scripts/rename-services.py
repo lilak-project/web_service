@@ -6,7 +6,7 @@
 
 The renames (2026-11-21): academic_activities -> activities,
 author_manager -> authors, asset_manager2 -> inventory. The old asset_manager
-is another service and is not touched.
+is another service and is not touched. 2026-12-14: logbook -> runboard (lilak_log).
 
 What changes, by the same few rules everywhere so nothing is renamed by guess:
   - data/<old>/ moves to data/<new>/; its manifest's paths (lilak_rack/<old>)
@@ -28,7 +28,8 @@ import re
 import sqlite3
 from pathlib import Path
 
-RENAMES = {"academic_activities": "activities", "author_manager": "authors", "asset_manager2": "inventory"}
+RENAMES = {"academic_activities": "activities", "author_manager": "authors", "asset_manager2": "inventory",
+           "logbook": "runboard"}   # 2026-12-14, lilak_log
 
 
 def rules(old, new):
@@ -39,7 +40,7 @@ def rules(old, new):
     return {
         "json": [(re.compile(rf'"{o}(?=["/])'), f'"{new}'),
                  (re.compile(rf"/(pp?)/{o}/"), rf"/\1/{new}/"),
-                 (re.compile(rf"lilak_rack/{o}{end}"), f"lilak_rack/{new}")],
+                 (re.compile(rf"(lilak_rack|lilak_log)/{o}{end}"), rf"\1/{new}")],
         "md": [(re.compile(rf"/(pp?)/{o}/"), rf"/\1/{new}/")],
         "scope": [(re.compile(rf"(^|[,\s]){o}(?=$|[,/\s])"), rf"\1{new}")],
     }

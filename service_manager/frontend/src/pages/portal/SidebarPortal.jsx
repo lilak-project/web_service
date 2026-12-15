@@ -1655,6 +1655,31 @@ export default function SidebarPortal({
   // say so left it bright while a page it had not seen yet was loading.
   const neonDark = neonPick === 'dark'
 
+  // The NEON pages' skin (neon_ui/theme.ts): 'auto' = each service its own default
+  // (watched screens NEON, operated ones TONG), or 'neon' / 'tong' for every one of them.
+  // The account's (prefs.neonSkin, absent = auto), written where those pages read it
+  // (localStorage `lilak.neon-skin`, removed for auto); each open page follows at once.
+  const [neonSkin, setNeonSkin] = useState(() => {
+    try {
+      const prefs = JSON.parse(user?.preferences_json || '{}')
+      const mine = 'neonSkin' in prefs ? prefs.neonSkin : localStorage.getItem('lilak.neon-skin')
+      return mine === 'tong' || mine === 'neon' ? mine : 'auto'
+    } catch { return 'auto' }
+  })
+  useEffect(() => {
+    try {
+      const now = localStorage.getItem('lilak.neon-skin')
+      if (neonSkin === 'auto') { if (now !== null) localStorage.removeItem('lilak.neon-skin') }
+      else if (now !== neonSkin) localStorage.setItem('lilak.neon-skin', neonSkin)
+    } catch { /* private window */ }
+  }, [neonSkin])
+  // Chosen on My account (AccountView), which says so here.
+  useEffect(() => {
+    const on = (e) => setNeonSkin(e.detail === 'tong' || e.detail === 'neon' ? e.detail : 'auto')
+    window.addEventListener('portal:neon-skin', on)
+    return () => window.removeEventListener('portal:neon-skin', on)
+  }, [])
+
   // Right click on a card: the things you do to a service besides opening it.
   const [ctx, setCtx] = useState(null)           // { s, x, y } a card's, { g, x, y } a group's
   // A touch held still on a group card opens its menu, as a right click does (iOS has no contextmenu).

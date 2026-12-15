@@ -122,6 +122,17 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
     try { await launcher.put('/account/prefs', { density: v }); notify(tr('p_density_saved'), 'ok') }
     catch (e) { notify(e?.response?.data?.detail || tr('p_failed'), 'bad') }
   }
+  // The DAQ (NEON) screens' skin: each service's own, or one for all. The sidebar keeps the
+  // browser's copy in step (SidebarPortal, `lilak.neon-skin`), which those pages follow at once.
+  const [neonSkin, setNeonSkin] = useState(() => {
+    try { const v = localStorage.getItem('lilak.neon-skin'); return v === 'tong' || v === 'neon' ? v : 'auto' } catch { return 'auto' }
+  })
+  async function changeNeonSkin(v) {
+    setNeonSkin(v)
+    window.dispatchEvent(new CustomEvent('portal:neon-skin', { detail: v }))
+    try { await launcher.put('/account/prefs', { neonSkin: v }); notify(tr('p_skin_saved'), 'ok') }
+    catch (e) { notify(e?.response?.data?.detail || tr('p_failed'), 'bad') }
+  }
   async function changeHomeView(v) {
     onHomeDefault?.(v)
     try { await launcher.put('/account/prefs', { homeView: v }); notify(tr('p_home_view_saved'), 'ok') }
@@ -340,6 +351,15 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
             <option value="compact">{tr('p_density_compact')}</option>
           </Select>
           <span style={fieldMuted}>{tr('p_density_hint')}</span>
+        </Field>
+
+        <Field label={tr('p_skin')}>
+          <Select value={neonSkin} onChange={(e) => changeNeonSkin(e.target.value)} style={{ ...input, flex: 'none', minWidth: 160 }}>
+            <option value="auto">{tr('p_skin_auto')}</option>
+            <option value="neon">{tr('p_skin_neon')}</option>
+            <option value="tong">{tr('p_skin_tong')}</option>
+          </Select>
+          <span style={fieldMuted}>{tr('p_skin_hint')}</span>
         </Field>
 
         <Field label={tr('p_home_view')}>

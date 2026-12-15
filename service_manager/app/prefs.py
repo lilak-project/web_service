@@ -12,6 +12,10 @@ so they follow the person to any browser:
     theme   'dark' — NEON's pages and the rack services in their dark theme; absent
             means bright. Written to the origin's localStorage (`lilak.theme`) on
             sign-in, which those pages read.
+    neonSkin 'neon' | 'tong' — every NEON page in that skin, over each service's own
+            default; absent means each service's own (watched screens NEON, operated ones
+            TONG). Written to the origin's localStorage (`lilak.neon-skin`, removed when
+            absent), which neon_ui/theme.ts reads.
     layout  this account's own service bar (order, groups, hidden, names);
             absent means the manager's default arrangement
     zone    the time zone a rack calendar reads and writes times in (IANA,

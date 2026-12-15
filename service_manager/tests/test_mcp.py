@@ -297,33 +297,10 @@ class Gates(unittest.TestCase):
         self.assertEqual(c.put(f"/api/admin/mcp-tokens/{row.id}", headers=h, json={"scope": "set:nosuchset"}).status_code, 400)
         self.assertEqual(c.put(f"/api/admin/mcp-tokens/{row.id}", json={"scope": ""}).status_code, 401)
 
-    def test_a_log_is_written_and_added_to(self):
-        sent = []
-
-        async def fake(request, grant, svc, method, path, proj="", **kw):
-            sent.append((svc, method, path, kw.get("json")))
-            if path == "records":
-                return httpx.Response(200, json={"record": {**kw["json"]["record"], "id": "L1"}})
-            if path == "data":
-                return httpx.Response(200, json={"logs": [{"id": "L1", "title": "t", "body": "first"}], "settings": {}})
-            if path == "records/update":
-                return httpx.Response(200, json={"record": {"id": "L1", "title": "t", **kw["json"]["fields"]}})
-            raise AssertionError(path)
-        real, mcp._portal = mcp._portal, fake
-        try:
-            tok = self.issue()
-            got = json.loads(call(tok, "add_log", title=" 서버 재시작 ", run="1-5", tags=["#ops"], date="2026-11-22", time="09:30")["content"][0]["text"])
-            rec = sent[0][3]["record"]
-            self.assertEqual((got["id"], sent[0][0], rec["title"], rec["run"], rec["tags"], rec["date"], rec["time"]),
-                             ("L1", "logbook", "서버 재시작", "1-5", ["ops"], "2026-11-22", "09:30"))
-            self.assertTrue(rec["author"] and rec["via"])
-            self.assertTrue(call(tok, "add_log", title="x", date="2026-13-40").get("isError"))
-            self.assertTrue(call(self.issue(write=False), "add_log", title="x").get("isError"))
-            call(tok, "append_log", id="L1", text="second")
-            self.assertEqual(sent[-1][3], {"key": "logs", "id": "L1", "fields": {"body": "first\n\nsecond\n"}})
-            self.assertTrue(call(tok, "append_log", id="nope", text="x").get("isError"))
-        finally:
-            mcp._portal = real
+    def test_the_log_tools_are_gone(self):
+        # 2026-12-15: logbook became runboard (a run table); add_log/append_log went with it
+        names = {t["name"] for t in mcp.TOOLS}
+        self.assertFalse({"add_log", "append_log"} & names)
 
     def test_a_parameter_set_is_registered(self):
         sent = []
@@ -1529,6 +1506,11 @@ class Gates(unittest.TestCase):
         got = card()
         self.assertFalse(got.get("project_card"))                                 # one set: still one whole card
         self.assertEqual((got["label"], got["service_label"]), ("board (spirit)", "board"))
+        # opening it straight into that project (prefs.entry) keeps the service's own name, not the project's:
+        # "Unify names" builds on service_label and appended the set again on every run (atomx, 2026-12-15)
+        self.assertEqual(c.put("/api/services/board/entry", headers=h, json={"project": "main"}).status_code, 200)
+        self.assertEqual((card()["label"], card()["service_label"]), ("board (spirit)", "board"))
+        c.put("/api/services/board/entry", headers=h, json={"project": ""})
         (d / "projects" / "main" / ".name").unlink()            # no name of its own: the service's names stay
         self.assertEqual((card()["label"], card().get("labels")), ("board", None) if not card().get("labels") else ("board", card()["labels"]))
         self.assertFalse(card().get("service_label"))
@@ -1628,7 +1610,7 @@ class Gates(unittest.TestCase):
         # what a set keeps off the cover is the template's, saved in the set; an older set keeps the old default
         from app.routers import project_mgmt
         tpl = {t["name"]: t for t in c.get("/api/share-sets/templates", headers=h).json()}
-        self.assertEqual(tpl["analysis"]["hidden"], ["project_manager"])          # of logbook, project_manager, inbox: the installed
+        self.assertEqual(tpl["analysis"]["hidden"], ["project_manager"])          # of runboard, project_manager, inbox: the installed
         r = c.post("/api/share-sets/make", headers=h, json={"name": "ana", "project": "ana", "services": ["note", "project_manager"],
                                                             "hidden": ["note"]})
         self.assertEqual(r.status_code, 200, r.text)

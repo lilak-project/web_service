@@ -339,6 +339,8 @@ class Proxy(unittest.TestCase):
         r = c.get("/launcher/p/asset_manager2/api/data", follow_redirects=False)
         self.assertEqual(r.headers["location"], "/p/inventory/api/data")
         self.assertNotEqual(c.get("/pp/asset_manager/x/", follow_redirects=False).status_code, 307)   # the old one stays
+        r = c.get("/pp/logbook/runs/api/x?y=1", follow_redirects=False)                                 # 2026-12-14
+        self.assertEqual((r.status_code, r.headers["location"]), (307, "/pp/runboard/runs/api/x?y=1"))
 
     def test_theme_is_set_before_the_page_draws(self):
         """A page opened in the panel is in the account's theme from its first
