@@ -1137,14 +1137,16 @@
 .pl-cap-stage .pl-cap-step { flex: none; min-width: 44px; min-height: 44px; font-size: var(--fs-plate); }
 @media (max-width: 640px) { .pl-cap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pl-cap-stage { padding: 4px; gap: 4px; } }
 
-/* Command-mode s: the notice a screen capture leaves (SidebarPortal, captureShot.js). */
-.pl-shot { position: fixed; right: 16px; bottom: 16px; z-index: 900; display: flex; align-items: center; gap: 10px; max-width: min(520px, calc(100vw - 32px));
-  padding: 8px 12px; border: 1px solid var(--dock-border-default); background: var(--dock-surface); color: var(--dock-text-primary); font-size: var(--fs-small); box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); }
-/* Taken with the logo row's camera: up top, beside the bar (left set from the panel's edge). */
-.pl-shot.top { top: 8px; right: auto; bottom: auto; }
-.pl-shot.ok { border-color: var(--dock-success-text); }
-.pl-shot.bad { border-color: var(--dock-danger-text); color: var(--dock-danger-text); }
-.pl-shot button { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--dock-border-default); background: var(--dock-surface-2); color: var(--dock-text-link); font: inherit; cursor: pointer; }
+/* The notice a screen capture leaves (SidebarPortal shotDone, captureShot.js), however it was taken:
+   a speech bubble up top whose tail points at the bar (left set from the panel's edge). */
+.pl-shot { --shot-edge: var(--dock-border-default); position: fixed; top: 8px; z-index: 900; display: flex; align-items: center; gap: 10px; max-width: min(520px, calc(100vw - 32px));
+  padding: 8px 12px; border: 1px solid var(--shot-edge); border-radius: 12px; background: var(--dock-surface); color: var(--dock-text-primary); font-size: var(--fs-small); box-shadow: 0 4px 16px rgb(0 0 0 / 0.15); }
+.pl-shot::before, .pl-shot::after { content: ''; position: absolute; top: 14px; border: 7px solid transparent; border-left: 0; }
+.pl-shot::before { left: -8px; border-right: 8px solid var(--shot-edge); }
+.pl-shot::after { left: -6px; border-right: 7px solid var(--dock-surface); top: 15px; border-width: 6px 7px 6px 0; }
+.pl-shot.ok { --shot-edge: var(--dock-success-text); }
+.pl-shot.bad { --shot-edge: var(--dock-danger-text); color: var(--dock-danger-text); }
+.pl-shot button { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--dock-border-default); border-radius: 8px; background: var(--dock-surface-2); color: var(--dock-text-link); font: inherit; cursor: pointer; }
 .pl-shot .pl-shot-x { width: 32px; padding: 0; display: grid; place-items: center; color: var(--dock-text-secondary); }
 
 /* A capture taken: one faint white blink over everything (SidebarPortal shotDone). */

@@ -10,9 +10,16 @@ POST /api/captures/shot takes the shot on the server itself: the browser window 
 runs on (auth.is_local), so nobody elsewhere can photograph that machine's screen. Anywhere else it
 answers 501 and the page asks the browser for one frame (getDisplayMedia, this tab offered first),
 then POSTs it to /api/captures.
+
+Each capture is also a line in its taker's own System chat room (only that account reads it): the
+picture as an attachment (hard-linked, not copied), written `via="capture"` so it starts no agent run.
+Deleting the capture here leaves that line; it is cleared in the chat like any other.
 """
+import json
+import os
 import re
 import shutil
+import uuid
 import subprocess
 import tempfile
 from datetime import datetime
@@ -20,10 +27,11 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
 
 from .. import config, models
 from .auth import is_local
-from ..deps import require_portal_user
+from ..deps import get_db, require_portal_user
 
 router = APIRouter()
 
@@ -59,7 +67,8 @@ def listing(user: models.User) -> list[dict]:
 
 
 @router.post("/api/captures")
-async def upload(request: Request, name: str = "", user: models.User = Depends(require_portal_user)) -> dict:
+async def upload(request: Request, name: str = "", db: Session = Depends(get_db),
+                 user: models.User = Depends(require_portal_user)) -> dict:
     """The body is the picture itself (PNG or JPEG, at most 20 MB). `name` is optional; a taken one gets -2, -3…"""
     if int(request.headers.get("content-length") or 0) > MAX_BYTES:
         raise HTTPException(413, "캡처는 20 MB까지입니다.")
@@ -69,10 +78,10 @@ async def upload(request: Request, name: str = "", user: models.User = Depends(r
     ext = next((e for magic, e in KINDS.items() if raw.startswith(magic)), None)
     if not ext:
         raise HTTPException(415, "PNG나 JPEG만 받습니다.")
-    return _save(user, raw, name, ext)
+    return _save(user, raw, name, ext, db)
 
 
-def _save(user: models.User, raw: bytes, name: str, ext: str) -> dict:
+def _save(user: models.User, raw: bytes, name: str, ext: str, db: Session) -> dict:
     name = (name or "").strip() or f"capture-{datetime.now():%Y%m%d-%H%M%S}{ext}"
     if not NAME.match(name) or ".." in name:
         raise HTTPException(400, "캡처 이름이 올바르지 않습니다.")
@@ -84,11 +93,29 @@ def _save(user: models.User, raw: bytes, name: str, ext: str) -> dict:
         n += 1
         p = d / f"{stem}-{n}.{suf}"
     p.write_bytes(raw)
+    _to_chat(db, user, p)
     return _row(p)
 
 
+def _to_chat(db: Session, user: models.User, p: Path) -> None:
+    """The capture as a line in the taker's System room (see the module note)."""
+    from .chat import SYSTEM_ROOM, _uploads
+    fid = uuid.uuid4().hex + p.suffix.lower()
+    try:
+        os.link(p, _uploads() / fid)
+    except OSError:                                  # another disk: a copy
+        shutil.copyfile(p, _uploads() / fid)
+    att = {"id": fid, "name": p.name, "type": "image/jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "image/png",
+           "size": p.stat().st_size}
+    db.add(models.ChatMessage(room=f"{SYSTEM_ROOM}:{user.id}", user_id=user.id, author_name=user.display_name or user.username,
+                              body=p.name, attachments_json=json.dumps([att], ensure_ascii=False), mentions_json="[]",
+                              via="capture"))
+    db.commit()
+
+
 @router.post("/api/captures/shot")
-def shot(request: Request, top: int = 0, user: models.User = Depends(require_portal_user)) -> dict:
+def shot(request: Request, top: int = 0, db: Session = Depends(get_db),
+         user: models.User = Depends(require_portal_user)) -> dict:
     """The browser window the portal is open in (the one nearest the front, app/front_window.js), on the
     machine the portal runs on, for a page open on that machine. Not the whole screen. `top`: the page's
     own toolbar height (outerHeight - innerHeight, points); given, only the page below it is taken."""
@@ -108,7 +135,7 @@ def shot(request: Request, top: int = 0, user: models.User = Depends(require_por
     if not raw.startswith(b"\x89PNG"):
         # The portal's process lacks macOS Screen Recording ("could not create image from display").
         raise HTTPException(503, "screen-recording")
-    return _save(user, raw, "", ".png")
+    return _save(user, raw, "", ".png", db)
 
 
 FRONT = Path(__file__).resolve().parent.parent / "front_window.js"

@@ -767,7 +767,7 @@ export default function SidebarPortal({
     if (shotKey(e)) {
       if (e.defaultPrevented) return
       e.preventDefault()                          // never the browser's "save page"
-      takeShot(false)
+      takeShot()
       return
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -877,7 +877,7 @@ export default function SidebarPortal({
     if (k === 's') {
       e.preventDefault()
       // No "taking…" notice first: it would be in the picture (2026-12-14). Only the result is said.
-      takeShot(false)
+      takeShot()
       return
     }
     if (k === 'u') { e.preventDefault(); setFly(null); setOpenSvcs(new Set()); setTimeout(paint, 0); return }
@@ -1543,11 +1543,11 @@ export default function SidebarPortal({
   }
 
   // The chat's /capture /live /prev /home. '' done, else the dictionary key of why not.
-  const chatGoTo = (c, byIcon) => {
+  const chatGoTo = (c) => {
     if (c === 'capture') {
       // The chat closes first, so the picture is of the page, not of the chat over it.
       setChatOpen(false)
-      setTimeout(() => takeShot(!!byIcon), 300)  // from the logo row's button: the notice goes up there, by the bar
+      setTimeout(takeShot, 300)
       return ''
     }
     if (c === 'live') { enterLive(); return '' }
@@ -1561,14 +1561,12 @@ export default function SidebarPortal({
   const [shot, setShot] = useState(null)
   // Taken: the screen blinks once, faintly, as a camera would (2026-12-14); a new key replays it.
   const [flash, setFlash] = useState(0)
-  const shotTop = useRef(false)
   // While a capture is being made the logo is a moving camera (left out of a drawn picture).
   const [shooting, setShooting] = useState(false)
   const shootRef = useRef(false)
-  function takeShot(top) {
+  function takeShot() {
     if (shootRef.current) return                 // one at a time: a second press while busy does nothing
     shootRef.current = true
-    shotTop.current = top
     captureShot(() => setShooting(true)).then(shotDone)
   }
   function shotDone(r) {
@@ -1576,14 +1574,16 @@ export default function SidebarPortal({
     setShooting(false)
     // Gone by a timer, not animationend: a hidden tab pauses the animation and would keep the white layer.
     if (r.ok) { setFlash((n) => n + 1); setTimeout(() => setFlash(0), 400) }
-    // Up top, it stands just right of whatever bar is out now (the panel's left edge, measured then).
-    const left = shotTop.current ? Math.round(mainRef.current?.getBoundingClientRect().left || 72) + 8 : null
+    // However it was taken (button, ⌘S, s, /capture): a bubble up top, pointing at whatever bar is out
+    // now (the panel's left edge, measured then). The bottom corner was missed (2026-12-16).
+    const left = Math.round(mainRef.current?.getBoundingClientRect().left || 72) + 14
     setShot({ ...(r.ok ? { tone: 'ok', name: r.name } : { tone: 'bad', key: r.key }), left })
   }
   useEffect(() => {
-    // Done: gone after 1.5 s. A failure stays until its × (it says what to fix, so give time to read it).
-    if (!shot || shot.tone !== 'ok' || shot.view) return undefined   // shown large: stays until that closes
-    const t = setTimeout(() => setShot(null), 1500)
+    // Done: gone after 2 s, counted again from when the pointer leaves it. A failure stays until its ×
+    // (it says what to fix, so give time to read it).
+    if (!shot || shot.tone !== 'ok' || shot.view || shot.hover) return undefined   // shown large: stays until that closes
+    const t = setTimeout(() => setShot(null), 2000)
     return () => clearTimeout(t)
   }, [shot])
   // The tab: "<host>", and " · <service>" while one is open (the page's own heading's name).
@@ -2106,7 +2106,7 @@ export default function SidebarPortal({
           <span style={{ flex: 1 }} />
           {/* A picture of the page (as /capture and command-mode s), into Inbox → Screen captures. */}
           <button type="button" className="pl-fold" title={tr('p_cap_button')} aria-label={tr('p_cap_button')}
-            onClick={() => chatGoTo('capture', true)}>
+            onClick={() => chatGoTo('capture')}>
             <Icon name="camera" size={14} color="var(--dock-text-secondary)" />
           </button>
           {/* Bright/dark for NEON's pages and the rack services: the account's. */}
@@ -2562,7 +2562,8 @@ export default function SidebarPortal({
       {ctxMenu()}
       {flash > 0 && <div key={flash} className="pl-flash" aria-hidden />}
       {shot && (
-        <div className={`pl-shot ${shot.tone}${shot.left != null ? ' top' : ''}`} role="status" style={shot.left != null ? { left: shot.left } : undefined}>
+        <div className={`pl-shot ${shot.tone}`} role="status" style={{ left: shot.left }}
+          onMouseEnter={() => setShot((v) => v && { ...v, hover: true })} onMouseLeave={() => setShot((v) => v && { ...v, hover: false })}>
           <span>{shot.tone === 'ok' ? tr('p_cap_shot_ok', shot.name) : tr(shot.key)}</span>
           {shot.tone === 'ok' && <button type="button" onClick={() => setShot({ ...shot, view: true })}>{tr('p_cap_shot_view')}</button>}
           {shot.tone === 'ok' && <button type="button" onClick={() => { setShot(null); viaButton.current = true; openSettings('inbox') }}>{tr('p_cap_shot_see')}</button>}

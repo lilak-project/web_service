@@ -59,6 +59,19 @@ class Captures(unittest.TestCase):
         self.assertEqual(c.post("/api/captures", content=b"<svg/>", headers=self.ann).status_code, 415)
         self.assertEqual(c.delete(f"/api/captures/{name}", headers=self.ann).json(), {"ok": True})
 
+    def test_a_capture_is_a_line_in_the_takers_own_system_room(self):
+        n = c.post("/api/captures", content=PNG, headers=self.ann).json()["name"]
+        mine = c.get("/api/chat/messages", params={"room": "system"}, headers=self.ann).json()["messages"]
+        m = next(x for x in mine if x["body"] == n)
+        self.assertEqual((m["via"], m["run"], m["attachments"][0]["name"], m["attachments"][0]["type"]), ("capture", None, n, "image/png"))
+        fid = m["attachments"][0]["id"]
+        self.assertEqual(c.get(f"/api/chat/files/{fid}", params={"room": "system"}, headers=self.ann).content, PNG)
+        self.assertFalse(any(x["body"] == n for x in c.get("/api/chat/messages", params={"room": "system"}, headers=self.bob).json()["messages"]))
+        self.assertEqual(c.get(f"/api/chat/files/{fid}", params={"room": "system"}, headers=self.bob).status_code, 404)
+        self.assertFalse(any(x["body"] == n for x in c.get("/api/chat/messages", params={"room": "portal"}, headers=self.ann).json()["messages"]))
+        c.delete(f"/api/captures/{n}", headers=self.ann)       # the line stays (cleared in the chat), the file goes
+        self.assertEqual(c.get(f"/api/chat/files/{fid}", params={"room": "system"}, headers=self.ann).content, PNG)
+
     def test_server_shot_only_for_a_signed_in_page_on_this_machine(self):
         # command-mode s: never without a sign-in, never with an MCP token, and never for a page elsewhere
         # (TestClient's Host "testserver" is not this machine) — there the page takes its own picture.

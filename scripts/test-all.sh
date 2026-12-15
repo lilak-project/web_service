@@ -45,6 +45,7 @@ step "entry default tests"        $PY -W ignore $ROOT/service_manager/tests/test
 step "capture tests"              $PY -W ignore $ROOT/service_manager/tests/test_captures.py
 step "tidy runboard tests"        $PY -W ignore $ROOT/service_manager/tests/test_tidy_runboard.py
 step "tidy slides tests"          $PY -W ignore $ROOT/service_manager/tests/test_tidy_slides.py
+step "analysis run safety tests"  $PY -W ignore $ROOT/analysis/backend/test_run_safety.py
 step "icon clean tests"         $PY -W ignore $ROOT/service_manager/tests/test_icon_clean.py
 step "spawn stdin tests"         $PY -W ignore $ROOT/service_manager/tests/test_spawn_stdin.py
 step "sandbox dist tests"        $PY -W ignore $ROOT/service_manager/tests/test_sandbox_dist.py

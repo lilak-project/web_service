@@ -179,12 +179,14 @@ console.log('one command mode ok')
   assert.ok(!/setFold\(false\)/.test(sp.slice(sp.indexOf('const openForCmd'), sp.indexOf('const enterCmd'))), 'going into command mode leaves the bar as it is')
   assert.ok(!/\.pl-root\.cmd \.pl-side[^{]*\{[^}]*box-shadow/.test(scss), 'no ring round the bar, only the card pointed at')
   assert.ok(/\.pc-size-s \{ --pc-box-h: 36px;/.test(css) && /\.pc-size-l \{ --pc-box-h: 56px;/.test(css), 'small and large change the boxes, not only the width')
-  assert.ok(/onGo=\{chatGoTo\}/.test(sp) && /onClick=\{\(\) => chatGoTo\('capture', true\)\}/.test(sp) && /setChatOpen\(false\)\n/.test(sp) && !/tone: 'wait' \}\)/.test(sp), 'chat /capture /live /prev /home and the capture button by the theme switch')
+  assert.ok(/onGo=\{chatGoTo\}/.test(sp) && /onClick=\{\(\) => chatGoTo\('capture'\)\}/.test(sp) && /setChatOpen\(false\)\n/.test(sp) && !/tone: 'wait' \}\)/.test(sp), 'chat /capture /live /prev /home and the capture button by the theme switch')
   assert.ok(/!p\.fill\.endsWith\(' '\)/.test(pc), 'Enter runs a command that takes nothing after it at once')
   assert.ok(!/pc-size-s \{ --pc-w/.test(css) && !/pc-size-l \{ --pc-w/.test(css), 'one width for every size')
   assert.ok(/\.pc-panel > \* \{ flex-shrink: 0; \}/.test(css), 'the / list scrolls to its end, cards not squeezed')
-  assert.ok((sp.match(/captureShot\(/g) || []).length === 1 && /captureShot\(\(\) => setShooting\(true\)\)\.then\(shotDone\)/.test(sp) && (sp.match(/takeShot\((false|!!byIcon)\)/g) || []).length === 3 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
-  assert.ok(/chatGoTo\('capture', true\)/.test(sp) && /\.pl-shot\.top \{ top: 8px;/.test(scss), 'the camera button puts its notice up top, beside the bar')
+  assert.ok((sp.match(/captureShot\(/g) || []).length === 1 && /captureShot\(\(\) => setShooting\(true\)\)\.then\(shotDone\)/.test(sp) && (sp.match(/(?<!function )takeShot\(\)|setTimeout\(takeShot, 300\)/g) || []).length === 3 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
+  // 2026-12-16: every way (button, ⌘S, s, /capture) leaves the same bubble up top, its tail at the bar.
+  assert.ok(!/shotTop|\.pl-shot\.top/.test(sp + scss) && /const left = Math\.round\(mainRef/.test(sp) && /style=\{\{ left: shot\.left \}\}/.test(sp)
+    && /\.pl-shot \{[^}]*top: 8px;[^}]*border-radius: 12px/.test(scss) && /\.pl-shot::before \{ left: -8px/.test(scss), 'one bubble up top, however it was taken')
   { const cs = readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
     assert.ok(/return drawPage\(busy\)/.test(cs) && /await import\('modern-screenshot'\)/.test(cs) && /'pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash'/.test(cs) && /fr\.contentDocument/.test(cs),
       'no screen sharing (http): the page draws itself, frames laid in, chat and notices left out') }
@@ -193,15 +195,16 @@ console.log('one command mode ok')
     assert.ok(/own && onHideCard\s*\? projRow\(one, one \? one\.hidden : null, one \? \(h\) => hideCard\(one\.key, h\)/.test(rv)
       && /onHideCard=\{mineOn \? \(k, h\) => personal\.hideCard\(k, h\) : undefined\}/.test(sp), 'a group panel shows and hides on one\'s own sidebar there') }
   // 2026-12-15: a capture's notice: done goes after 1.5 s, a failure stays; both close on their ×.
-  assert.ok(/shot\.tone !== 'ok' \|\| shot\.view\) return undefined.*\n\s*const t = setTimeout\(\(\) => setShot\(null\), 1500\)/.test(sp)
-    && /className="pl-shot-x" onClick=\{\(\) => setShot\(null\)\}/.test(sp), 'capture notice: 1.5 s when done, × to close')
+  assert.ok(/shot\.tone !== 'ok' \|\| shot\.view \|\| shot\.hover\) return undefined.*\n\s*const t = setTimeout\(\(\) => setShot\(null\), 2000\)/.test(sp)
+    && /onMouseEnter=\{\(\) => setShot\(\(v\) => v && \{ \.\.\.v, hover: true \}\)\}/.test(sp) && /onMouseLeave=\{\(\) => setShot\(\(v\) => v && \{ \.\.\.v, hover: false \}\)\}/.test(sp)
+    && /className="pl-shot-x" onClick=\{\(\) => setShot\(null\)\}/.test(sp), 'capture notice: 2 s when done, held while pointed at, × to close')
   { // 2026-12-15: Screen captures opens folded and reads nothing until opened; twenty a page, paged from its bar.
     const cp = readFileSync(new URL('../frontend/src/pages/portal/Captures.jsx', import.meta.url), 'utf8')
     assert.ok(/const SHOW = 20\n/.test(cp) && /useEffect\(\(\) => \{ if \(open\) load\(\) \}, \[open\]\)/.test(cp)
       && /if \(!open\) return\n\s*launcher\.get\('\/services\/note\/projects'\)/.test(cp) && /open=\{false\} onFold=/.test(cp)
       && /\.slice\(pg \* SHOW, pg \* SHOW \+ SHOW\)/.test(cp), 'captures: folded, lazy, twenty a page') }
   // 2026-12-15: the capture notice's View shows the shot large (the inbox's own large view) and holds the 1.5 s close.
-  assert.ok(/shot\.tone !== 'ok' \|\| shot\.view\) return undefined/.test(sp) && /\{shot\?\.view && <ShotView name=\{shot\.name\} onClose=\{\(\) => setShot\(null\)\} \/>\}/.test(sp)
+  assert.ok(/shot\.tone !== 'ok' \|\| shot\.view \|\| shot\.hover\) return undefined/.test(sp) && /\{shot\?\.view && <ShotView name=\{shot\.name\} onClose=\{\(\) => setShot\(null\)\} \/>\}/.test(sp)
     && /export function ShotView[\s\S]*<CaptureBig /.test(readFileSync(new URL('../frontend/src/pages/portal/Captures.jsx', import.meta.url), 'utf8')), 'capture notice: View')
   console.log('chat boxes ok')
 }
