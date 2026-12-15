@@ -253,6 +253,11 @@ class Reach(unittest.TestCase):
                 self.put(service="flow", path=H + "/never/seen", status="blocked")
                 lpa._reach_cache = {}
                 self.assertEqual((lpa.reach_status(H + "/never/seen/before"), lpa.reach(H + "/never/seen/before")), ("blocked", False))
+                # A press just after the manager approves is let through: only a yes is kept
+                # (a "waiting" kept 10 s said "not approved" to the next press — atomx runboard).
+                self.assertEqual(lpa.reach_status(H + "/asked/then/approved"), "waiting")
+                self.put(service="flow", path=H + "/asked/then/approved", status="approved")
+                self.assertTrue(lpa.reach(H + "/asked/then/approved"))
             finally:
                 urllib.request.urlopen = real
         finally:

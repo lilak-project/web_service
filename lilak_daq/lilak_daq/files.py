@@ -219,17 +219,18 @@ def _under_portal() -> bool:
 
 
 def _person(request: Request, allow: Optional[Callable[[Request], bool]] = None) -> str:
-    """Who is asking: their portal email. Under the portal: a signed-in person (else 401) whom
+    """Key marks by portal email or, for email-less accounts, portal username.
+    Under the portal: a signed-in person (else 401) whom
     `allow(request)` lets in -- or, with no `allow`, a portal manager (else 403)."""
     if not _under_portal():
         return "local"                                 # run on its own: one local user
     from lilak_portal_auth import identity, is_manager
     me = identity(request, request.headers.get("authorization"))
-    if not me.get("authenticated") or not me.get("email"):
+    if not me.get("authenticated") or not (me.get("email") or me.get("username")):
         raise HTTPException(401, "sign in to the portal to browse files")
     if not (allow(request) if allow is not None else is_manager(me)):
         raise HTTPException(403, "browsing this service's folders needs control of it")
-    return me["email"]
+    return me.get("email") or "username\0" + me["username"]
 
 
 def _reached(roots: list[str], why: str) -> list[str]:

@@ -1131,6 +1131,7 @@
 .pl-cap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: var(--dock-surface); }
 .pl-cap-title { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-small); }
 .pl-cap-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pl-cap-pager { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); color: var(--dock-text-secondary); font-variant-numeric: tabular-nums; }
 .pl-cap-stage { flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; padding: 8px; }
 .pl-cap-stage img { flex: 1; min-width: 0; max-height: 100%; object-fit: contain; }
 .pl-cap-stage .pl-cap-step { flex: none; min-width: 44px; min-height: 44px; font-size: var(--fs-plate); }
@@ -1144,8 +1145,16 @@
 .pl-shot.ok { border-color: var(--dock-success-text); }
 .pl-shot.bad { border-color: var(--dock-danger-text); color: var(--dock-danger-text); }
 .pl-shot button { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--dock-border-default); background: var(--dock-surface-2); color: var(--dock-text-link); font: inherit; cursor: pointer; }
+.pl-shot .pl-shot-x { width: 32px; padding: 0; display: grid; place-items: center; color: var(--dock-text-secondary); }
 
 /* A capture taken: one faint white blink over everything (SidebarPortal shotDone). */
 .pl-flash { position: fixed; inset: 0; z-index: 200; background: #fff; pointer-events: none; animation: pl-flash .35s ease-out forwards; }
 @keyframes pl-flash { from { opacity: .35; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pl-flash { animation-duration: .01s; } }
+
+/* A capture being made: the logo becomes a camera that pulses (SidebarPortal takeShot); the drawn
+   picture leaves it out (captureShot SKIP), so it covers the mark and the mark is what gets drawn. */
+.pl-mark { position: relative; }
+.pl-shooting { position: absolute; inset: 0; display: grid; place-items: center; background: var(--dock-surface-2); color: var(--dock-border-focus); animation: pl-shooting .9s ease-in-out infinite; }
+@keyframes pl-shooting { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.82); opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .pl-shooting { animation: none; } }

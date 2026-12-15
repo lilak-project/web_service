@@ -14,8 +14,10 @@ import { copyText } from './copyText'
  * "Send to note" puts one into a note project this account may enter (note's own POST /api/file,
  * through the proxy, the way a picture dropped in the editor goes) and copies `![[name]]` to paste
  * into the note being edited. A portal with no note project to enter shows no such button.
+ * Folded at first: nothing is read until it is opened. Twenty at a time, paged from its bar
+ * (the list is cut here, so only the pictures on the page are fetched).
  */
-const SHOW = 24
+const SHOW = 20
 const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('lilak_portal_token') || ''}` })
 
 function useBlobs(names) {
@@ -47,22 +49,57 @@ async function copyPicture(url) {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
 }
 
+/** The large view: one capture over everything; a click outside the picture (or ×) closes it. */
+function CaptureBig({ c, url, label, tools, prev, next, onClose }) {
+  return (
+    <div className="pl-cap-big" role="dialog" aria-label={c.name} onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="pl-cap-bar">
+        <span className="pl-cap-title">{label}</span>
+        {tools}
+        <Button variant="secondary" onClick={onClose}>{tr('p_cap_close')}</Button>
+      </div>
+      <div className="pl-cap-stage" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
+        {prev}
+        {url ? <img src={url} alt={c.name} /> : <span className="pl-cap-wait" />}
+        {next}
+      </div>
+    </div>
+  )
+}
+
+/** The capture just taken, shown large where one is (the capture notice's View): Esc, × or outside closes. */
+export function ShotView({ name, onClose }) {
+  const urls = useBlobs([name])
+  useEffect(() => {
+    // Caught first and kept here: the cover's own Esc (command mode) must not take it too.
+    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [onClose])
+  return <CaptureBig c={{ name }} url={urls[name]} label={name} onClose={onClose} />
+}
+
 export default function Captures() {
   const [list, setList] = useState(null)
-  const [more, setMore] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [page, setPage] = useState(0)
   const [at, setAt] = useState(-1)                 // the one shown large, -1 none
   const [arm, setArm] = useState('')               // a delete pressed once: its name
   const [notes, setNotes] = useState([])          // the note projects this account may enter
   const [pick, setPick] = useState('')             // "send to note" pressed with several: the capture's name
   useEffect(() => {
+    if (!open) return
     launcher.get('/services/note/projects').then((r) => setNotes((r.data || []).filter((p) => p.can_enter).map((p) => p.name)))
       .catch(() => setNotes([]))
-  }, [])
+  }, [open])
   const load = () => launcher.get('/captures').then((r) => setList(r.data || [])).catch(() => setList([]))
-  useEffect(() => { load() }, [])
-  const shown = (list || []).slice(0, more ? undefined : SHOW)
+  useEffect(() => { if (open) load() }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
+  const pages = Math.max(1, Math.ceil((list || []).length / SHOW))
+  const pg = Math.min(page, pages - 1)             // a delete on the last page can empty it
+  const shown = (list || []).slice(pg * SHOW, pg * SHOW + SHOW)
   const urls = useBlobs(shown.map((c) => c.name).concat(at >= 0 && list?.[at] ? [list[at].name] : []))
   const cur = at >= 0 ? list?.[at] : null
+  useEffect(() => { if (at >= 0) setPage(Math.floor(at / SHOW)) }, [at])   // ← → in the large view turn the page too
 
   useEffect(() => {
     if (!cur) return undefined
@@ -114,34 +151,29 @@ export default function Captures() {
   )
 
   return (
-    <Panel bare fold title={tr('p_cap_title')} hint={list?.length ? `${list.length}` : undefined}>
+    <Panel bare fold open={false} onFold={(o) => { setOpen(o); if (!o) setAt(-1) }} title={tr('p_cap_title')}
+      right={open && list?.length > SHOW && (
+        <span className="pl-cap-pager">
+          <Button variant="secondary" aria-label={tr('p_cap_page_prev')} title={tr('p_cap_page_prev')} disabled={pg <= 0} onClick={() => setPage(pg - 1)}>‹</Button>
+          <span>{tr('p_cap_page', pg * SHOW + 1, pg * SHOW + shown.length, list.length)}</span>
+          <Button variant="secondary" aria-label={tr('p_cap_page_next')} title={tr('p_cap_page_next')} disabled={pg >= pages - 1} onClick={() => setPage(pg + 1)}>›</Button>
+        </span>)}
+      hint={open && list?.length && list.length <= SHOW ? `${list.length}` : undefined}>
       {list && !list.length && <Row className="empty">{tr('p_cap_none')}</Row>}
       {shown.length > 0 && (
         <div className="pl-cap-grid">
           {shown.map((c, i) => (
-            <button key={c.name} type="button" className="pl-cap-thumb" title={c.path} onClick={() => setAt(i)}>
+            <button key={c.name} type="button" className="pl-cap-thumb" title={c.path} onClick={() => setAt(pg * SHOW + i)}>
               {urls[c.name] ? <img src={urls[c.name]} alt={c.name} /> : <span className="pl-cap-wait" />}
               <span className="pl-cap-name">{c.name}</span>
             </button>
           ))}
         </div>
       )}
-      {list && list.length > SHOW && !more && (
-        <Row className="empty"><Button variant="secondary" onClick={() => setMore(true)}>{tr('p_cap_more', list.length - SHOW)}</Button></Row>
-      )}
       {cur && (
-        <div className="pl-cap-big" role="dialog" aria-label={cur.name} onClick={(e) => { if (e.target === e.currentTarget) setAt(-1) }}>
-          <div className="pl-cap-bar">
-            <span className="pl-cap-title">{cur.name} · {at + 1}/{list.length}</span>
-            {tools(cur)}
-            <Button variant="secondary" onClick={() => setAt(-1)}>{tr('p_cap_close')}</Button>
-          </div>
-          <div className="pl-cap-stage">
-            <Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_prev')} disabled={at <= 0} onClick={() => setAt(at - 1)}>‹</Button>
-            {urls[cur.name] ? <img src={urls[cur.name]} alt={cur.name} /> : <span className="pl-cap-wait" />}
-            <Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_next')} disabled={at >= list.length - 1} onClick={() => setAt(at + 1)}>›</Button>
-          </div>
-        </div>
+        <CaptureBig c={cur} url={urls[cur.name]} label={`${cur.name} · ${at + 1}/${list.length}`} tools={tools(cur)} onClose={() => setAt(-1)}
+          prev={<Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_prev')} disabled={at <= 0} onClick={() => setAt(at - 1)}>‹</Button>}
+          next={<Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_next')} disabled={at >= list.length - 1} onClick={() => setAt(at + 1)}>›</Button>} />
       )}
     </Panel>
   )

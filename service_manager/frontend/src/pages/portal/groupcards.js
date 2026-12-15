@@ -91,5 +91,7 @@ export const servicesTouched = (r) => [...new Set([...(r?.joined || []), ...(r?.
  *  click leaves. `{ cmd, chat, fly, managing }` → `{ closeChat, closeFly, enter }`. */
 /** ⌘J / Ctrl+J (KeyJ: the place, so ㅓ on a Korean layout counts): open the chat and write. */
 export const chatKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyJ'
+// ⌘S / Ctrl+S: a screen capture, by the key's place (ㄴ on a Korean layout too).
+export const shotKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyS'
 
 export const escPress = ({ cmd, chat, fly, managing }) => ({ closeChat: !!chat, closeFly: !!fly && !managing, enter: !cmd })

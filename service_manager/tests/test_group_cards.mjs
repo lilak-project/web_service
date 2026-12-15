@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { chatKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { chatKey, shotKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -157,6 +157,17 @@ console.log('one command mode ok')
   assert.ok(/pc-glyph">\/</.test(pc) && /!typing && !panel/.test(pc), '/commands and @names list in the history\'s place')
   assert.ok(chatKey({ metaKey: true, code: 'KeyJ', key: 'ㅓ' }) && chatKey({ ctrlKey: true, code: 'KeyJ', key: 'j' }), '⌘J / Ctrl+J, Korean layout too')
   assert.ok(!chatKey({ metaKey: true, shiftKey: true, code: 'KeyJ' }) && !chatKey({ code: 'KeyJ', key: 'j' }), 'not ⇧⌘J, not a bare j')
+  // ⌘S / Ctrl+S captures, from anywhere; a service that saves on it takes it first; the logo becomes a camera
+  // that the drawn picture leaves out, still under reduced motion.
+  assert.ok(shotKey({ metaKey: true, code: 'KeyS', key: 'ㄴ' }) && shotKey({ ctrlKey: true, code: 'KeyS', key: 's' }), '⌘S / Ctrl+S, Korean layout too')
+  assert.ok(!shotKey({ metaKey: true, shiftKey: true, code: 'KeyS' }) && !shotKey({ code: 'KeyS', key: 's' }), 'not ⇧⌘S, not a bare s')
+  { const spx = readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
+    const csx = readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
+    const ssx = readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
+    assert.ok(/if \(shotKey\(e\)\) \{\s*if \(e\.defaultPrevented\) return\s*e\.preventDefault\(\)/.test(spx), "⌘S: a service's own save goes first")
+    assert.ok(/shooting && <span className="pl-shooting">/.test(spx) && /'pl-shooting'\]/.test(csx), 'the camera is left out of the drawn picture')
+    assert.ok(/drawPage\(busy = \(\) => \{\}\) \{\s*busy\(\)/.test(csx) && !/shot', null[^\n]*\n[^\n]*busy/.test(csx), "busy on the drawn way, not on the server's real-screen shot")
+    assert.ok(/prefers-reduced-motion: reduce\) \{ \.pl-shooting \{ animation: none/.test(ssx), 'reduced motion: the icon only') }
   assert.ok(/pc-hov/.test(pc) && !/className="pc-side"/.test(pc), 'reply / delete are tiles beside the box, not icons over it')
   assert.ok(/panel === 'lay'/.test(pc) && !/layOpen/.test(pc), 'settings open in the history\'s place')
   assert.ok(/URL\.createObjectURL\(f\)/.test(pc) && /revokeObjectURL\(a\.url\)/.test(pc) && /sendable\(atts\)/.test(pc), 'a picture to send previews from the file, its address never sent')
@@ -172,15 +183,26 @@ console.log('one command mode ok')
   assert.ok(/!p\.fill\.endsWith\(' '\)/.test(pc), 'Enter runs a command that takes nothing after it at once')
   assert.ok(!/pc-size-s \{ --pc-w/.test(css) && !/pc-size-l \{ --pc-w/.test(css), 'one width for every size')
   assert.ok(/\.pc-panel > \* \{ flex-shrink: 0; \}/.test(css), 'the / list scrolls to its end, cards not squeezed')
-  assert.ok((sp.match(/captureShot\(\)\.then\(shotDone\)/g) || []).length === 2 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
+  assert.ok((sp.match(/captureShot\(/g) || []).length === 1 && /captureShot\(\(\) => setShooting\(true\)\)\.then\(shotDone\)/.test(sp) && (sp.match(/takeShot\((false|!!byIcon)\)/g) || []).length === 3 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
   assert.ok(/chatGoTo\('capture', true\)/.test(sp) && /\.pl-shot\.top \{ top: 8px;/.test(scss), 'the camera button puts its notice up top, beside the bar')
   { const cs = readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
-    assert.ok(/return drawPage\(\)/.test(cs) && /await import\('modern-screenshot'\)/.test(cs) && /'pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash'/.test(cs) && /fr\.contentDocument/.test(cs),
+    assert.ok(/return drawPage\(busy\)/.test(cs) && /await import\('modern-screenshot'\)/.test(cs) && /'pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash'/.test(cs) && /fr\.contentDocument/.test(cs),
       'no screen sharing (http): the page draws itself, frames laid in, chat and notices left out') }
   { // 2026-12-14: Show in a group's panel on My sidebar wrote the shared default, so the card stayed hidden there.
     const rv = readFileSync(new URL('../frontend/src/pages/portal/RackView.jsx', import.meta.url), 'utf8')
     assert.ok(/own && onHideCard\s*\? projRow\(one, one \? one\.hidden : null, one \? \(h\) => hideCard\(one\.key, h\)/.test(rv)
       && /onHideCard=\{mineOn \? \(k, h\) => personal\.hideCard\(k, h\) : undefined\}/.test(sp), 'a group panel shows and hides on one\'s own sidebar there') }
+  // 2026-12-15: a capture's notice: done goes after 1.5 s, a failure stays; both close on their ×.
+  assert.ok(/shot\.tone !== 'ok' \|\| shot\.view\) return undefined.*\n\s*const t = setTimeout\(\(\) => setShot\(null\), 1500\)/.test(sp)
+    && /className="pl-shot-x" onClick=\{\(\) => setShot\(null\)\}/.test(sp), 'capture notice: 1.5 s when done, × to close')
+  { // 2026-12-15: Screen captures opens folded and reads nothing until opened; twenty a page, paged from its bar.
+    const cp = readFileSync(new URL('../frontend/src/pages/portal/Captures.jsx', import.meta.url), 'utf8')
+    assert.ok(/const SHOW = 20\n/.test(cp) && /useEffect\(\(\) => \{ if \(open\) load\(\) \}, \[open\]\)/.test(cp)
+      && /if \(!open\) return\n\s*launcher\.get\('\/services\/note\/projects'\)/.test(cp) && /open=\{false\} onFold=/.test(cp)
+      && /\.slice\(pg \* SHOW, pg \* SHOW \+ SHOW\)/.test(cp), 'captures: folded, lazy, twenty a page') }
+  // 2026-12-15: the capture notice's View shows the shot large (the inbox's own large view) and holds the 1.5 s close.
+  assert.ok(/shot\.tone !== 'ok' \|\| shot\.view\) return undefined/.test(sp) && /\{shot\?\.view && <ShotView name=\{shot\.name\} onClose=\{\(\) => setShot\(null\)\} \/>\}/.test(sp)
+    && /export function ShotView[\s\S]*<CaptureBig /.test(readFileSync(new URL('../frontend/src/pages/portal/Captures.jsx', import.meta.url), 'utf8')), 'capture notice: View')
   console.log('chat boxes ok')
 }
 

@@ -22,8 +22,9 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
-import { setMember, cardKey, chatKey, escPress, firstFour, holdsSel, staysOpen, noProjects, PEEK_MS, readHomeView, writeHomeView } from './groupcards'
+import { setMember, cardKey, chatKey, shotKey, escPress, firstFour, holdsSel, staysOpen, noProjects, PEEK_MS, readHomeView, writeHomeView } from './groupcards'
 import { captureShot } from './captureShot'
+import { ShotView } from './Captures'
 import './sidebar.css'
 
 /** The card a selection is on. A service split into project cards has none of its
@@ -761,6 +762,14 @@ export default function SidebarPortal({
       window.dispatchEvent(new Event('lilak:chat-focus'))
       return
     }
+    // ⌘S / Ctrl+S, anywhere, as command-mode s. A service that saves on it (nptool_runner's script)
+    // takes it first and holds it back (defaultPrevented): then it is that service's, not a capture.
+    if (shotKey(e)) {
+      if (e.defaultPrevented) return
+      e.preventDefault()                          // never the browser's "save page"
+      takeShot(false)
+      return
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const el = (e.target?.ownerDocument || document).activeElement
     const tag = (el?.tagName || '').toUpperCase()
@@ -868,8 +877,7 @@ export default function SidebarPortal({
     if (k === 's') {
       e.preventDefault()
       // No "taking…" notice first: it would be in the picture (2026-12-14). Only the result is said.
-      shotTop.current = false
-      captureShot().then(shotDone)
+      takeShot(false)
       return
     }
     if (k === 'u') { e.preventDefault(); setFly(null); setOpenSvcs(new Set()); setTimeout(paint, 0); return }
@@ -1537,10 +1545,9 @@ export default function SidebarPortal({
   // The chat's /capture /live /prev /home. '' done, else the dictionary key of why not.
   const chatGoTo = (c, byIcon) => {
     if (c === 'capture') {
-      shotTop.current = !!byIcon                 // from the logo row's button: the notice goes up there, by the bar
       // The chat closes first, so the picture is of the page, not of the chat over it.
       setChatOpen(false)
-      setTimeout(() => captureShot().then(shotDone), 300)
+      setTimeout(() => takeShot(!!byIcon), 300)  // from the logo row's button: the notice goes up there, by the bar
       return ''
     }
     if (c === 'live') { enterLive(); return '' }
@@ -1555,7 +1562,18 @@ export default function SidebarPortal({
   // Taken: the screen blinks once, faintly, as a camera would (2026-12-14); a new key replays it.
   const [flash, setFlash] = useState(0)
   const shotTop = useRef(false)
+  // While a capture is being made the logo is a moving camera (left out of a drawn picture).
+  const [shooting, setShooting] = useState(false)
+  const shootRef = useRef(false)
+  function takeShot(top) {
+    if (shootRef.current) return                 // one at a time: a second press while busy does nothing
+    shootRef.current = true
+    shotTop.current = top
+    captureShot(() => setShooting(true)).then(shotDone)
+  }
   function shotDone(r) {
+    shootRef.current = false
+    setShooting(false)
     // Gone by a timer, not animationend: a hidden tab pauses the animation and would keep the white layer.
     if (r.ok) { setFlash((n) => n + 1); setTimeout(() => setFlash(0), 400) }
     // Up top, it stands just right of whatever bar is out now (the panel's left edge, measured then).
@@ -1563,8 +1581,9 @@ export default function SidebarPortal({
     setShot({ ...(r.ok ? { tone: 'ok', name: r.name } : { tone: 'bad', key: r.key }), left })
   }
   useEffect(() => {
-    if (!shot || shot.tone === 'wait') return undefined
-    const t = setTimeout(() => setShot(null), 8000)
+    // Done: gone after 1.5 s. A failure stays until its × (it says what to fix, so give time to read it).
+    if (!shot || shot.tone !== 'ok' || shot.view) return undefined   // shown large: stays until that closes
+    const t = setTimeout(() => setShot(null), 1500)
     return () => clearTimeout(t)
   }, [shot])
   // The tab: "<host>", and " · <service>" while one is open (the page's own heading's name).
@@ -2076,7 +2095,8 @@ export default function SidebarPortal({
             title={manage
               ? tr("p_not_while_managing")
               : tr("p_collapse_expand")}>
-            <span className="pl-mark"><Icon name="lilak" size={26} /></span>
+            <span className="pl-mark"><Icon name="lilak" size={26} />
+              {shooting && <span className="pl-shooting"><Icon name="camera" size={18} /></span>}</span>
             {/* WHICH portal: with a main and its mirrors (sync), the mark does
                 not say which server this window is on; the host and the build do. */}
             <span className="sub" title={info ? `${info.host || '?'}${info.version ? ` · ${info.version}` : ''}` : ''}>
@@ -2543,10 +2563,13 @@ export default function SidebarPortal({
       {flash > 0 && <div key={flash} className="pl-flash" aria-hidden />}
       {shot && (
         <div className={`pl-shot ${shot.tone}${shot.left != null ? ' top' : ''}`} role="status" style={shot.left != null ? { left: shot.left } : undefined}>
-          <span>{shot.tone === 'wait' ? tr('p_cap_shot_wait') : shot.tone === 'ok' ? tr('p_cap_shot_ok', shot.name) : tr(shot.key)}</span>
+          <span>{shot.tone === 'ok' ? tr('p_cap_shot_ok', shot.name) : tr(shot.key)}</span>
+          {shot.tone === 'ok' && <button type="button" onClick={() => setShot({ ...shot, view: true })}>{tr('p_cap_shot_view')}</button>}
           {shot.tone === 'ok' && <button type="button" onClick={() => { setShot(null); viaButton.current = true; openSettings('inbox') }}>{tr('p_cap_shot_see')}</button>}
+          <button type="button" className="pl-shot-x" onClick={() => setShot(null)} title={tr('p_close')} aria-label={tr('p_close')}><Icon name="x" size={14} /></button>
         </div>
       )}
+      {shot?.view && <ShotView name={shot.name} onClose={() => setShot(null)} />}
       {!signedOut && user && (
         <div style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
           <PortalChat open={chatOpen} onClose={(why) => { setChatOpen(false); if (why === 'esc') enterCmd() }} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}

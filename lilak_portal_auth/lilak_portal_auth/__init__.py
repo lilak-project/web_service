@@ -289,7 +289,12 @@ def reach_info(path, why: str = "", again: bool = False) -> dict:
         ok = {"status": "unreachable", "comments": []}
     if len(_reach_cache) > 512:
         _reach_cache.clear()
-    _reach_cache[real] = (now + _REACH_TTL, ok)
+    # Only a yes is kept: a "waiting" kept for a while turned the press just after the manager's
+    # approval into "not approved" (atomx runboard, 2026-12-15). A no is asked again each time.
+    if ok["status"] == "approved":
+        _reach_cache[real] = (now + _REACH_TTL, ok)
+    else:
+        _reach_cache.pop(real, None)
     return ok
 
 
