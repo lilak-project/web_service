@@ -816,6 +816,7 @@ export default function ProjectsPage() {
       onLogout={logout} onRefresh={refresh}
       onSaveOrder={saveOrder} onRegroup={regroup} onCreateGroup={createGroup} onSetMembers={setMembers} onDeleteGroup={deleteGroup}
       settingsTab={settingsTab} onSettingsTab={setSettingsTab} info={portalInfo} homeIcon={homeIcon}
+      cardsLoading={projects === null}
     />
   )
 }

@@ -31,6 +31,7 @@ Everything else in this document is split by what each mode must satisfy.
 | `identity` `{accepts_portal_token, link_by}` | ✓ | ✓ | how the user identity is carried in (§7) |
 | `capabilities` `{multi_project, import_export}` | optional | optional | declared capabilities (§3.5) |
 | `icon`, `color` | optional | optional | cosmetic; travel with the data |
+| `look` | optional | optional | `dock` \| `neon` \| `rack`: how the cover frames the mark, and its list. A racklist service is rack without it; anything else without it is plain |
 | `entry_project` | optional | optional | one project this service opens straight into (§3.5) |
 
 Missing keys are filled from `registry.KIND_DEFAULTS[kind]` on read, so an empty
@@ -77,7 +78,9 @@ the other projects are untouched and still there in manage mode.
   `$PORTAL_PROJECT`, e.g. elog's `ELOG_EXPERIMENT`).
 
 A project is reached at **`/pp/<service>/<project>/…`** (separate from the
-single-service `/p/<name>/…`). With `capabilities.import_export`, each project is
+single-service `/p/<name>/…`). `capabilities.single_project` beside it keeps the service
+to one project (data kept outside the project, as mail's mailbox is): the portal makes,
+imports or restores no second one. With `capabilities.import_export`, each project is
 exportable/importable as a zip (`data/<service>/projects/<project>/`, minus
 `.port`). Single-service (non-multi) services ignore all of this.
 

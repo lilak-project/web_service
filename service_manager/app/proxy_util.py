@@ -17,6 +17,9 @@ service is the one case we must buffer — it's small and needs `<base>` injecti
 from __future__ import annotations
 
 import json
+import socket
+import ipaddress
+import functools
 from html import escape as html_escape
 from typing import Optional
 from urllib.parse import quote
@@ -172,6 +175,32 @@ def _error_response(exc: Exception) -> Response:
     )
 
 
+
+@functools.lru_cache(maxsize=256)
+def _local_ip(ip: str) -> bool:
+    """`ip` is one of this machine's own addresses: loopback, or one a socket can be bound to here."""
+    try:
+        a = ipaddress.ip_address(ip)
+        if a.is_loopback:
+            return True
+        with socket.socket(socket.AF_INET6 if a.version == 6 else socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.bind((ip, 0))
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def same_host(request) -> bool:
+    """The browser runs on the portal's own machine: the peer is this machine's address and no proxy
+    stood between (no x-forwarded-for / forwarded / x-real-ip). Sent on as `x-lilak-same-host: 1` or `0`, always
+    (note hides and refuses "open folder" on 0); the routers forward a whitelist, so a browser cannot
+    send this header itself. A server opened on itself by its own address counts; another machine opening it does not."""
+    h = request.headers
+    if "x-forwarded-for" in h or "forwarded" in h or "x-real-ip" in h:
+        return False
+    peer = request.client.host if request.client else ""
+    return bool(peer) and _local_ip(peer)
+
 async def stream_proxy(
     request: Request,
     target: str,
@@ -242,6 +271,17 @@ async def stream_proxy(
     return resp
 
 
+def portal_cookie(request):
+    """The `lilak_portal_token` cookie — unless the request came from a sandboxed page (a webpages
+    page is an opaque origin: `Origin: null`, `Sec-Fetch-Site: cross-site`). Such a page must not act
+    as the person through a cookie the browser attached on its own (a POST to a service's API)."""
+    h = request.headers
+    # A link followed from another site (an email) is a cross-site NAVIGATION and keeps the cookie.
+    if h.get("origin") == "null" or (h.get("sec-fetch-site") == "cross-site" and h.get("sec-fetch-mode") != "navigate"):
+        return None
+    return request.cookies.get("lilak_portal_token")
+
+
 def cookie_bearer(request, accepts_portal: bool):
     """The credential a service sees when the browser sent no Authorization.
 
@@ -254,5 +294,5 @@ def cookie_bearer(request, accepts_portal: bool):
     """
     if not accepts_portal or request.headers.get("authorization"):
         return None
-    token = request.cookies.get("lilak_portal_token")
+    token = portal_cookie(request)
     return f"Bearer {token}" if token else None

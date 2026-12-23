@@ -40,6 +40,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -430,7 +431,10 @@ def _join(svc: str, url: str, token: str, proj: str, two_way: bool, live: bool) 
         raise HTTPException(404, f"main 에 '{proj}' 프로젝트가 없습니다.")
     made = False
     if proj and not pr.project_dir(svc, proj).is_dir():
-        pr.create_project(svc, proj)
+        try:
+            pr.create_project(svc, proj)
+        except ValueError as e:                  # a one-project service whose project has another name here
+            raise HTTPException(409, str(e))
         made = True
     cfg = _put(svc, SyncCfg(role="sub", main_url=url, token=token,
                             two_way=two_way, live=live), proj)
@@ -704,12 +708,23 @@ def _two_way_project(job_id: str, base: str, token: str, svc: str, proj: str, fr
             return 0
         if e.code != 404:
             raise
-        theirs = {}                              # not on main yet: it is ours to send
+        theirs = {}                              # not on main yet: it is ours to send (or see `agreed` below)
     try:
         mine = {r: m["sha256"] for r, m in
                 pr.project_manifest(svc, proj, skip=sync_merge.local_only)["files"].items()}
     except FileNotFoundError:
         mine = {}
+    bdir = registry.service_dir(svc) / ".sync-base" / proj
+    try:
+        agreed = _json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
+    except Exception:                            # noqa: BLE001 — first round
+        agreed = {}
+    # Both sides held files at the last round and one now has none at all. That is a renamed or missing folder,
+    # or a token that no longer opens the project (main answers 404 to those too), not someone deleting every
+    # file one by one: nothing is deleted on either side.
+    if agreed and not (mine and theirs):
+        raise RuntimeError(("이 서버" if theirs else "main") + "에 이 프로젝트가 없거나 비어 있어 멈췄습니다. 아무것도 지우지 않았습니다. "
+                           "이름이 바뀌었거나 지워졌는지 확인하고, 더 맞추지 않으려면 연결을 끊으세요.")
     if any(r.endswith(_DB_EXT) for r in list(mine) + list(theirs)):
         if fresh and mine and not theirs:
             return _seed(job_id, base, token, svc, proj)
@@ -718,13 +733,13 @@ def _two_way_project(job_id: str, base: str, token: str, svc: str, proj: str, fr
     if fresh and mine and theirs:
         _backup(job_id, svc, proj)
 
+    try:
+        pr.check_room(svc, proj)
+    except ValueError as e:
+        _log(job_id, f"  ! {proj}: {e} — 건너뜀")
+        return 0
     d = pr.project_dir(svc, proj)
     d.mkdir(parents=True, exist_ok=True)
-    bdir = registry.service_dir(svc) / ".sync-base" / proj
-    try:
-        agreed = _json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
-    except Exception:                            # noqa: BLE001 — first round
-        agreed = {}
     sha = lambda b: hashlib.sha256(b).hexdigest()
 
     def inside(root, rel):
@@ -918,6 +933,12 @@ _seen: dict = {}
 _seen_local: dict = {}
 
 
+def _settled(cfg: dict) -> bool:
+    """The link's first sync went through whole. (`settled` is written only then: a first try that failed, say
+    main lacked the service, is still a first sync.) A link from before the flag that synced cleanly counts."""
+    return bool(cfg.get("settled") or (cfg.get("last_sync") and not cfg.get("last_error")))
+
+
 def _run_pull(job_id: str, svc: str, only: Optional[dict] = None, key: str = "") -> None:
     """Sync every project of one link — the service's (key '') or one project's
     own (key = that project) — or, from a live tick, just the ones in `only`
@@ -945,10 +966,7 @@ def _run_pull(job_id: str, svc: str, only: Optional[dict] = None, key: str = "")
     local = {p["name"] for p in pr.list_projects(svc)} - (set() if key else own)
     two_way = bool(cfg.get("two_way"))
     # The link's first sync: this server's data may start an empty main.
-    # (`settled` is written only once a round went through whole — a first try
-    # that failed, say main lacked the service, is still a first sync.)
-    # A link from before this flag that synced cleanly counts as settled.
-    fresh = only is None and not (cfg.get("settled") or (cfg.get("last_sync") and not cfg.get("last_error")))
+    fresh = only is None and not _settled(cfg)
     if (two_way or fresh) and only is None and not key:
         names = sorted(set(names) | local)     # a project made here goes to main too
     picked = set(cfg.get("projects") or [])
@@ -1051,7 +1069,8 @@ def import_grants(svc: str, apply: bool = False, project: str = "",
         _check_project(svc, project)
     cfg = sync.read(svc, project)
     if cfg.get("role") != "sub" or not (cfg.get("main_url") and cfg.get("token")):
-        raise HTTPException(409, "sub 로 연결된 서비스에서만 권한을 가져올 수 있습니다.")
+        raise HTTPException(409, "sub 로 연결된 서비스에서만 권한을 가져올 수 있습니다."
+                            + (" 서비스 연결을 프로젝트별로 나눈 뒤에는 프로젝트마다 가져옵니다." if sync.read(svc).get("split") else ""))
     try:
         remote = _json.loads(_get(f"{cfg['main_url'].rstrip('/')}/api/sync/{svc}/grants",
                                   cfg["token"]))["grants"]
@@ -1126,11 +1145,13 @@ def _live_tick(svc: str, key: str = "") -> None:
     except Exception:                             # noqa: BLE001 — main away: try next tick
         return
     seen = _seen.get(svc, {})
-    moved = {p: st for p, st in stamps.items() if seen.get(p) != st}
+    own = set(sync.own_links(svc))
+    # Main answers with all its token opens, and split links share one token: a project's link brings that
+    # project alone, the service's link the ones without a link of their own.
+    moved = {p: st for p, st in stamps.items() if seen.get(p) != st and (p == key if key else p not in own)}
     if cfg.get("two_way"):
         # An edit here is a reason to sync as much as one there.
         mine = _seen_local.get(svc, {})
-        own = set(sync.own_links(svc))
         ours = [key] if key else [p["name"] for p in pr.list_projects(svc) if p["name"] not in own]
         for n in ours:
             try:
@@ -1153,11 +1174,15 @@ def _is_live(svc: str, key: str = "") -> bool:
 
 def _scheduler() -> None:
     import time
+    from . import syncmap
     waited = 0
     while True:
         time.sleep(LIVE_S)
         waited += LIVE_S
         try:
+            if waited >= TICK_S:
+                follow_sets()                     # names and members of the sets that follow a main's
+                syncmap.tick()                    # maps swapped with the main portal, every ten minutes
             # Every link: the service's, and each project linked on its own.
             links = [(svc, key) for svc in registry.list_service_names()
                      for key in [""] + sync.own_links(svc)]
@@ -1215,7 +1240,8 @@ def _link_row(svc: str, key: str = "") -> dict:
     return {"project": key, "role": cfg.get("role") or "", "main_url": cfg.get("main_url"),
             "two_way": bool(cfg.get("two_way")), "accept_push": bool(cfg.get("accept_push")),
             "live": bool(cfg.get("live")), "last_sync": cfg.get("last_sync"),
-            "last_error": cfg.get("last_error"), "busy": f"{svc}/{key}" in _busy}
+            "last_error": cfg.get("last_error"), "busy": f"{svc}/{key}" in _busy,
+            "split": (cfg.get("split") or {}).get("at") if not key else None}
 
 
 @router.get("/api/admin/sync-all")
@@ -1226,6 +1252,7 @@ def all_status(_: models.User = Depends(require_portal_admin)):
         if any(p.get("status") == "pending" for p in pend):
             pend = _check_pending(svc)           # ask main how it went
         out.append({"svc": svc, "db": _holds_db(svc), **_link_row(svc),
+                    "projects": [p["name"] for p in pr.list_projects(svc)],
                     "links": [_link_row(svc, p) for p in sync.own_links(svc)],
                     "pending": [p for p in pend if p.get("status") in ("pending", "failed")],
                     "asked": sum(1 for r in sync.read_list(svc, "sync-requests.json")
@@ -1248,7 +1275,7 @@ def all_request(body: AllRequest, user: models.User = Depends(require_portal_adm
     want = set(body.services)
     out = []
     for svc in _services():
-        if (want and svc not in want) or (not want and sync.role(svc)):
+        if (want and svc not in want) or (not want and (sync.role(svc) or sync.read(svc).get("split"))):
             continue
         try:
             r = _ask(svc, PairRequest(url=body.url, two_way=not _holds_db(svc), live=body.live),
@@ -1326,3 +1353,364 @@ def all_run(_: models.User = Depends(require_portal_admin)):
                 continue
             out.append({"svc": svc, "project": key, "job_id": _start_pull(svc, key=key)})
     return {"started": out}
+
+
+# ── sidebar groups: a bundle of their members' project links (no config of its own) ──
+def _member_link(svc: str, proj: str) -> str:
+    """How a group member travels: 'project' (its own link), 'service' (the
+    service's link — the old way, until it is split), or '' (not linked)."""
+    if proj and sync.read(svc, proj).get("role"):
+        return "project"
+    cfg = sync.read(svc)
+    if cfg.get("role") and (not proj or not cfg.get("projects") or proj in cfg["projects"]):
+        return "service"
+    return ""
+
+
+def _set_of(g: dict) -> dict:
+    """The share set a fixed group stands for ({} for an ordinary group)."""
+    sid = g.get("share_set_id")
+    return next((s for s in registry.share_sets()[0] if sid and s.get("id") == sid), {})
+
+
+def _only_here(svc: str) -> bool:
+    """Never travels: opted out (`sync: false`), or a one-project service, whose data is not in projects."""
+    return no_sync(svc) or not (registry.read_manifest(svc).get("capabilities") or {}).get("multi_project")
+
+
+def _group_members(g: dict) -> list[dict]:
+    """A set's group: the set's own members, each with its project (its card may name the service only)."""
+    out = []
+    st = _set_of(g)
+    there = (st.get("main") or {}).get("members")          # what main's set holds, as last heard
+    pairs = list((st.get("members") or {}).items()) if st else [tuple(m.partition("/")[::2]) for m in g.get("members") or []]
+    for svc, proj in pairs:
+        if not registry.manifest_path(svc).exists():
+            continue
+        if _only_here(svc):
+            out.append({"svc": svc, "project": proj, "via": "", "only_here": True})
+            continue
+        via = _member_link(svc, proj)
+        row = _link_row(svc, proj if via == "project" else "") if via else {}
+        out.append({"svc": svc, "project": proj, "via": via, "not_there": there is not None and there.get(svc) != proj,
+                    **{k: row.get(k) for k in ("role", "main_url", "two_way", "live",
+                                               "last_sync", "last_error", "busy")}})
+    return out
+
+
+def _group(gid: str) -> dict:
+    from . import service_groups
+    g = next((g for g in service_groups.all_groups() if g.get("id") == gid), None)
+    if not g:
+        raise HTTPException(404, "그룹이 없습니다.")
+    return g
+
+
+@router.get("/api/admin/sync-all/groups")
+def all_groups(_: models.User = Depends(require_portal_admin)):
+    """Each sidebar group with how its members are linked."""
+    from . import service_groups
+    out = []
+    for g in service_groups.all_groups():
+        st = _set_of(g)
+        m = st.get("main") or {}
+        mine = st.get("members") or {}
+        out.append({"id": g["id"], "name": g.get("name") or "", "members": _group_members(g),
+                    "set": bool(st), "share": bool(st.get("share")),
+                    "main": {"url": m["url"], "name": m.get("name"), "error": _set_errors.get(st["id"])} if m else None,
+                    # Main's members this set lacks: said, never installed or made here.
+                    "missing": [{"svc": k, "project": v} for k, v in (m.get("members") or {}).items() if mine.get(k) != v]})
+    return out
+
+
+# ── a set's name and members, from main ──────────────────────────────────────
+# Main says a set's name and members only once its manager turns `share` on: whoever holds one
+# project's token would otherwise read what else the set holds. A sub's set follows one of main's by its
+# id ({"main": {url, id, name, members}}), paired once by a person. It takes the name, and those of main's
+# members that already travel here from that main; nothing is installed, made or taken out.
+_set_errors: dict[str, str] = {}
+
+
+@router.get("/api/sync/{svc}/projects/{proj}/set")
+def sync_set(svc: str, proj: str, authorization: Optional[str] = Header(default=None)):
+    _require_sync_token(svc, authorization, proj)
+    st = next((s for s in registry.share_sets()[0] if (s.get("members") or {}).get(svc) == proj), {})
+    if not (st.get("share") and st.get("id")):
+        return {"set": None}
+    return {"set": {"id": st["id"], "name": st["name"], "members": st["members"]}}
+
+
+def _clean_set(d) -> Optional[dict]:
+    """A set as another server told it, or None when it is not one."""
+    if not isinstance(d, dict) or not isinstance(d.get("members"), dict):
+        return None
+    sid, name = str(d.get("id") or ""), str(d.get("name") or "").strip()
+    if not sid.isalnum() or len(sid) > 32 or not name or len(name) > 64 or "," in name or not name.isprintable():
+        return None
+    ok = lambda v: isinstance(v, str) and (v == "" or registry.valid_name(v))
+    return {"id": sid, "name": name, "members": {k: v for k, v in list(d["members"].items())[:100] if k and ok(k) and ok(v)}}
+
+
+def _from_main(svc: str, proj: str) -> dict:
+    """The link a project comes from main by, {} when it does not."""
+    cfg = sync.effective(svc, proj) if proj and _member_link(svc, proj) else {}
+    return cfg if cfg.get("role") == "sub" and cfg.get("main_url") and cfg.get("token") else {}
+
+
+def _ask_sets(st: dict, url: str = "", sid: str = "") -> tuple[list[dict], str]:
+    """Main's sets that hold this set's linked projects, each with how many (`linked`); with `sid`, that one
+    as soon as one of them names it. And why there was no answer, if so."""
+    import json as _json
+    found: dict[tuple, dict] = {}
+    why, dead = "", set()
+    for svc, proj in (st.get("members") or {}).items():
+        cfg = _from_main(svc, proj)
+        base = (cfg.get("main_url") or "").rstrip("/")
+        if not base or base in dead or (url and base != url):
+            continue
+        try:
+            got = _clean_set(_json.loads(_get(f"{base}/api/sync/{svc}/projects/{proj}/set", cfg["token"], timeout=10)).get("set"))
+        except urllib.error.HTTPError as e:
+            why = why or f"main 이 그룹 정보를 주지 않았습니다 (HTTP {e.code}). 메인 포털이 이 기능이 있는 판인지 확인하세요."
+            continue
+        except Exception as e:                    # noqa: BLE001 — away: its other projects would wait as long
+            why = why or f"main 에 닿지 않습니다: {e}"
+            dead.add(base)
+            continue
+        if got:
+            if got["id"] == sid:
+                return [got], ""
+            found.setdefault((base, got["id"]), {**got, "url": base, "linked": 0})["linked"] += 1
+    return sorted(found.values(), key=lambda x: -x["linked"]), why
+
+
+def _follow(set_id: str, url: str, got: dict) -> str:
+    """Take main's name and members into the set. Returns why the name was not taken, or ''."""
+    from . import project_mgmt
+    sets = registry.share_sets()[0]               # read here, after the network: a save made meanwhile stays
+    before = [dict(s) for s in sets]
+    st = next((s for s in sets if s.get("id") == set_id), None)
+    if not st:
+        return ""
+    st["main"] = {"url": url, **got}
+    err = ""
+    if st["name"] != got["name"]:
+        if any(s is not st and s.get("name") == got["name"] for s in sets):
+            err = f"이 서버에 '{got['name']}' 이름의 다른 세트가 있어 이름을 받지 못했습니다."
+        else:
+            st["name"] = got["name"]
+    taken = {(k, v) for s in sets for k, v in (s.get("members") or {}).items()}
+    new = {k: v for k, v in got["members"].items()
+           if k not in st["members"] and (k, v) not in taken and registry.manifest_path(k).exists() and not _only_here(k)
+           and v and pr.project_dir(k, v).is_dir() and (_from_main(k, v).get("main_url") or "").rstrip("/") == url}
+    st["members"] = {**st["members"], **new}
+    if sets != before:
+        registry.write_share_sets(sets)
+        project_mgmt.labels_follow(before, sets)
+        project_mgmt._sync_groups()
+    return err
+
+
+def follow_sets(only: str = "") -> None:
+    """Each set that follows a main's, brought up to date (a minute's tick, and Sync group now)."""
+    for st in registry.share_sets()[0]:
+        m = st.get("main")
+        if not m or (only and st.get("id") != only):
+            continue
+        try:
+            got, why = _ask_sets(st, m["url"], m["id"])
+            if got and got[0]["id"] == m["id"]:
+                why = _follow(st["id"], m["url"], got[0])
+            else:
+                why = why or "메인에서 이 그룹의 공유가 꺼졌거나 그룹이 없어졌습니다."
+        except Exception as e:                    # noqa: BLE001 — a bad set must not hold up the data's sync
+            why = str(e)
+        if why:
+            _set_errors[st["id"]] = why
+        else:
+            _set_errors.pop(st["id"], None)
+
+
+def _edit_set(gid: str, fn) -> dict:
+    sid = _set_of(_group(gid)).get("id")
+    sets = registry.share_sets()[0]
+    st = next((s for s in sets if sid and s.get("id") == sid), None)
+    if not st:
+        raise HTTPException(409, "공유 세트로 만든 그룹만 할 수 있습니다.")
+    fn(st)
+    registry.write_share_sets(sets)
+    return st
+
+
+class GroupShare(BaseModel):
+    on: bool
+
+
+@router.put("/api/admin/sync-all/groups/{gid}/share")
+def group_share(gid: str, body: GroupShare, _: models.User = Depends(require_portal_admin)):
+    """Main: let the servers linked to a project of this set read the set's name and members."""
+    return {"share": bool(_edit_set(gid, lambda s: s.update(share=True) if body.on else s.pop("share", None)).get("share"))}
+
+
+@router.get("/api/admin/sync-all/groups/{gid}/pair")
+def group_pairs(gid: str, _: models.User = Depends(require_portal_admin)):
+    """Sub: which of main's sets this one could follow."""
+    got, why = _ask_sets(_set_of(_group(gid)))
+    return {"sets": got, "error": why if not got else ""}
+
+
+class GroupPair(BaseModel):
+    url: str
+    id: str
+
+
+@router.post("/api/admin/sync-all/groups/{gid}/pair")
+def group_pair(gid: str, body: GroupPair, _: models.User = Depends(require_portal_admin)):
+    st = _set_of(_group(gid))
+    got = next((x for x in _ask_sets(st)[0] if x["id"] == body.id and x["url"] == body.url.rstrip("/")), None)
+    if not got:
+        raise HTTPException(409, "메인에서 그 그룹을 찾지 못했습니다. 다시 찾아 보세요.")
+    if any(s.get("id") != st["id"] and (s.get("main") or {}).get("id") == got["id"]
+           and s["main"]["url"] == got["url"] for s in registry.share_sets()[0]):
+        raise HTTPException(409, "이 서버의 다른 세트가 이미 그 그룹을 따릅니다.")
+    if any(s.get("id") != st["id"] and s.get("name") == got["name"] for s in registry.share_sets()[0]):
+        raise HTTPException(409, f"이 서버에 '{got['name']}' 이름의 다른 세트가 있습니다. 먼저 그 이름을 바꾸세요.")
+    _follow(st["id"], got["url"], {k: got[k] for k in ("id", "name", "members")})
+    _set_errors.pop(st["id"], None)
+    return {"name": got["name"]}
+
+
+@router.delete("/api/admin/sync-all/groups/{gid}/pair")
+def group_unpair(gid: str, _: models.User = Depends(require_portal_admin)):
+    """No longer follows main's: the name and members stay as they are."""
+    _set_errors.pop(_edit_set(gid, lambda s: s.pop("main", None))["id"], None)
+    return {"ok": True}
+
+
+@router.post("/api/admin/sync-all/groups/{gid}/run")
+def group_run(gid: str, _: models.User = Depends(require_portal_admin)):
+    """Sync now every sub link the group's members travel by (a service link once)."""
+    sid = _set_of(_group(gid)).get("id")
+    if sid:
+        follow_sets(sid)
+    out, seen = [], set()
+    for m in _group_members(_group(gid)):
+        key = m["project"] if m["via"] == "project" else ""
+        if m.get("role") != "sub" or (m["svc"], key) in seen:
+            continue
+        seen.add((m["svc"], key))
+        out.append({"svc": m["svc"], "project": key, "job_id": _start_pull(m["svc"], key=key)})
+    return {"started": out}
+
+
+class GroupAsk(BaseModel):
+    url: str
+    live: bool = True
+
+
+@router.post("/api/admin/sync-all/groups/{gid}/request")
+def group_request(gid: str, body: GroupAsk, user: models.User = Depends(require_portal_admin)):
+    """Ask one main for every member not linked yet, each as a project link —
+    one batch, one pin. Left out: a member that stays on this server, and a whole service (no project)."""
+    import secrets as _secrets
+    batch = _secrets.token_urlsafe(9)
+    out = []
+    for m in _group_members(_group(gid)):
+        if m["via"] or not m["project"] or m.get("only_here"):
+            continue
+        try:
+            _ask(m["svc"], PairRequest(url=body.url, project=m["project"], two_way=not _holds_db(m["svc"]),
+                                       live=body.live), user.username, batch)
+            out.append({"svc": m["svc"], "project": m["project"], "ok": True})
+        except HTTPException as e:
+            out.append({"svc": m["svc"], "project": m["project"], "ok": False, "error": str(e.detail)})
+    return {"pin": sync.pin(batch), "results": out}
+
+
+# ── splitting a service's sub link into project links (and back) ──────────────
+# The service's link becomes one link per project main lists, with the SAME
+# token, so main sees no change at all. `.sync-base` is already per project,
+# so nothing is merged twice. A copy of the links is kept to turn it back.
+_SPLIT_KEYS = ("main_url", "token", "two_way", "live", "interval_min", "read_only", "last_sync")
+
+
+def _split_dir(svc: str, stamp: str) -> Path:
+    return config.DATA_ROOT / "_backups" / f"sync-split-{svc}-{stamp}"
+
+
+@router.post("/api/admin/services/{svc}/sync/split")
+def split_link(svc: str, _: models.User = Depends(require_portal_admin)):
+    import json as _json
+    import shutil
+    import time as _time
+    cfg = sync.read(svc)
+    if cfg.get("role") != "sub" or not (cfg.get("main_url") and cfg.get("token")):
+        raise HTTPException(409, "sub 로 연결된 서비스 연결만 나눕니다.")
+    if not _settled(cfg):                        # its project links would skip the first sync's care for data only here
+        raise HTTPException(409, "아직 첫 동기화를 마치지 않은 연결입니다 — 한 번 끝까지 동기화한 뒤 나누세요.")
+    with _lock:
+        if any(b.startswith(f"{svc}/") for b in _busy):
+            raise HTTPException(409, "동기화가 진행 중입니다 — 끝난 뒤 다시 누르세요.")
+    try:
+        listed = _json.loads(_get(f"{cfg['main_url'].rstrip('/')}/api/sync/{svc}/projects",
+                                  cfg["token"], timeout=10)).get("projects") or []
+    except Exception as e:                       # noqa: BLE001
+        raise HTTPException(502, f"main 목록을 받지 못해 나누지 않았습니다: {e}")
+    own, picked = set(sync.own_links(svc)), set(cfg.get("projects") or [])
+    names = [n for n in listed if registry.valid_name(n) and n not in own and (not picked or n in picked)]
+    stamp = _time.strftime("%Y%m%d-%H%M%S")
+    bdir = _split_dir(svc, stamp)
+    bdir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(sync.path(svc), bdir / "sync.json")
+    if (registry.service_dir(svc) / "sync").is_dir():
+        shutil.copytree(registry.service_dir(svc) / "sync", bdir / "sync")
+    for n in names:
+        if not pr.project_dir(svc, n).is_dir():
+            pr.create_project(svc, n)
+        sync.write(svc, {"role": "sub", "projects": [], "settled": True,
+                         **{k: cfg.get(k) for k in _SPLIT_KEYS if k in cfg}}, n)
+    sync.write(svc, {**cfg, "role": "", "split": {"at": stamp, "projects": names}})
+    return {"projects": names, "backup": str(bdir)}
+
+
+@router.post("/api/admin/services/{svc}/sync/unsplit")
+def unsplit_link(svc: str, _: models.User = Depends(require_portal_admin)):
+    """Back to the service's link: the project links the split made go, the
+    service's link comes back as it was (`.sync-base` stays: nothing merges again)."""
+    import shutil
+    cfg = sync.read(svc)
+    sp = cfg.get("split") or {}
+    bdir = _split_dir(svc, str(sp.get("at") or ""))
+    if not sp or not (bdir / "sync.json").is_file():
+        raise HTTPException(409, "되돌릴 나누기가 없습니다.")
+    with _lock:
+        if any(b.startswith(f"{svc}/") for b in _busy):
+            raise HTTPException(409, "동기화가 진행 중입니다 — 끝난 뒤 다시 누르세요.")
+    for n in sp.get("projects") or []:
+        sync.path(svc, n).unlink(missing_ok=True)
+    shutil.copy2(bdir / "sync.json", sync.path(svc))
+    return {"projects": sp.get("projects") or [], "role": sync.role(svc)}
+
+
+# ── Google Calendar (activities' gcal.py), read from its files: never sent anywhere ──
+@router.get("/api/admin/sync-all/gcal")
+def all_gcal(_: models.User = Depends(require_portal_admin)):
+    """Each activities project's calendar link as its own files say. `here`: this
+    server holds a Google token and runs the timer or the on-edit push."""
+    import json as _json
+    root = pr.projects_root("activities")
+    out = []
+    for g in sorted(root.glob("*/gcal")) if root.is_dir() else []:
+        def load(name):
+            try:
+                return _json.loads((g / name).read_text(encoding="utf-8"))
+            except Exception:                    # noqa: BLE001 — absent/corrupt = nothing
+                return {}
+        c = load("config.json")
+        here = (g / "token.json").exists() and (int(c.get("auto") or 0) > 0 or bool(c.get("onEdit")))
+        out.append({"project": g.parent.name, "here": here, "auto": int(c.get("auto") or 0),
+                    "onEdit": bool(c.get("onEdit")),
+                    "sides": {s.stem[6:]: {k: v for k, v in load(s.name).items()
+                                           if k in ("lastRun", "autoAt", "pushAt", "held", "error")}
+                              for s in sorted(g.glob("state-*.json"))} if here else {}})
+    return out

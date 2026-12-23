@@ -5,6 +5,14 @@
  *  ("@links"), a service ("elog") and a project card ("note/lm") share one list. */
 export const cardKey = (c) => (c.builtin ? '@' + c.builtin : c.project_card ? `${c.name}/${c.project_card}` : c.name)
 
+// A service drawn as project cards (split_cards) has no card of its own: `?s=activities` alone found
+// nothing and sat on Home. It gets the service back from one of its project cards, so the panel asks
+// for a project (2026-12-21).
+export const cardAt = (cards, sel) => (cards || []).find((c) => cardKey(c) === sel?.svc)
+  || (cards || []).find((c) => c.name === sel?.svc && c.project_card === sel?.proj)
+  || (() => { const c = (cards || []).find((x) => x.name === sel?.svc && x.project_card && x.multi_project)
+    return c ? { ...c, project_card: '', label: c.service_label || c.label } : undefined })()
+
 /** The group tile's four places: the group's first four cards, null where it has none. */
 export const firstFour = (items) => [0, 1, 2, 3].map((i) => items[i] || null)
 
@@ -49,7 +57,13 @@ export const setsRefused = (e) => (e?.response?.status === 403 ? { sets: [] } : 
 export const hiddenInLayout = (L, k, cHidden, byDefault) =>
   (L.hidden || []).includes(k) || (!(L.shown || []).includes(k) && (byDefault || !!cHidden))
 
-export const noProjects = (c) => !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)
+/** How the service bar starts: only the pin is remembered (user, 2026-12-23). Unpinned it starts
+ *  folded, a first visit too. A phone's bar is a drawer over the panel: folded when a service is
+ *  already chosen, else open, pin or not. */
+export const startFolded = ({ phone, chosen, pinned }) => (phone ? !!chosen : !pinned)
+
+export const noProjects = (c, isManager = false) => !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)
+  && !(isManager && c.mode === 'static')   // webpages is installed on its own, for its pages: a manager sees it empty, to add the first (atomx, 2026-12-22)
 
 /** A card as a linked group's member: [service, project]. A project card is its project, a service
  *  card its main project ("" for a one-project service). null: a portal tool, or no project to name. */
@@ -76,10 +90,17 @@ export const PEEK_MS = 600
 /** #47: Home's list / group switch is Home's own (the sidebar's group mode is not changed by it),
  *  remembered in this browser. `store` is localStorage (or a stand-in); `fallback` when none is kept. */
 export const HOME_VIEW_KEY = 'portal.homeView'
+// Home's view for someone who never picked one: groups (2026-12-17; was the dashboard, #56).
+export const HOME_VIEW_DEFAULT = 'group'
 export const readHomeView = (store, fallback) => {
   try { const v = store?.getItem(HOME_VIEW_KEY); return ['dashboard', 'list', 'group'].includes(v) ? v : fallback } catch { return fallback }
 }
 export const writeHomeView = (store, v) => { try { store?.setItem(HOME_VIEW_KEY, v) } catch { /* private window */ } }
+
+/** The bar's mark: the open service's own icon, drawn bare (no plate) in the bar's ink; the lilak on Home,
+ *  in the settings and in Live. Every kit icon has a line form; letters and page numbers are drawn as they are. */
+export const markIcon = (view, svc, iconFor) => (view === 'service' && svc
+  ? (iconFor ? iconFor(svc.name, svc.icon) : svc.icon) || 'lilak' : 'lilak')
 
 /** The services whose project lists a "make from template" answer changed: the projects it made
  *  (`made`: `svc/proj`) and the services it joined (`joined`: names). Their lists must be read again,
@@ -93,5 +114,7 @@ export const servicesTouched = (r) => [...new Set([...(r?.joined || []), ...(r?.
 export const chatKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyJ'
 // ⌘S / Ctrl+S: a screen capture, by the key's place (ㄴ on a Korean layout too).
 export const shotKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyS'
+// ⌘I / Ctrl+I: the chat, straight into /issue (ㅑ on a Korean layout too).
+export const issueKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyI'
 
 export const escPress = ({ cmd, chat, fly, managing }) => ({ closeChat: !!chat, closeFly: !!fly && !managing, enter: !cmd })

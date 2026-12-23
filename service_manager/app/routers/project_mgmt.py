@@ -22,7 +22,7 @@ from .. import models, permissions, prefs, project_runtime as pr
 from .. import forget, registry, security
 from ..db import SessionLocal, get_db
 from ..deps import require_portal_admin, require_portal_user
-from ..proxy_util import cookie_bearer, login_redirect_or_401, on_wire, service_facts, stream_proxy
+from ..proxy_util import cookie_bearer, login_redirect_or_401, on_wire, same_host, service_facts, stream_proxy
 
 router = APIRouter(tags=["project-management"])
 
@@ -371,14 +371,26 @@ def put_share_sets(body: ShareSets, _: models.User = Depends(require_portal_admi
             seen[(svc, proj)] = name
         out.append({"name": name, "members": dict(st.members), **({"id": st.id} if st.id else {}),
                     **({"hidden": sorted(set(st.hidden))} if st.hidden is not None else {})})
+    before = registry.share_sets()[0]
     # A set sent without its id (a page that loaded before ids, or never took one back) keeps the id
     # the set of that name has: a new id each save would unbind its tokens and its sidebar group.
-    had = {s.get("name"): s.get("id") for s in registry.share_sets()[0] if s.get("id")}
+    had = {s.get("name"): s.get("id") for s in before if s.get("id")}
     used = {s["id"] for s in out if s.get("id")}
     for s in out:
         if not s.get("id") and had.get(s["name"]) and had[s["name"]] not in used:
             s["id"] = had[s["name"]]
+    # How a set is shared with other servers is changed on the Sync screen only (routers/sync.py), so it is
+    # taken from the stored set, not from the page; and a set that follows main's keeps main's name.
+    kept = {s["id"]: s for s in before if s.get("id")}
+    for s in out:
+        was = kept.get(s.get("id")) or {}
+        s.update({k: was[k] for k in ("share", "main") if was.get(k)})
+        if was.get("main"):
+            s["name"] = was["name"]
+    if len({s["name"] for s in out}) < len(out) and any(s.get("main") for s in out):
+        raise HTTPException(400, "메인 서버의 이름을 따르는 세트와 같은 이름은 쓸 수 없습니다.")
     registry.write_share_sets(out)
+    labels_follow(before, out)
     _sync_groups()
     return {"sets": registry.share_sets()[0], "stored": True}
 
@@ -388,14 +400,28 @@ def reset_share_sets(_: models.User = Depends(require_portal_admin)):
     """Back to the sets the manifests give. A set that keeps its name keeps its id, so the
     sidebar group and the MCP tokens bound to it (by id) stay bound; the file is rewritten
     rather than removed for that reason."""
-    ids = {s.get("name"): s.get("id") for s in registry.share_sets()[0] if s.get("id")}
+    keep = {s.get("name"): {k: s[k] for k in ("id", "share", "main") if s.get(k)} for s in registry.share_sets()[0]}
     registry._share_file().unlink(missing_ok=True)
-    sets = [{**s, **({"id": ids[s["name"]]} if s["name"] in ids else {})} for s in registry.default_share_sets()]
+    sets = [{**s, **keep.get(s["name"], {})} for s in registry.default_share_sets()]
     if any(s.get("id") for s in sets):
         registry.write_share_sets(sets)
     _sync_groups()
     got, stored = registry.share_sets()
     return {"sets": got, "stored": stored}
+
+
+def labels_follow(before: list[dict], after: list[dict]) -> None:
+    """A renamed set's project names made by "Unify names" ("notes (old)") end in the new name. Any other
+    name was typed by a person and stays. A label is this server's own: sync does not carry it."""
+    old = {s["id"]: s.get("name") for s in before if s.get("id")}
+    for s in after:
+        was = old.get(s.get("id"))
+        if not was or was == s["name"]:
+            continue
+        for svc, proj in (s.get("members") or {}).items():
+            label = proj and pr.get_label(svc, proj)
+            if label and label.endswith(f" ({was})"):
+                pr.set_label(svc, proj, f"{label[:-len(was) - 2]}({s['name']})")
 
 
 # What a set is usually made of, so one is made in one go rather than service by service.
@@ -405,7 +431,7 @@ SET_TEMPLATES = [
     {"name": "jobboard", "services": ["jobboard", "project_manager", "inbox", "parameters", "reference_manager", "note"],
      "hidden": ["project_manager", "inbox"]},
     {"name": "manage", "services": ["project_manager", "inbox", "activities", "authors", "reference_manager",
-                                    "note"], "hidden": ["project_manager", "inbox"]},
+                                    "note", "paperwork", "mail"], "hidden": ["project_manager", "inbox"]},
     {"name": "lilak flow", "services": ["lilak_flow", "runboard", "note", "project_manager", "inbox"],
      "hidden": ["project_manager", "inbox"]},
     {"name": "analysis", "services": ["lilak_flow", "nptool_runner", "note", "runboard", "scope", "project_manager", "inbox"],
@@ -436,7 +462,7 @@ def share_set_templates(_: models.User = Depends(_set_maker)):
     that this portal has not installed, said on screen rather than dropped silently (atomx: a
     "lilak flow" set without lilak flow)."""
     have = set(registry.list_service_names())
-    ok = lambda x: x in have and _set_service(x)
+    ok = lambda x: x in have           # a one-project service (mail) joins whole, as PUT /api/share-sets has it
     return [{**t, "services": [x for x in t["services"] if ok(x)], "missing": [x for x in t["services"] if not ok(x)],
              "hidden": [x for x in t["hidden"] if ok(x)]}
             for t in all_templates()]
@@ -560,9 +586,17 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
         target["hidden"] = sorted(set(body.hidden))
     names = set(registry.list_service_names())
     todo = [svc for svc in dict.fromkeys(body.services) if svc not in target["members"]]
+    # A one-project service joins as itself, "", or by the one project it keeps to (mail). There is one of
+    # it: held by another set, or not this person's to give, it is left out and the set is made without it.
+    whole = {svc: pr.the_one(svc) for svc in todo if svc in names and (not _set_service(svc) or pr.the_one(svc))}
+    held = {k for s in (sets if stored else shown) for k in (s.get("members") or {}) if k in whole}
+    skipped = [svc for svc in whole if svc in held or not permissions.is_service_admin(db, user, svc)]
+    todo = [svc for svc in todo if svc not in skipped]
     for svc in todo:                 # everything checked before anything is made
-        if svc not in names or not _set_service(svc):
-            raise HTTPException(400, f"'{svc}' 는 여러 프로젝트 서비스가 아닙니다")
+        if svc not in names:
+            raise HTTPException(400, f"'{svc}' 는 설치된 서비스가 아닙니다")
+        if svc in whole:
+            continue
         # Against the sets as shown: never saved, they are the derived ones, which still hold projects.
         owner = next((s["name"] for s in (sets if stored else shown) if (s.get("members") or {}).get(svc) == proj), None)
         if owner:
@@ -576,6 +610,12 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
         if not all(permissions.is_project_admin(db, user, sv, pj) for sv, pj in target["members"].items()):
             raise HTTPException(403, f"'{name}' 세트의 프로젝트를 관리하지 않습니다.")
     for svc in todo:
+        if svc in whole:
+            if whole[svc] and whole[svc] not in _project_names(svc):
+                pr.create_project(svc, whole[svc])
+                made.append(f"{svc}/{whole[svc]}")
+            target["members"][svc] = whole[svc]
+            continue
         if proj not in _project_names(svc):
             pr.create_project(svc, proj)
             # Named as "Unify names" would name it, so a set's cards are told apart from the start.
@@ -589,7 +629,7 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     _sync_groups()
     # A jobboard set's fresh note project starts with the guideline for the agents who will work in it.
     guide = _seed_guideline(proj, user) if f"note/{proj}" in made and "jobboard" in target["members"] else ""
-    return {"sets": sets, "stored": True, "made": made, "joined": todo, "guideline": guide}
+    return {"sets": sets, "stored": True, "made": made, "joined": todo, "skipped": skipped, "guideline": guide}
 
 
 # ── A set's admins: every project of the set at once ─────────────────────────
@@ -783,6 +823,8 @@ def restore_archived_project(svc: str, aid: str, _: models.User = Depends(requir
         raise HTTPException(404, f"'{svc}' 서비스가 없습니다 (먼저 설치하거나 되살리세요).")
     try:
         m = pr.restore_archived_project(svc, aid)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
     except FileNotFoundError:
         raise HTTPException(404, "보관된 프로젝트를 찾을 수 없습니다.")
     except FileExistsError as e:
@@ -912,7 +954,7 @@ async def import_project(svc: str, file: UploadFile = File(...), name: str | Non
 
 
 # ── Per-project reverse proxy: /pp/{svc}/{proj}/… → that project's instance ────
-def _proxy_guard(request: Request, svc: str, proj: str) -> None:
+def _proxy_guard(request: Request, svc: str, proj: str):
     """Enforce enter-permission on the project proxy. A top-level navigation has
     no Authorization header, so the token is read from the `lilak_portal_token`
     cookie (set by the frontend on login) or the header when present."""
@@ -925,12 +967,13 @@ def _proxy_guard(request: Request, svc: str, proj: str) -> None:
             # Same service-to-service path as /p/ — this is the one a remote DAQ
             # actually needs, since a run boundary is pushed to a PROJECT.
             if machine_caller(request, registry.read_manifest(svc)):
-                return
+                return None
             raise login_redirect_or_401(request)
         if not permissions.can_enter_project(db, user, svc, proj):
             if not permissions.verification_current(user):
                 raise HTTPException(403, "이메일 재인증이 필요합니다 (연 1회).")
             raise HTTPException(403, "이 프로젝트에 대한 권한이 없습니다.")
+        return user
     finally:
         db.close()
 
@@ -949,7 +992,11 @@ async def project_proxy(svc: str, proj: str, path: str, request: Request):
         return RedirectResponse(f"/pp/{nsvc}/{nproj}/{path}{q}", status_code=307)   # 307 keeps the method and body
     _require_multi(svc)
     # Guard hits SQLite synchronously — run it off the event loop (see proxy.py).
-    await run_in_threadpool(_proxy_guard, request, svc, proj)
+    user = await run_in_threadpool(_proxy_guard, request, svc, proj)
+    if registry.read_manifest(svc).get("mode") == "static":
+        # A webpages page: the portal serves it itself, sandboxed, under a ticket (routers/webpages.py).
+        from .webpages import redirect_to_ticket
+        return redirect_to_ticket(svc, proj, path, request.scope.get("query_string", b"").decode("latin-1"), user)
     try:
         base = await run_in_threadpool(pr.target_base, svc, proj)
     except FileNotFoundError:
@@ -967,6 +1014,7 @@ async def project_proxy(svc: str, proj: str, path: str, request: Request):
               "x-lang"):            # which language a service writes its errors in (rackstore/lang.py)
         if h in request.headers:
             fwd[h] = request.headers[h]
+    fwd["x-lilak-same-host"] = "1" if same_host(request) else "0"    # always said: note hides "open folder" on "0"
     manifest = registry.read_manifest(svc)
     ident = manifest.get("identity") or {}
     carried = cookie_bearer(

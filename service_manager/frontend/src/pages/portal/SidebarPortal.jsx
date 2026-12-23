@@ -22,15 +22,13 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
-import { setMember, cardKey, chatKey, shotKey, escPress, firstFour, holdsSel, staysOpen, noProjects, PEEK_MS, readHomeView, writeHomeView } from './groupcards'
+import { setMember, cardKey, cardAt, chatKey, shotKey, issueKey, escPress, firstFour, holdsSel, staysOpen, noProjects, startFolded, markIcon, PEEK_MS, readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from './groupcards'
 import { captureShot } from './captureShot'
-import { ShotView } from './Captures'
+import { ShotView, CAPTURES_CHANGED, openCapture } from './Captures'
 import './sidebar.css'
 
 /** The card a selection is on. A service split into project cards has none of its
  *  own: {svc, proj} is the card of that project. */
-const cardAt = (cards, sel) => (cards || []).find((c) => cardKey(c) === sel?.svc)
-  || (cards || []).find((c) => c.name === sel?.svc && c.project_card === sel?.proj)
 
 /** The portal's own tools always band together: they are things you do TO the
  *  portal, not services it runs, and an admin should not have to file them. */
@@ -109,9 +107,9 @@ function movedOrder(base, key, target, after) {
  * It is the only cover: the classic card grid and the switch between the two
  * were removed once everything the grid did had a place here.
  */
-const MINI_KEY = 'portal-mini'
 const ARCHIVE_KEY = '#archive'
-const PIN_KEY = 'portal-pin'
+// Not 'portal-pin': that one was set by every expand, so an old value is no pin (2026-12-23).
+const PIN_KEY = 'portal-pinned'
 const WIDE = 900          // below this the bar collapses on its own
 // Narrow enough that one open bar fills the screen: the bar still stands, it
 // just starts folded and folds again whenever something opens beside it.
@@ -330,7 +328,7 @@ function ProjectList({ svc, color, sel, onPick, open }) {
 export default function SidebarPortal({
   user, isManager, cards, groups, liveCards, links, iconFor, fullOrder,
   onLogout, onRefresh, onSaveOrder, onRegroup, onCreateGroup, onSetMembers, onDeleteGroup,
-  settingsTab, onSettingsTab, authCard, info, homeIcon, personal,
+  settingsTab, onSettingsTab, authCard, info, homeIcon, personal, cardsLoading,
 }) {
   // Arranging the bar is everyone's now: an account arranges its own (personal.on);
   // a manager can switch to the shared default instead.
@@ -353,24 +351,17 @@ export default function SidebarPortal({
   }, [signedOut])
   const { lang } = useLang()
 
-  const [mini, setMini] = useState(() => {
-    // On a phone the bar is a drawer over the panel: arriving with a service
-    // already chosen (a shared link, a reload) should show the service, not the
-    // menu. Wider, the saved choice wins, and a first visit collapses only when
-    // the window is too narrow to spare 260px.
-    if (window.innerWidth < PHONE) return !!readSel()
-    const saved = store.get(MINI_KEY)
-    return saved !== null ? saved === '1' : window.innerWidth < WIDE
-  })
+  // Only the pin is remembered; opening the bar any other way lasts until the reload.
+  const [mini, setMini] = useState(() => startFolded({
+    phone: window.innerWidth < PHONE, chosen: readSel(), pinned: store.get(PIN_KEY) === '1' }))
   // Command mode: the keyboard is talking to the BAR, not to the service that
   // has the focus. Esc turns it on, the cards say which key is theirs, Esc (or
   // any click) turns it off.
   const [cmd, setCmd] = useState(false)
   const [cmdKeys, setCmdKeys] = useState([])    // card keys, in the order shown
-  // Pinned: the bar was opened ON PURPOSE, from the switch that names itself,
-  // so nothing that folds it as a side effect may fold it — opening a service,
-  // picking a project, a narrower window. Only the switch (or the logo, which
-  // is the same switch) puts it back.
+  // Pinned (the pin button beside the logo): nothing that folds the bar as a side
+  // effect may fold it — opening a service, picking a project, a narrower window —
+  // and it starts open next time. Folding by hand (logo, `) leaves the pin alone.
   const [pinned, setPinned] = useState(() => store.get(PIN_KEY) === '1')
   const pinnedRef = useRef(pinned)
   pinnedRef.current = pinned
@@ -453,8 +444,8 @@ export default function SidebarPortal({
   const saveView = (v) => { setGroupView(v === 'group'); launcher.put('/account/prefs', { homeView: v }).catch(() => {}) }
   const setFlat = (fn) => saveView(fn(flat) ? 'list' : 'group')
   // Home's own list / group switch (#47): it changes Home only, never the sidebar's group mode.
-  // Nothing kept yet: the dashboard (#56).
-  const [homeView, setHomeViewS] = useState(() => readHomeView(typeof localStorage === 'undefined' ? null : localStorage, 'dashboard'))
+  // Nothing kept yet: groups (HOME_VIEW_DEFAULT); a view someone picked stays theirs.
+  const [homeView, setHomeViewS] = useState(() => readHomeView(typeof localStorage === 'undefined' ? null : localStorage, HOME_VIEW_DEFAULT))
   const setHomeView = (v) => { setHomeViewS(v); writeHomeView(typeof localStorage === 'undefined' ? null : localStorage, v) }
   // The group open beside the bar (#55): its card key (`#g:<id>`), one at a time, not
   // remembered. In manage mode it is the group whose cards the manage bar lists.
@@ -518,11 +509,9 @@ export default function SidebarPortal({
 
   useEffect(() => { store.set(PIN_KEY, pinned ? '1' : '0') }, [pinned])
   useEffect(() => {
-    if (peek.current) return                       // a look is not a preference
-    store.set(MINI_KEY, mini ? '1' : '0')
     // Collapsing hides the project lists; close them too, so expanding again does
     // not reveal a list the user last saw minutes ago.
-    if (mini) setOpenSvcs(new Set())
+    if (mini && !peek.current) setOpenSvcs(new Set())
   }, [mini])
   // A restored manage page lights its menu page again (?m=), as when it was opened.
   useEffect(() => { if (manageLink && readMenu()) onSettingsTab?.(readMenu()) }, [])   // eslint-disable-line react-hooks/exhaustive-deps
@@ -684,7 +673,7 @@ export default function SidebarPortal({
   // inside the mode is undone on the way out (the effect below).
   const openForCmd = () => { if (!cmdRef.current) foldBase.current = null }
   const byMouse = useRef(false)
-  const setFold = (m) => { endPeek(); setPinned(!m); setMini(m) }
+  const setFold = (m) => { endPeek(); setMini(m) }
   const restoreFold = () => { const b = foldBase.current; foldBase.current = null; if (b != null && b !== miniNow.current) setFold(b) }
   const enterCmd = useCallback(() => {
     openForCmd()
@@ -712,8 +701,8 @@ export default function SidebarPortal({
     }
     else restoreFold()
   }, [cmd])   // eslint-disable-line react-hooks/exhaustive-deps
-  // Space / ⌘J fold the bar for the chat themselves: the fold to restore is dropped, its pin put back.
-  const forChat = () => { const b = foldBase.current; foldBase.current = null; if (b != null) setPinned(!b); setCmd(false); endPeek(); setMini(true) }
+  // Space / ⌘J fold the bar for the chat themselves: the fold to restore is dropped.
+  const forChat = () => { foldBase.current = null; setCmd(false); endPeek(); setMini(true) }
   // Out of command mode into the service in the panel (i, or a service opened from the keys).
   const toService = () => {
     setCmd(false)
@@ -764,6 +753,16 @@ export default function SidebarPortal({
     }
     // ⌘S / Ctrl+S, anywhere, as command-mode s. A service that saves on it (nptool_runner's script)
     // takes it first and holds it back (defaultPrevented): then it is that service's, not a capture.
+    // ⌘I / Ctrl+I, anywhere: the chat in /issue, what was typed there kept. A service that uses it
+    // (note's editor: italic) takes it first and holds it back, so it stays that service's there.
+    if (issueKey(e)) {
+      if (e.defaultPrevented) return
+      e.preventDefault()
+      forChat()
+      setChatOpen(true)
+      window.dispatchEvent(new Event('lilak:chat-issue'))
+      return
+    }
     if (shotKey(e)) {
       if (e.defaultPrevented) return
       e.preventDefault()                          // never the browser's "save page"
@@ -1128,7 +1127,7 @@ export default function SidebarPortal({
   // group. `cards` arrives in the cover's saved order and holds BUILTINS too
   // (@links, @store, …), so the two covers show the same things in the same order.
   const bands = useMemo(() => {
-    const list = (cards || []).filter((c) => manage || !noProjects(c))
+    const list = (cards || []).filter((c) => manage || !noProjects(c, isManager))
     // A hidden card stays out unless its group was asked to show every card (showAll).
     const vis = (gid) => (c) => manage || !c.hidden || showAll.has(gid)
     // Signed out there is one kind of thing in the bar and no groups to read it
@@ -1182,7 +1181,7 @@ export default function SidebarPortal({
     const lg = (groups || []).find((g) => g.loose)
     const band = { g: { id: NOGROUP_ID, name: tr("p_no_group"), loose: true, hidden: !!lg?.hidden }, items: rest }
     if (looseAt >= 0) out[looseAt] = band
-    else if (!lg) out.push(band)
+    else if (!lg && !(cardsLoading && !rest.length)) out.push(band)   // not an empty band while the cards load
     const pos = (k) => { const i = (fullOrder || []).indexOf(k); return i < 0 ? 1e9 : i }
     for (const c of solo.sort((a, b) => pos(cardKey(a)) - pos(cardKey(b)))) {
       const p = pos(cardKey(c))
@@ -1190,7 +1189,7 @@ export default function SidebarPortal({
       out.splice(at < 0 ? out.length : at, 0, { g: null, solo: true, items: [c] })
     }
     return out.filter(Boolean)
-  }, [cards, groups, flat, manage, isManager, signedOut, lang, showAll, fullOrder])
+  }, [cards, groups, flat, manage, isManager, signedOut, lang, showAll, fullOrder, cardsLoading])
 
   // ── manage mode: drag to arrange ────────────────────────────────────────
   const gidOf = (key) => (groups || []).find((g) => (g.members || []).includes(key))?.id ?? null
@@ -1564,20 +1563,30 @@ export default function SidebarPortal({
   // While a capture is being made the logo is a moving camera (left out of a drawn picture).
   const [shooting, setShooting] = useState(false)
   const shootRef = useRef(false)
-  function takeShot() {
-    if (shootRef.current) return                 // one at a time: a second press while busy does nothing
-    shootRef.current = true
-    captureShot(() => setShooting(true)).then(shotDone)
+  // Done while the camera is mid-round: it finishes that round, then goes (before the next one starts).
+  const shotOver = useRef(false)
+  const startCamera = () => { shotOver.current = false; setShooting(true) }
+  const endCamera = () => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setShooting(false); return }
+    shotOver.current = true
+    setTimeout(() => { if (shotOver.current) setShooting(false) }, 2000)   // a round (1.6 s) not seen to end: a hidden tab
   }
-  function shotDone(r) {
+  // forChat: the chat's + menu takes it for a message — no notice (the chat attaches it or says why
+  // not) and no System line. Resolves to captureShot's answer (null while another is being taken).
+  function takeShot(forChat) {
+    if (shootRef.current) return Promise.resolve(null)   // one at a time: a second press while busy does nothing
+    shootRef.current = true
+    return captureShot(startCamera, forChat !== true).then((r) => { shotDone(r, forChat === true); return r })
+  }
+  function shotDone(r, quiet) {
     shootRef.current = false
-    setShooting(false)
+    endCamera()
     // Gone by a timer, not animationend: a hidden tab pauses the animation and would keep the white layer.
     if (r.ok) { setFlash((n) => n + 1); setTimeout(() => setFlash(0), 400) }
     // However it was taken (button, ⌘S, s, /capture): a bubble up top, pointing at whatever bar is out
     // now (the panel's left edge, measured then). The bottom corner was missed (2026-12-16).
     const left = Math.round(mainRef.current?.getBoundingClientRect().left || 72) + 14
-    setShot({ ...(r.ok ? { tone: 'ok', name: r.name } : { tone: 'bad', key: r.key }), left })
+    if (!quiet) setShot({ ...(r.ok ? { tone: 'ok', name: r.name } : { tone: 'bad', key: r.key }), left })
   }
   useEffect(() => {
     // Done: gone after 2 s, counted again from when the pointer leaves it. A failure stays until its ×
@@ -1586,6 +1595,12 @@ export default function SidebarPortal({
     const t = setTimeout(() => setShot(null), 2000)
     return () => clearTimeout(t)
   }, [shot])
+  useEffect(() => {
+    // The capture this notice names deleted (from its view, or the Inbox): the notice goes too.
+    const gone = (e) => setShot((v) => (v && v.name === e.detail ? null : v))
+    window.addEventListener(CAPTURES_CHANGED, gone)
+    return () => window.removeEventListener(CAPTURES_CHANGED, gone)
+  }, [])
   // The tab: "<host>", and " · <service>" while one is open (the page's own heading's name).
   const tabName = view === 'service' && selSvc ? (selSvc.label || selSvc.name) : ''
   useEffect(() => {
@@ -1612,6 +1627,10 @@ export default function SidebarPortal({
   const src = base && deep?.id && deep.svc === sel.svc && deep.proj === (sel.proj || '')
     ? `${base}#open=${encodeURIComponent(deep.id)}` : base
 
+  // The address named a service the cards (now in) do not have: Home, as with nothing open.
+  useEffect(() => {
+    if (!signedOut && !cardsLoading && view === 'service' && sel?.svc && !selSvc) { setSel(null); setView('empty') }
+  }, [signedOut, cardsLoading, view, sel?.svc, selSvc])  // eslint-disable-line react-hooks/exhaustive-deps
   const shownFrame = !(signedOut && view !== 'live') && view === 'service' && src ? src : null
   useEffect(() => { setVimOn(false) }, [shownFrame])
   const frames = signedOut ? (shownFrame ? [shownFrame] : [])
@@ -2091,12 +2110,13 @@ export default function SidebarPortal({
         onMouseEnter={onSideEnter} onMouseLeave={onSideLeave} onMouseDown={endPeek}>
         <div className="pl-brand">
           <button type="button" className="pl-logo" disabled={manage}
-            onClick={() => { endPeek(); setPinned(mini); setMini((m) => !m) }}
+            onClick={() => { endPeek(); setMini((m) => !m) }}
             title={manage
               ? tr("p_not_while_managing")
               : tr("p_collapse_expand")}>
-            <span className="pl-mark"><Icon name="lilak" size={26} />
-              {shooting && <span className="pl-shooting"><Icon name="camera" size={18} /></span>}</span>
+            <span className="pl-mark"><Icon name={markIcon(view, selSvc, iconFor)} size={26} />
+              {shooting && <span className="pl-shooting" onAnimationIteration={() => { if (shotOver.current) setShooting(false) }}>
+                <Icon name="camera" size={18} /></span>}</span>
             {/* WHICH portal: with a main and its mirrors (sync), the mark does
                 not say which server this window is on; the host and the build do. */}
             <span className="sub" title={info ? `${info.host || '?'}${info.version ? ` · ${info.version}` : ''}` : ''}>
@@ -2104,10 +2124,11 @@ export default function SidebarPortal({
             </span>
           </button>
           <span style={{ flex: 1 }} />
-          {/* A picture of the page (as /capture and command-mode s), into Inbox → Screen captures. */}
-          <button type="button" className="pl-fold" title={tr('p_cap_button')} aria-label={tr('p_cap_button')}
-            onClick={() => chatGoTo('capture')}>
-            <Icon name="camera" size={14} color="var(--dock-text-secondary)" />
+          {/* The one thing remembered about the bar's width (user, 2026-12-23). */}
+          <button type="button" className={`pl-fold${pinned ? ' on' : ''}`} aria-pressed={pinned}
+            title={tr(pinned ? 'p_unpin_sidebar' : 'p_pin_sidebar')} aria-label={tr('p_pin_sidebar')}
+            onClick={() => { endPeek(); setPinned((p) => !p) }}>
+            <Icon name="pin" size={14} color={pinned ? 'var(--accent, #2563eb)' : 'var(--dock-text-secondary)'} />
           </button>
           {/* Bright/dark for NEON's pages and the rack services: the account's. */}
           <button type="button" className="pl-fold"
@@ -2118,6 +2139,12 @@ export default function SidebarPortal({
               launcher.put('/account/prefs', { theme: next }).catch(() => {})
             }}>
             <Icon name={neonPick === 'dark' ? 'sun' : 'moon'} size={14} color="var(--dock-text-secondary)" />
+          </button>
+          {/* A picture of the page (as /capture and command-mode s), into Inbox → Screen captures. Last, after the
+              theme button (user, 2026-12-17). */}
+          <button type="button" className="pl-fold" title={tr('p_cap_button')} aria-label={tr('p_cap_button')}
+            onClick={() => chatGoTo('capture')}>
+            <Icon name="camera" size={14} color="var(--dock-text-secondary)" />
           </button>
         </div>
 
@@ -2387,11 +2414,7 @@ export default function SidebarPortal({
                 caret points the way the bar is about to move. */}
             <button type="button" className={`pl-c2${mini ? ' on' : ''}`}
               onClick={() => {
-                // Expanding from here PINS: you asked for the bar, not for a
-                // glance at it. Collapsing from here hands it back to the
-                // ordinary behaviour — folding on its own, peeking on hover.
                 endPeek()
-                setPinned(mini)
                 setMini((m) => !m)
               }}>
               <Icon name={mini ? 'caret-right' : 'caret-left'} size={15} />
@@ -2435,7 +2458,8 @@ export default function SidebarPortal({
           )}
           {signedOut && view !== 'live' ? (
             <div className="pl-scroll pl-authpage">{authCard}</div>
-          ) : view === 'settings' && HOME_TABS.includes(settingsTab) ? (
+          ) : view === 'settings' && HOME_TABS.includes(settingsTab) && cardsLoading ? null   // not "0 apps" before the cards come
+          : view === 'settings' && HOME_TABS.includes(settingsTab) ? (
             <>
             <HomeView cards={cards} groups={groups} recent={recent} isManager={isManager}
               onRefresh={onRefresh} iconFor={iconFor} bands={bands} onRackGo={rackGo}
@@ -2519,22 +2543,10 @@ export default function SidebarPortal({
               </div>
               <SettingsStatus />
             </>
-          ) : view === 'service' && src ? null : (
-            <>
-            <HomeView cards={cards} groups={groups} recent={recent} isManager={isManager}
-              storeOpen={storeLink} onRefresh={onRefresh} iconFor={iconFor} bands={bands} onRackGo={rackGo}
-              view={homeView} onView={setHomeView} onManage={toggleManage}
-              onRegroup={onRegroup} onCreateGroup={() => onCreateGroup?.()}
-              onSetMembers={onSetMembers} onDeleteGroup={onDeleteGroup} onManageService={manageService}
-              onRenameGroup={mineOn ? personal.renameGroup : undefined}
-              onHideCards={personal?.hideCard ? (keys) => { for (const k of keys) personal.hideCard(k, true) } : undefined}
-              onInboxAll={() => { viaButton.current = true; openSettings('inbox') }}
-              onOpen={(s, proj) => (proj ? pickProject(s, proj) : openService(s))} />
-            {/* Home's inbox decides here too: a refused one ("Move to bin" on a file a note uses again)
-                must be said somewhere, not dropped (2026-12-10). */}
-            <SettingsStatus />
-            </>
-          )}
+          ) : null
+          /* Nothing else draws here: a service still loading (or framed below), and view 'empty' for the
+             one moment before it turns into the account menu's Home. The old tab-less Home with its own
+             search was only ever seen in that moment, as a flash on reload (2026-12-21). */}
           {/* The service in the panel, and any busy one kept alive behind it
               (`kept`), in one keyed list: going back to a kept one is the same
               frame, not a new one. */}
@@ -2566,7 +2578,7 @@ export default function SidebarPortal({
           onMouseEnter={() => setShot((v) => v && { ...v, hover: true })} onMouseLeave={() => setShot((v) => v && { ...v, hover: false })}>
           <span>{shot.tone === 'ok' ? tr('p_cap_shot_ok', shot.name) : tr(shot.key)}</span>
           {shot.tone === 'ok' && <button type="button" onClick={() => setShot({ ...shot, view: true })}>{tr('p_cap_shot_view')}</button>}
-          {shot.tone === 'ok' && <button type="button" onClick={() => { setShot(null); viaButton.current = true; openSettings('inbox') }}>{tr('p_cap_shot_see')}</button>}
+          {shot.tone === 'ok' && <button type="button" onClick={() => { openCapture(shot.name); setShot(null); viaButton.current = true; openSettings('inbox') }}>{tr('p_cap_shot_see')}</button>}
           <button type="button" className="pl-shot-x" onClick={() => setShot(null)} title={tr('p_close')} aria-label={tr('p_close')}><Icon name="x" size={14} /></button>
         </div>
       )}
@@ -2574,7 +2586,7 @@ export default function SidebarPortal({
       {!signedOut && user && (
         <div style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
           <PortalChat open={chatOpen} onClose={(why) => { setChatOpen(false); if (why === 'esc') enterCmd() }} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
-            cards={cards || []} onVim={sendVim} onGo={chatGoTo} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
+            cards={cards || []} onVim={sendVim} onGo={chatGoTo} onShoot={() => takeShot(true)} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
         </div>
       )}
     </div>

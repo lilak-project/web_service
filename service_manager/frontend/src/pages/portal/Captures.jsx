@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
 import { Panel, Row } from './Field'
@@ -8,8 +8,8 @@ import { copyText } from './copyText'
 /**
  * The inbox's Screen captures panel: the browser windows this account captured (command-mode `s`,
  * captureShot.js; GET /api/captures, the account's own only), newest first as small pictures.
- * One opened is shown large; ← → (buttons or keys) step through, Esc closes. Each can be
- * copied as a picture, its full path copied, or deleted (two presses, no window.confirm).
+ * One opened is shown large (CaptureViewer, also a capture notice's View); ← → step through, Esc
+ * closes. Each can be copied as a picture, its full path copied, or deleted (two presses, no window.confirm).
  * The pictures need the sign-in header, so they are read as blobs, not by <img src>.
  * "Send to note" puts one into a note project this account may enter (note's own POST /api/file,
  * through the proxy, the way a picture dropped in the editor goes) and copies `![[name]]` to paste
@@ -20,7 +20,7 @@ import { copyText } from './copyText'
 const SHOW = 20
 const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('lilak_portal_token') || ''}` })
 
-function useBlobs(names) {
+export function useBlobs(names) {
   const [urls, setUrls] = useState({})
   const made = useRef({})
   useEffect(() => {
@@ -49,87 +49,65 @@ async function copyPicture(url) {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
 }
 
-/** The large view: one capture over everything; a click outside the picture (or ×) closes it. */
-function CaptureBig({ c, url, label, tools, prev, next, onClose }) {
-  return (
-    <div className="pl-cap-big" role="dialog" aria-label={c.name} onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="pl-cap-bar">
-        <span className="pl-cap-title">{label}</span>
-        {tools}
-        <Button variant="secondary" onClick={onClose}>{tr('p_cap_close')}</Button>
-      </div>
-      <div className="pl-cap-stage" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-        {prev}
-        {url ? <img src={url} alt={c.name} /> : <span className="pl-cap-wait" />}
-        {next}
-      </div>
-    </div>
-  )
+/** Said when a capture is deleted, so every list of them (Inbox panel, chat's recent, a capture notice) follows. */
+export const CAPTURES_CHANGED = 'lilak-captures-changed'
+
+/** One capture to show large in the Inbox panel (a capture notice's "see in the inbox"). Kept for a
+ *  panel not yet mounted (the Inbox opens after this), said for one already there. */
+const CAPTURE_OPEN = 'lilak-capture-open'
+let pendingOpen = ''
+export function openCapture(name) {
+  pendingOpen = name
+  window.dispatchEvent(new CustomEvent(CAPTURE_OPEN, { detail: name }))
 }
 
-/** The capture just taken, shown large where one is (the capture notice's View): Esc, × or outside closes. */
-export function ShotView({ name, onClose }) {
-  const urls = useBlobs([name])
-  useEffect(() => {
-    // Caught first and kept here: the cover's own Esc (command mode) must not take it too.
-    const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }
-    window.addEventListener('keydown', key, true)
-    return () => window.removeEventListener('keydown', key, true)
-  }, [onClose])
-  return <CaptureBig c={{ name }} url={urls[name]} label={name} onClose={onClose} />
-}
-
-export default function Captures() {
-  const [list, setList] = useState(null)
-  const [open, setOpen] = useState(false)
-  const [page, setPage] = useState(0)
-  const [at, setAt] = useState(-1)                 // the one shown large, -1 none
+/**
+ * The large view of captures, the one part for the Inbox panel and a capture notice's View: one
+ * capture over everything with its tools (Send to note, Copy picture, Copy full path, Delete, Close),
+ * ← → through `list`, Esc closes. It takes the keyboard when it opens (a service frame that had it
+ * would keep Esc to itself) and catches Esc first, so command mode does not take it too.
+ */
+// `plain`: pictures that are not this account's captures ({ name, url }, an issue's): only Copy picture and Close.
+export function CaptureViewer({ list, at, setAt, onClose, plain = false }) {
   const [arm, setArm] = useState('')               // a delete pressed once: its name
   const [notes, setNotes] = useState([])          // the note projects this account may enter
   const [pick, setPick] = useState('')             // "send to note" pressed with several: the capture's name
+  const box = useRef(null)
+  const c = list[at]
+  const urls = useBlobs(c && !plain ? [c.name] : [])
   useEffect(() => {
-    if (!open) return
+    if (plain) return
     launcher.get('/services/note/projects').then((r) => setNotes((r.data || []).filter((p) => p.can_enter).map((p) => p.name)))
       .catch(() => setNotes([]))
-  }, [open])
-  const load = () => launcher.get('/captures').then((r) => setList(r.data || [])).catch(() => setList([]))
-  useEffect(() => { if (open) load() }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
-  const pages = Math.max(1, Math.ceil((list || []).length / SHOW))
-  const pg = Math.min(page, pages - 1)             // a delete on the last page can empty it
-  const shown = (list || []).slice(pg * SHOW, pg * SHOW + SHOW)
-  const urls = useBlobs(shown.map((c) => c.name).concat(at >= 0 && list?.[at] ? [list[at].name] : []))
-  const cur = at >= 0 ? list?.[at] : null
-  useEffect(() => { if (at >= 0) setPage(Math.floor(at / SHOW)) }, [at])   // ← → in the large view turn the page too
-
+  }, [])
   useEffect(() => {
-    if (!cur) return undefined
+    box.current?.focus()
     const key = (e) => {
-      if (e.key === 'Escape') setAt(-1)
+      if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft') setAt((i) => Math.max(0, i - 1))
       else if (e.key === 'ArrowRight') setAt((i) => Math.min(list.length - 1, i + 1))
       else return
-      e.preventDefault()
+      e.preventDefault(); e.stopPropagation()
     }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [cur, list])
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }, [list.length, onClose, setAt])
   useEffect(() => { if (!arm) return undefined; const t = setTimeout(() => setArm(''), 3000); return () => clearTimeout(t) }, [arm])
-
+  if (!c) return null
+  const url = plain ? c.url : urls[c.name]
   const say = (ok, good, bad = 'p_cap_copy_failed') => notify(tr(ok ? good : bad), ok ? 'ok' : 'bad')
-  const copyPic = (c) => copyPicture(urls[c.name]).then(() => say(true, 'p_cap_pic_copied'), () => say(false, '', 'p_cap_pic_failed'))
-  const copyPath = (c) => copyText(c.path).then((ok) => say(ok, 'p_cap_path_copied'))
-  const del = (c) => {
+  const del = () => {
     if (arm !== c.name) { setArm(c.name); return }
     setArm('')
     launcher.delete(`/captures/${encodeURIComponent(c.name)}`)
-      .then(() => { notify(tr('p_cap_deleted', c.name), 'ok'); setAt(-1); load() })
+      .then(() => { notify(tr('p_cap_deleted', c.name), 'ok'); window.dispatchEvent(new CustomEvent(CAPTURES_CHANGED, { detail: c.name })); onClose() })
       .catch((e) => notify(errText(e), 'bad'))
   }
-  const send = async (c, proj) => {
+  const send = async (proj) => {
     setPick('')
     try {
       const fd = new FormData()
-      fd.append('f', await (await fetch(urls[c.name])).blob(), c.name)
+      fd.append('f', await (await fetch(url)).blob(), c.name)
       const r = await fetch(`/pp/note/${encodeURIComponent(proj)}/api/file`, { method: 'POST', headers: auth(), body: fd })
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.detail || `${r.status}`)
@@ -137,21 +115,78 @@ export default function Captures() {
       notify(tr(ok ? 'p_cap_sent' : 'p_cap_sent_nocopy', proj, j.name), 'ok')
     } catch (e) { notify(tr('p_cap_send_failed', String(e.message || e)), 'bad') }
   }
-  const tools = (c) => (
-    <span className="pl-cap-tools">
-      {notes.length > 0 && (pick === c.name
-        ? notes.map((p) => <Button key={p} variant="secondary" onClick={() => send(c, p)}>{p}</Button>)
-        : <Button variant="secondary" disabled={!urls[c.name]} title={tr('p_cap_send_hint')}
-            onClick={() => (notes.length === 1 ? send(c, notes[0]) : setPick(c.name))}>{tr('p_cap_send')}</Button>)}
-      <Button variant="secondary" disabled={!urls[c.name]} onClick={() => copyPic(c)}>{tr('p_cap_copy_pic')}</Button>
-      <Button variant="secondary" onClick={() => copyPath(c)}>{tr('p_cap_copy_path')}</Button>
-      <Button variant={arm === c.name ? 'danger' : 'secondary'} onClick={() => del(c)}>
-        {tr(arm === c.name ? 'p_cap_delete_sure' : 'p_cap_delete')}</Button>
-    </span>
+  const out = (e) => { if (e.target === e.currentTarget) onClose() }
+  return (
+    <div className="pl-cap-big" role="dialog" aria-label={c.name} tabIndex={-1} ref={box} onClick={out}>
+      <div className="pl-cap-bar">
+        <span className="pl-cap-title">{list.length > 1 ? `${c.name} · ${at + 1}/${list.length}` : c.name}</span>
+        <span className="pl-cap-tools">
+          {!plain && notes.length > 0 && (pick === c.name
+            ? notes.map((p) => <Button key={p} variant="secondary" onClick={() => send(p)}>{p}</Button>)
+            : <Button variant="secondary" disabled={!url} title={tr('p_cap_send_hint')}
+                onClick={() => (notes.length === 1 ? send(notes[0]) : setPick(c.name))}>{tr('p_cap_send')}</Button>)}
+          <Button variant="secondary" disabled={!url} onClick={() => copyPicture(url).then(() => say(true, 'p_cap_pic_copied'), () => say(false, '', 'p_cap_pic_failed'))}>{tr('p_cap_copy_pic')}</Button>
+          {!plain && <Button variant="secondary" disabled={!c.path} onClick={() => copyText(c.path).then((ok) => say(ok, 'p_cap_path_copied'))}>{tr('p_cap_copy_path')}</Button>}
+          {!plain && <Button variant={arm === c.name ? 'danger' : 'secondary'} onClick={del}>
+            {tr(arm === c.name ? 'p_cap_delete_sure' : 'p_cap_delete')}</Button>}
+        </span>
+        <Button variant="secondary" onClick={onClose}>{tr('p_cap_close')}</Button>
+      </div>
+      <div className="pl-cap-stage" onClick={out}>
+        {list.length > 1 && <Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_prev')} disabled={at <= 0} onClick={() => setAt(at - 1)}>‹</Button>}
+        {url ? <img src={url} alt={c.name} /> : <span className="pl-cap-wait" />}
+        {list.length > 1 && <Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_next')} disabled={at >= list.length - 1} onClick={() => setAt(at + 1)}>›</Button>}
+      </div>
+    </div>
   )
+}
+
+/** The capture just taken (a capture notice's View): the same large view as the Inbox panel's. */
+export function ShotView({ name, onClose }) {
+  const [list, setList] = useState([{ name }])
+  useEffect(() => {
+    // Its full path comes with the list (the notice knows only the name).
+    launcher.get('/captures').then((r) => { const c = (r.data || []).find((x) => x.name === name); if (c) setList([c]) }).catch(() => {})
+  }, [name])
+  return <CaptureViewer list={list} at={0} setAt={() => {}} onClose={onClose} />
+}
+
+export default function Captures() {
+  const [list, setList] = useState(null)
+  const [open, setOpen] = useState(() => !!pendingOpen)
+  const [page, setPage] = useState(0)
+  const [at, setAt] = useState(-1)                 // the one shown large, -1 none
+  const [want, setWant] = useState(() => pendingOpen)   // a capture asked for by name: shown once listed
+  const [unfold, setUnfold] = useState(0)          // the panel remade open (it keeps its own fold)
+  const load = () => launcher.get('/captures').then((r) => setList(r.data || [])).catch(() => setList([]))
+  useEffect(() => { if (open) load() }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
+  const pages = Math.max(1, Math.ceil((list || []).length / SHOW))
+  const pg = Math.min(page, pages - 1)             // a delete on the last page can empty it
+  const shown = (list || []).slice(pg * SHOW, pg * SHOW + SHOW)
+  const urls = useBlobs(shown.map((c) => c.name))
+  const cur = at >= 0 ? list?.[at] : null
+  useEffect(() => { if (at >= 0) setPage(Math.floor(at / SHOW)) }, [at])   // ← → in the large view turn the page too
+
+  useEffect(() => {
+    // A capture deleted anywhere (here, or from a capture notice's view) leaves this list too.
+    const changed = () => { if (open) load() }
+    window.addEventListener(CAPTURES_CHANGED, changed)
+    return () => window.removeEventListener(CAPTURES_CHANGED, changed)
+  }, [open])  // eslint-disable-line react-hooks/exhaustive-deps
+  const close = useCallback(() => setAt(-1), [])
+  useEffect(() => {
+    pendingOpen = ''
+    const ask = (e) => { pendingOpen = ''; setWant(e.detail); setAt(-1); setUnfold((k) => k + 1); setOpen(true); load() }
+    window.addEventListener(CAPTURE_OPEN, ask)
+    return () => window.removeEventListener(CAPTURE_OPEN, ask)
+  }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const i = want && list ? list.findIndex((c) => c.name === want) : -1
+    if (i >= 0) { setWant(''); setAt(i) }          // any page: `at` turns the page
+  }, [want, list])
 
   return (
-    <Panel bare fold open={false} onFold={(o) => { setOpen(o); if (!o) setAt(-1) }} title={tr('p_cap_title')}
+    <Panel key={unfold} bare fold open={open} onFold={(o) => { setOpen(o); if (!o) setAt(-1) }} title={tr('p_cap_title')}
       right={open && list?.length > SHOW && (
         <span className="pl-cap-pager">
           <Button variant="secondary" aria-label={tr('p_cap_page_prev')} title={tr('p_cap_page_prev')} disabled={pg <= 0} onClick={() => setPage(pg - 1)}>‹</Button>
@@ -170,11 +205,7 @@ export default function Captures() {
           ))}
         </div>
       )}
-      {cur && (
-        <CaptureBig c={cur} url={urls[cur.name]} label={`${cur.name} · ${at + 1}/${list.length}`} tools={tools(cur)} onClose={() => setAt(-1)}
-          prev={<Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_prev')} disabled={at <= 0} onClick={() => setAt(at - 1)}>‹</Button>}
-          next={<Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_next')} disabled={at >= list.length - 1} onClick={() => setAt(at + 1)}>›</Button>} />
-      )}
+      {cur && <CaptureViewer list={list} at={at} setAt={setAt} onClose={close} />}
     </Panel>
   )
 }

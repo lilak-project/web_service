@@ -18,10 +18,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from . import config
+from . import config, registry
 from . import autostart
 from .routers import service_groups  # noqa: E402
-from .routers import accounts, agent, auth, captures, chat, dashboard, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, system
+from .routers import accounts, agent, auth, captures, chat, dashboard, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, syncmap, system, webpages
 
 config.ensure_dirs()
 
@@ -46,17 +46,22 @@ async def _strip_launcher_prefix(request: Request, call_next):
         request.scope["raw_path"] = new.encode("utf-8")
         p = new
     # Services renamed 2026-11-21 (scripts/rename-services.py): a bookmark or a
-    # link written before goes on to the same page under the new name.
+    # link written before goes on to the same page under the new name (once this portal's data has moved).
     parts = p.split("/", 3)
-    if len(parts) > 2 and parts[1] in ("p", "pp") and parts[2] in RENAMED:
-        parts[2] = RENAMED[parts[2]]
+    if len(parts) > 2 and parts[1] in ("p", "pp") and parts[2] in RENAMED and not registry.manifest_path(parts[2]).exists():
+        old, parts[2] = parts[2], RENAMED[parts[2]]
+        proj, *rest = (parts[3] if len(parts) > 3 else "").split("/", 1)
+        if parts[1] == "pp" and (old, proj) in RENAMED_PROJECTS and not (registry.service_dir(parts[2]) / "projects" / proj).is_dir():
+            parts[3] = "/".join([RENAMED_PROJECTS[old, proj], *rest])
         q = request.url.query
         return RedirectResponse("/".join(parts) + (f"?{q}" if q else ""), status_code=307)
     return await call_next(request)
 
 
 RENAMED = {"academic_activities": "activities", "author_manager": "authors", "asset_manager2": "inventory",
-           "logbook": "runboard"}   # 2026-12-14
+           "logbook": "runboard",      # 2026-12-14
+           "reports": "paperwork"}   # 2026-12-23
+RENAMED_PROJECTS = {("reports", "reports"): "paperwork"}   # its project of the same name went with it
 
 
 # A browser NAVIGATING into a proxied service (/p, /pp) that errors used to get a
@@ -98,6 +103,7 @@ app.include_router(auth.router)
 app.include_router(passkeys.router)         # /api/auth/passkey* (Touch ID / Face ID sign-in)
 app.include_router(chat.router)             # /api/chat/* (speech bubbles over the cover)
 app.include_router(help_router.router)      # /api/help* (guides and release notes, read-only)
+app.include_router(syncmap.router)          # /api/admin/sync-map + /api/sync-map (servers and what links them)
 app.include_router(dashboard.router)        # /api/dashboard/links (Home's dashboard, read-only)
 app.include_router(agent.router)            # /api/agent/* (AI keys + platform agent runs)
 app.include_router(accounts.router)
@@ -116,6 +122,7 @@ app.include_router(captures.router)        # /api/captures (screen captures, eac
 app.include_router(reach.router)           # /api/reach/check + /api/admin/reach (host paths a service may use)
 app.include_router(system.router)          # /api/admin/system/ports (managed-service port window)
 app.include_router(project_mgmt.router)   # /api/services/{svc}/projects… + /pp/…
+app.include_router(webpages.router)       # /pg/<ticket>/… (a static page, sandboxed) + its uploads
 app.include_router(projects.router)
 app.include_router(proxy.router)
 app.include_router(mcp.router)              # /mcp (Claude's tools, its own tokens)

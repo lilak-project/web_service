@@ -82,6 +82,9 @@ check("run search over every root, none outside", hits == sorted([real(root / "r
                                                                real(root / "run_0007" / "run_0007.1.mfm"),
                                                                real(other / "run_0007.mfm")]))
 check("unknown kind is 404", c.get("/api/files", params={"run": 7, "pattern": "nope"}).status_code == 404)
+here = sorted(e["path"] for e in c.get("/api/files", params={"run": 7, "pattern": "mfm", "path": str(root / "run_0007")}).json()["entries"])
+check("run search in one folder: only what is under it", here == sorted([real(root / "run_0007" / "run_0007.mfm"), real(root / "run_0007" / "run_0007.1.mfm")]))
+check("run search in a folder outside the roots refused", c.get("/api/files", params={"run": 7, "pattern": "mfm", "path": str(outside)}).status_code == 403)
 check("patterns listed", c.get("/api/files/patterns").json() == patterns)
 
 f = str(root / "run_0008.mfm")

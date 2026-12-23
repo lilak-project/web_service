@@ -47,6 +47,26 @@ assert not store._pip_install(j, ws / "other", {"pip": ["../nowhere"]})
 assert ran == [], ran
 assert any("../nowhere" in line and str(ws / "nowhere") in line for line in store._jobs[j]["log"]), store._jobs[j]
 
+# 2b. A folder that is there but empty (a submodule not fetched) is no code: never registered as if baked in.
+(ws / "hollow").mkdir()
+assert not store._has_code(ws / "hollow") and not store._is_vendored(ws / "hollow") and store._is_vendored(ws / "svc")
+# paperwork and mail are inside lilak_rack and bring their own manifests: managers only, and they sync.
+for name in ("mail", "paperwork"):
+    rep = store._entry(name)
+    own = HERE.parent / rep["dir"]
+    if store._has_code(own):
+        seed = store._seed(name, rep)
+        assert seed.resolve() == (own / "service.json").resolve(), seed
+        m = json.loads(seed.read_text())
+        assert m["visibility"] == 3 and m["capabilities"]["multi_project"] and m["capabilities"].get("sync") is not False, m
+        assert name != "mail" or m["capabilities"]["single_project"], m      # one mailbox, one backend
+kept, store.SERVICES_ROOT = store.SERVICES_ROOT, TMP / "bare"
+j = job()
+store._install_one(j, rep)
+assert store._jobs[j]["status"] == "error" and "rack services" in store._jobs[j]["error"], store._jobs[j]
+store.SERVICES_ROOT = kept
+ran.clear()
+
 # 3. The real catalog: every service whose backend imports lilak_daq installs it, and the
 #    path resolves to this checkout's web_service/lilak_daq.
 WS = HERE.parent

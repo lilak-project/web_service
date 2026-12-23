@@ -72,6 +72,19 @@ class Captures(unittest.TestCase):
         c.delete(f"/api/captures/{n}", headers=self.ann)       # the line stays (cleared in the chat), the file goes
         self.assertEqual(c.get(f"/api/chat/files/{fid}", params={"room": "system"}, headers=self.ann).content, PNG)
 
+    def test_a_capture_for_a_message_attaches_and_leaves_no_system_line(self):
+        n = c.post("/api/captures", content=PNG, params={"note": 0}, headers=self.ann).json()["name"]
+        sys_lines = c.get("/api/chat/messages", params={"room": "system"}, headers=self.ann).json()["messages"]
+        self.assertFalse(any(x["body"] == n for x in sys_lines))
+        att = c.post(f"/api/captures/{n}/attach", headers=self.ann).json()
+        self.assertEqual((att["name"], att["type"]), (n, "image/png"))
+        self.assertEqual(c.post(f"/api/captures/{n}/attach", headers=self.bob).status_code, 404)     # another's: no
+        self.assertIn(c.post("/api/captures/..%2Fx.png/attach", headers=self.ann).status_code, (400, 404, 405))
+        m = c.post("/api/chat/messages", json={"room": "portal", "body": "look", "attachments": [att]}, headers=self.ann).json()
+        self.assertEqual(c.get(f"/api/chat/files/{att['id']}", params={"room": "portal"}, headers=self.ann).content, PNG)
+        c.delete(f"/api/chat/messages/{m['id']}", headers=self.ann)
+        c.delete(f"/api/captures/{n}", headers=self.ann)
+
     def test_server_shot_only_for_a_signed_in_page_on_this_machine(self):
         # command-mode s: never without a sign-in, never with an MCP token, and never for a page elsewhere
         # (TestClient's Host "testserver" is not this machine) — there the page takes its own picture.

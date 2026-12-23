@@ -5,7 +5,7 @@ import { Button, Icon, ColorPicker, AVATAR_COLORS, LayoutEditor, tr } from 'lila
 import { launcher, serviceApi, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
 import IconPick, { ICON_WEIGHT, ICON_CHOICES } from './IconPick'
-import SyncPanel from './SyncPanel'
+import { openSyncMenu } from './SyncAll'
 import LogBox from './LogBox'
 import { downloadFrom } from './download'
 import { Panel, Field, FieldActions, Pill, fieldInput, fieldMuted, fieldChip } from './Field'
@@ -316,7 +316,10 @@ export default function ServiceManagePanel({ service, builtinKey, initialIcon, f
       {/* cross-portal mirroring (services only) */}
       {!isBuiltin && (
         <Panel bare title={tr("p_sync_with_another_server")}>
-          <div style={{ padding: 14 }}><SyncPanel service={svc} /></div>
+          <div style={{ padding: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ flex: 1 }}>{tr('p_sync_moved')}</span>
+            <Button variant="primary" onClick={() => openSyncMenu(svc.name)}>{tr('p_sync_open_menu')}</Button>
+          </div>
         </Panel>
       )}
 

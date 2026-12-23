@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from .. import permissions, registry, security
 from ..adapters import get_adapter
 from ..db import SessionLocal
-from ..proxy_util import cookie_bearer, login_redirect_or_401, on_wire, service_facts, stream_proxy
+from ..proxy_util import cookie_bearer, login_redirect_or_401, on_wire, same_host, service_facts, stream_proxy
 
 router = APIRouter()
 
@@ -143,6 +143,7 @@ async def service_proxy(name: str, path: str, request: Request):
               "x-lang"):            # which language a service writes its errors in (rackstore/lang.py)
         if h in request.headers:
             fwd[h] = request.headers[h]
+    fwd["x-lilak-same-host"] = "1" if same_host(request) else "0"    # always said: note hides "open folder" on "0"
 
     # Auth handoff per the service contract (§7): a service that accepts the
     # portal token (SSO) gets the caller's Authorization forwarded; otherwise the

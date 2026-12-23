@@ -67,7 +67,7 @@ def listing(user: models.User) -> list[dict]:
 
 
 @router.post("/api/captures")
-async def upload(request: Request, name: str = "", db: Session = Depends(get_db),
+async def upload(request: Request, name: str = "", note: int = 1, db: Session = Depends(get_db),
                  user: models.User = Depends(require_portal_user)) -> dict:
     """The body is the picture itself (PNG or JPEG, at most 20 MB). `name` is optional; a taken one gets -2, -3…"""
     if int(request.headers.get("content-length") or 0) > MAX_BYTES:
@@ -78,10 +78,11 @@ async def upload(request: Request, name: str = "", db: Session = Depends(get_db)
     ext = next((e for magic, e in KINDS.items() if raw.startswith(magic)), None)
     if not ext:
         raise HTTPException(415, "PNG나 JPEG만 받습니다.")
-    return _save(user, raw, name, ext, db)
+    return _save(user, raw, name, ext, db, note)
 
 
-def _save(user: models.User, raw: bytes, name: str, ext: str, db: Session) -> dict:
+def _save(user: models.User, raw: bytes, name: str, ext: str, db: Session, note: int = 1) -> dict:
+    """`note=0`: taken to be attached to a chat message (which is its record), so no System line too."""
     name = (name or "").strip() or f"capture-{datetime.now():%Y%m%d-%H%M%S}{ext}"
     if not NAME.match(name) or ".." in name:
         raise HTTPException(400, "캡처 이름이 올바르지 않습니다.")
@@ -93,20 +94,28 @@ def _save(user: models.User, raw: bytes, name: str, ext: str, db: Session) -> di
         n += 1
         p = d / f"{stem}-{n}.{suf}"
     p.write_bytes(raw)
-    _to_chat(db, user, p)
+    if note:
+        _to_chat(db, user, p)
     return _row(p)
 
 
-def _to_chat(db: Session, user: models.User, p: Path) -> None:
-    """The capture as a line in the taker's System room (see the module note)."""
-    from .chat import SYSTEM_ROOM, _uploads
+def _attachment(p: Path) -> dict:
+    """The capture as a chat file (hard-linked into the chat's uploads, a copy across disks): the
+    attachment a message carries, as /api/chat/upload returns one."""
+    from .chat import _uploads
     fid = uuid.uuid4().hex + p.suffix.lower()
     try:
         os.link(p, _uploads() / fid)
     except OSError:                                  # another disk: a copy
         shutil.copyfile(p, _uploads() / fid)
-    att = {"id": fid, "name": p.name, "type": "image/jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "image/png",
-           "size": p.stat().st_size}
+    return {"id": fid, "name": p.name, "type": "image/jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "image/png",
+            "size": p.stat().st_size}
+
+
+def _to_chat(db: Session, user: models.User, p: Path) -> None:
+    """The capture as a line in the taker's System room (see the module note)."""
+    from .chat import SYSTEM_ROOM
+    att = _attachment(p)
     db.add(models.ChatMessage(room=f"{SYSTEM_ROOM}:{user.id}", user_id=user.id, author_name=user.display_name or user.username,
                               body=p.name, attachments_json=json.dumps([att], ensure_ascii=False), mentions_json="[]",
                               via="capture"))
@@ -114,7 +123,7 @@ def _to_chat(db: Session, user: models.User, p: Path) -> None:
 
 
 @router.post("/api/captures/shot")
-def shot(request: Request, top: int = 0, db: Session = Depends(get_db),
+def shot(request: Request, top: int = 0, note: int = 1, db: Session = Depends(get_db),
          user: models.User = Depends(require_portal_user)) -> dict:
     """The browser window the portal is open in (the one nearest the front, app/front_window.js), on the
     machine the portal runs on, for a page open on that machine. Not the whole screen. `top`: the page's
@@ -135,7 +144,7 @@ def shot(request: Request, top: int = 0, db: Session = Depends(get_db),
     if not raw.startswith(b"\x89PNG"):
         # The portal's process lacks macOS Screen Recording ("could not create image from display").
         raise HTTPException(503, "screen-recording")
-    return _save(user, raw, "", ".png", db)
+    return _save(user, raw, "", ".png", db, note)
 
 
 FRONT = Path(__file__).resolve().parent.parent / "front_window.js"
@@ -168,6 +177,12 @@ def captures(user: models.User = Depends(require_portal_user)) -> list[dict]:
 @router.get("/api/captures/{name}")
 def one(name: str, user: models.User = Depends(require_portal_user)):
     return FileResponse(_path(user, name), headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/api/captures/{name}/attach")
+def attach(name: str, user: models.User = Depends(require_portal_user)) -> dict:
+    """One of this account's captures as a file for its next chat message (the chat's + menu)."""
+    return _attachment(_path(user, name))
 
 
 @router.delete("/api/captures/{name}")

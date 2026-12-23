@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 
 const src = readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
 const homes = [...src.matchAll(/<HomeView[\s\S]*?\/>/g)]
-assert.ok(homes.length >= 2, 'HomeView branches found')
+assert.ok(homes.length >= 1, 'HomeView branches found')   // one since 2026-12-21: the tab-less Home is gone
 for (const m of homes) {
   const after = src.slice(m.index + m[0].length, m.index + m[0].length + 400)
   assert.match(after, /^\s*(\{\/\*[\s\S]*?\*\/\}\s*)?<SettingsStatus \/>/, `no status line after HomeView at ${m.index}`)

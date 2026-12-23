@@ -511,3 +511,5 @@
 .cm-quote { font-size: var(--fs-small); color: var(--dock-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cm-issue { cursor: pointer; display: flex; gap: 10px; align-items: center; }
 .cm-subj { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* An issue's pictures open large (FeedbackView → CaptureViewer plain), 2026-12-21. */
+.fb-md img { cursor: zoom-in; max-width: 100%; }

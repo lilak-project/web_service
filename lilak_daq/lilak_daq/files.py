@@ -12,6 +12,7 @@ The contract (scope's Rust server answers the same):
     GET  /api/files?path=P           {path, parent, roots, entries:[{name, path, isDirectory, size, mtime}], truncated}
     GET  /api/files?path=P&q=NAME    the same, entries = files under P whose name holds NAME
     GET  /api/files?run=N&pattern=K  entries = files under every root named by pattern K for run N
+                                     (&path=P: only under folder P)
     GET  /api/files/patterns         [{name, label, rule}]
     GET  /api/files/marks            {recent:[path], favorites:[path]}   the caller's own
     PUT  /api/files/marks/favorite   {path, on}
@@ -166,13 +167,15 @@ class Files:
         found["entries"], found["truncated"] = self._walk([found["path"]], lambda e: needle in e["name"].lower())
         return found
 
-    def find_run(self, run: int, pattern: str) -> dict:
+    def find_run(self, run: int, pattern: str, path: Optional[str] = None) -> dict:
+        """Files of `run` under every root, or (`path` given) only under that folder."""
         rule = next((p["rule"] for p in self.patterns if p["name"] == pattern), None)
         if rule is None:
             raise HTTPException(404, f"no file kind '{pattern}'")
         glob = rule.format(run=run)
-        entries, cut = self._walk(list(self.roots), lambda e: fnmatch.fnmatch(e["name"], glob))
-        return {"path": self.roots[0] if self.roots else "", "parent": None, "roots": self.roots,
+        tops = [self.inside(path)] if path else list(self.roots)
+        entries, cut = self._walk(tops, lambda e: fnmatch.fnmatch(e["name"], glob))
+        return {"path": tops[0] if tops else "", "parent": None, "roots": self.roots,
                 "entries": entries, "truncated": cut}
 
 
@@ -273,7 +276,7 @@ def make_router(roots: Iterable[str] | Callable[[], Iterable[str]] = (), pattern
         await run_in_threadpool(person, request)
         f = await run_in_threadpool(files, request)
         if run is not None:
-            return await run_in_threadpool(f.find_run, run, pattern)
+            return await run_in_threadpool(f.find_run, run, pattern, path or None)    # path: that folder only
         if q.strip():
             return await run_in_threadpool(f.find_name, path, q)
         return await run_in_threadpool(f.list, path)

@@ -7,12 +7,13 @@ import { launcher } from '../../api'
  *  sent to POST /api/captures.
  *  Resolves to { ok, key, name }: key is the i18n message for a failure.
  *  busy() is called once the picture can no longer show what it marks (the logo's camera): never on the
- *  server's way (it shoots the real screen), after the frame is taken on the shared one, at once when drawn. */
-export async function captureShot(busy = () => {}) {
+ *  server's way (it shoots the real screen), after the frame is taken on the shared one, at once when drawn.
+ *  note=false: taken for a chat message (the chat's + menu), which is its record — no System line too. */
+export async function captureShot(busy = () => {}, note = true) {
   try {
     // Only the page, not the address bar: the toolbar's height rides along (the window's bottom is the page).
     const top = Math.max(0, Math.round(window.outerHeight - window.innerHeight))
-    const r = await launcher.post('/captures/shot', null, { params: { top } })
+    const r = await launcher.post('/captures/shot', null, { params: { top, note: note ? 1 : 0 } })
     return { ok: true, name: r.data.name }
   } catch (e) {
     const st = e?.response?.status
@@ -21,7 +22,7 @@ export async function captureShot(busy = () => {}) {
     if (st !== 501) return { ok: false, key: 'p_cap_shot_failed' }
   }
   // No screen sharing (an http address: Chrome hides mediaDevices there): the page draws itself.
-  if (!navigator.mediaDevices?.getDisplayMedia) return drawPage(busy)
+  if (!navigator.mediaDevices?.getDisplayMedia) return drawPage(busy, note)
   let stream
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({
@@ -38,7 +39,7 @@ export async function captureShot(busy = () => {}) {
     cv.getContext('2d').drawImage(v, 0, 0)
     busy()
     const png = await new Promise((ok) => cv.toBlob(ok, 'image/png'))
-    const r = await launcher.post('/captures', png, { headers: { 'Content-Type': 'image/png' } })
+    const r = await launcher.post('/captures', png, { params: { note: note ? 1 : 0 }, headers: { 'Content-Type': 'image/png' } })
     return { ok: true, name: r.data.name }
   } catch {
     return { ok: false, key: 'p_cap_shot_failed' }
@@ -50,19 +51,25 @@ export async function captureShot(busy = () => {}) {
 // Left out of a drawn picture: the chat over the page and the capture's own notices.
 const SKIP = ['pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash', 'pl-shooting']
 const keep = (n) => !(n.classList && SKIP.some((c) => n.classList.contains(c)))
+// The page's own pass leaves frames out: modern-screenshot would clone a same-origin frame's whole
+// document there too, and the loop below draws each one again — twice the work (2026-12-16: 11 s → 5 s
+// with a 400-row service; the clone is one long task that stops the page and the camera).
+const keepTop = (n) => n.tagName !== 'IFRAME' && keep(n)
 
 /** Third way, where neither of the others can: the page drawn as a picture by the browser itself
- *  (modern-screenshot: DOM → SVG foreignObject → canvas), loaded only then. A frame is a document of
- *  its own that the drawing does not walk into, so each visible same-origin frame (a service, through
- *  the portal's proxy) is drawn apart and laid in its place. Limits: a WebGL canvas drawn without
+ *  (modern-screenshot: DOM → SVG foreignObject → canvas), loaded only then. Frames are left out of the
+ *  page's pass (keepTop) and each visible same-origin frame (a service, through the portal's proxy)
+ *  is drawn apart and laid in its place. Limits: a WebGL canvas drawn without
  *  preserveDrawingBuffer comes out empty; a cross-origin frame stays blank. */
-export async function drawPage(busy = () => {}) {
+export async function drawPage(busy = () => {}, note = true) {
   busy()                                         // left out of the drawing (SKIP)
+  // Two frames for the camera to be drawn and start turning before the drawing takes the page's time.
+  await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
   try {
     const { domToCanvas } = await import('modern-screenshot')
     const scale = window.devicePixelRatio || 1
     const w = window.innerWidth, h = window.innerHeight
-    const cv = await domToCanvas(document.body, { width: w, height: h, scale, filter: keep })
+    const cv = await domToCanvas(document.body, { width: w, height: h, scale, filter: keepTop })
     const g = cv.getContext('2d')
     for (const fr of document.querySelectorAll('iframe')) {
       const r = fr.getBoundingClientRect()
@@ -76,7 +83,7 @@ export async function drawPage(busy = () => {}) {
       if (inner) g.drawImage(inner, (r.left + fr.clientLeft) * scale, (r.top + fr.clientTop) * scale, fw * scale, fh * scale)
     }
     const png = await new Promise((ok) => cv.toBlob(ok, 'image/png'))
-    const res = await launcher.post('/captures', png, { headers: { 'Content-Type': 'image/png' } })
+    const res = await launcher.post('/captures', png, { params: { note: note ? 1 : 0 }, headers: { 'Content-Type': 'image/png' } })
     return { ok: true, name: res.data.name }
   } catch {
     return { ok: false, key: 'p_cap_shot_failed' }

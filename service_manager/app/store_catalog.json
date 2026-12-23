@@ -1,5 +1,5 @@
 {
-  "_comment": "Installable-service catalog for the Service Manager card. `name` = registered service name (matches deploy/seed/<name>/service.json); `dir` = checkout directory under the stack root; `repo` = public clone URL; `branch` (optional) = clone this branch instead of the repo default. `needs_kit` = frontend build aliases lilak_ui via LILAK_UI_PATH. Install jobs skip missing frontend/requirements gracefully, so entries stay small. `bundle` = one checkout holding several services that install together (each a folder of it, seeds in its seed/<name>/); `pip` = its own Python packages, installed in place.",
+  "_comment": "Installable-service catalog for the Service Manager card. `name` = registered service name (matches deploy/seed/<name>/service.json); `dir` = checkout directory under the stack root; `repo` = public clone URL; `branch` (optional) = clone this branch instead of the repo default. `needs_kit` = frontend build aliases lilak_ui via LILAK_UI_PATH. Install jobs skip missing frontend/requirements gracefully, so entries stay small. `bundle` = one checkout holding several services that install together (each a folder of it, seeds in its seed/<name>/); `pip` = its own Python packages, installed in place. `builtin` = served by the portal itself (no checkout, no build): installing only registers its seed.",
   "kit": {
     "dir": "lilak_ui",
     "repo": "https://github.com/lilak-project/lilak_ui.git"
@@ -251,6 +251,40 @@
       ],
       "ko": "LILAK 소프트웨어 묶음 — 매크로를 flow map으로(lilak flow), nptool 런 실행(nptool runner), ROOT 파일·이벤트 보기(data viewer, NEON) (rack 화면으로 그리므로 rack services를 먼저 설치, LILAK·ROOT·nptool이 있는 곳에서)",
       "en": "LILAK software — macros as flow maps (lilak flow), nptool runs (nptool runner), ROOT files and events (data viewer, NEON) (drawn with the rack frame: install rack services first; needs LILAK, ROOT and nptool on the host)"
+    },
+    {
+      "name": "paperwork",
+      "dir": "lilak_rack/paperwork",
+      "repo": "https://github.com/lilak-project/lilak_paperwork.git",
+      "label": "paperwork",
+      "icon": "file-text",
+      "color": "#7c2d12",
+      "needs_kit": true,
+      "ko": "국외출장 계획안·보고서를 양식(hwpx)에 채워 만들기 — rack services를 먼저 설치",
+      "en": "Trip plans and reports filled into the office's own hwpx forms — install rack services first"
+    },
+    {
+      "name": "mail",
+      "dir": "lilak_rack/mail",
+      "repo": "https://github.com/lilak-project/lilak_mail.git",
+      "label": "mail",
+      "icon": "mailbox",
+      "color": "#1e3a5f",
+      "needs_kit": true,
+      "ko": "한 사람의 Gmail과 직장 메일을 읽고 쓰는 화면 (관리자만) — rack services를 먼저 설치",
+      "en": "One person's Gmail and work mail, read and written here (managers only) — install rack services first"
+    },
+    {
+      "name": "webpages",
+      "dir": "service_manager",
+      "repo": "",
+      "builtin": true,
+      "label": "webpages",
+      "icon": "app-window",
+      "color": "#7f98af",
+      "needs_kit": false,
+      "ko": "정적 HTML 페이지 — 폴더(index.html) 하나가 카드 하나, 격리해서 보여 줌",
+      "en": "Static HTML pages — one folder (index.html) is one card, shown sandboxed"
     }
   ]
 }

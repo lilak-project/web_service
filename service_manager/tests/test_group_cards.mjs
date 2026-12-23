@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { chatKey, shotKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { chatKey, shotKey, issueKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -48,6 +48,9 @@ assert.equal(noProjects({ name: 'authors', multi_project: true, projects_count: 
 assert.equal(noProjects({ name: 'authors', multi_project: true, projects_count: 2 }), false)
 assert.equal(noProjects({ name: 'inventory', multi_project: true, projects_count: null }), true)    // fresh install: no projects folder
 assert.equal(noProjects({ name: 'elog', multi_project: false, projects_count: null }), false)   // one-project service
+const wp = { name: 'webpages', mode: 'static', multi_project: true, projects_count: null }
+assert.deepEqual([noProjects(wp), noProjects(wp, true)], [true, false])    // a manager sees an empty webpages
+assert.equal(noProjects({ name: 'authors', multi_project: true, projects_count: 0 }, true), true)
 assert.equal(noProjects({ name: '@store', builtin: 'store' }), false)
 assert.equal(noProjects({ name: 'note', multi_project: true, project_card: 'lm', projects_count: 0 }), false)
 console.log('no-project cards ok')
@@ -89,6 +92,14 @@ assert.equal(hiddenInLayout({ hidden: [], shown: ['logbook/analysis'] }, 'logboo
 assert.equal(hiddenInLayout({ hidden: ['logbook/analysis'], shown: [] }, 'logbook/analysis', true, false), true)
 console.log('copy-to-default hidden ok')
 
+// Only the pin remembers the bar's width (user, 2026-12-23): unpinned starts folded, a first visit too.
+import { startFolded } from '../frontend/src/pages/portal/groupcards.js'
+assert.deepEqual([startFolded({ pinned: false }), startFolded({ pinned: true }), startFolded({ pinned: false, chosen: {} })], [true, false, true])
+assert.deepEqual([startFolded({ phone: true, pinned: true, chosen: {} }), startFolded({ phone: true, pinned: false })], [true, false])   // a phone's drawer: as before
+{ const src = (await import('node:fs')).readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
+  assert.ok(!/portal-mini|'portal-pin'\n/.test(src) && (src.match(/setPinned\(/g) || []).length === 1, 'only the pin button pins') }
+console.log('sidebar pin ok')
+
 // #57: the folded bar opens for a look quickly (it waited a full second)
 import { PEEK_MS } from '../frontend/src/pages/portal/groupcards.js'
 assert.equal(PEEK_MS, 600)   // 2026-12-14: 0.6 s, the user's choice
@@ -102,7 +113,9 @@ assert.match(css, /\.pl-root\.mini \.pl-logo \{ flex: none; \}/)
 console.log('folded rail css ok')
 
 // #47: Home's list/group choice is its own, kept apart from the sidebar's
-import { readHomeView, writeHomeView } from '../frontend/src/pages/portal/groupcards.js'
+import { readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from '../frontend/src/pages/portal/groupcards.js'
+assert.equal(readHomeView({ getItem: () => null }, HOME_VIEW_DEFAULT), 'group')   // 2026-12-17: never picked → groups
+assert.ok(/readHomeView\([^)]*localStorage, HOME_VIEW_DEFAULT\)/.test(readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')), 'Home starts from the default')
 const mem = new Map(), store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) }
 assert.equal(readHomeView(store, 'group'), 'group')          // nothing kept: the fallback (the sidebar's, once)
 writeHomeView(store, 'list')
@@ -165,9 +178,28 @@ console.log('one command mode ok')
     const csx = readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
     const ssx = readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
     assert.ok(/if \(shotKey\(e\)\) \{\s*if \(e\.defaultPrevented\) return\s*e\.preventDefault\(\)/.test(spx), "⌘S: a service's own save goes first")
-    assert.ok(/shooting && <span className="pl-shooting">/.test(spx) && /'pl-shooting'\]/.test(csx), 'the camera is left out of the drawn picture')
-    assert.ok(/drawPage\(busy = \(\) => \{\}\) \{\s*busy\(\)/.test(csx) && !/shot', null[^\n]*\n[^\n]*busy/.test(csx), "busy on the drawn way, not on the server's real-screen shot")
-    assert.ok(/prefers-reduced-motion: reduce\) \{ \.pl-shooting \{ animation: none/.test(ssx), 'reduced motion: the icon only') }
+    assert.ok(/shooting && <span className="pl-shooting" onAnimationIteration=/.test(spx) && /'pl-shooting'\]/.test(csx), 'the camera is left out of the drawn picture')
+    assert.ok(/drawPage\(busy = \(\) => \{\}, note = true\) \{\s*busy\(\)/.test(csx) && !/shot', null[^\n]*\n[^\n]*busy/.test(csx), "busy on the drawn way, not on the server's real-screen shot")
+    assert.ok(/prefers-reduced-motion: reduce\) \{ \.pl-shooting > svg \{ animation: none/.test(ssx), 'reduced motion: the icon only')
+    // 2026-12-16: the camera turns once and snaps, again and again; only it moves (the cover stands still,
+    // so the lilak never shows round it).
+    assert.ok(/\.pl-shooting > svg \{ animation: pl-snap [^}]*infinite; will-change: transform/.test(ssx) && /25% \{ transform: rotate\(360deg\) scale\(1\)/.test(ssx)
+      && /33% \{ transform: rotate\(360deg\) scale\(1\.18\)/.test(ssx) && /48%, 100% \{/.test(ssx) && !/\.pl-shooting \{[^}]*animation/.test(ssx), 'turn, snap, rest; the cover still')
+    // 2026-12-16: a whole round is always seen; a shot done mid-round lets the round end first.
+    assert.ok(/onAnimationIteration=\{\(\) => \{ if \(shotOver\.current\) setShooting\(false\) \}\}/.test(spx) && /shootRef\.current = false\s*endCamera\(\)/.test(spx), 'the camera finishes its round') }
+  // ⌘I / Ctrl+I: the chat in /issue (Korean layout too); a service that takes it (note's italic) keeps it.
+  assert.ok(issueKey({ metaKey: true, code: 'KeyI', key: 'ㅑ' }) && issueKey({ ctrlKey: true, code: 'KeyI', key: 'i' }), '⌘I / Ctrl+I, Korean layout too')
+  assert.ok(!issueKey({ metaKey: true, shiftKey: true, code: 'KeyI' }) && !issueKey({ code: 'KeyI', key: 'i' }), 'not ⇧⌘I, not a bare i')
+  { const spi = readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
+    const pci = readFileSync(new URL('../frontend/src/pages/portal/PortalChat.jsx', import.meta.url), 'utf8')
+    assert.ok(/if \(issueKey\(e\)\) \{\s*if \(e\.defaultPrevented\) return[\s\S]{0,120}setChatOpen\(true\)\s*window\.dispatchEvent\(new Event\('lilak:chat-issue'\)\)/.test(spi), "⌘I: a service's own first, then the chat")
+    assert.ok(/'lilak:chat-issue'/.test(pci) && /setTag\('issue'\)/.test(pci), 'the chat takes /issue')
+    // The + menu: a shot of the page behind (the chat hidden meanwhile, no System line), and the two latest captures.
+    assert.ok(/onShoot=\{\(\) => takeShot\(true\)\}/.test(spi) && /if \(!quiet\) setShot/.test(spi), 'a shot for the chat leaves no notice')
+    assert.ok(/const typing = !panel && /.test(pci) && /\{typing && cmdPicks\.length > 0 && \(/.test(pci), "a tile's panel over the /command list")
+    assert.ok(/!hidingRef\.current && wrapRef\.current/.test(pci) && /!hidingRef\.current && document\.activeElement/.test(pci), 'not closed while hidden for a shot')
+    assert.ok(/st === 405/.test(pci) && /pc_att_old_server/.test(pci), 'an older server is said so')
+    assert.ok(/setHiding\(true\)/.test(pci) && /pc-hidden/.test(pci) && /slice\(0, 2\)/.test(pci) && /\/captures\/\$\{encodeURIComponent\(name\)\}\/attach/.test(pci), 'shot behind, two latest, attached') }
   assert.ok(/pc-hov/.test(pc) && !/className="pc-side"/.test(pc), 'reply / delete are tiles beside the box, not icons over it')
   assert.ok(/panel === 'lay'/.test(pc) && !/layOpen/.test(pc), 'settings open in the history\'s place')
   assert.ok(/URL\.createObjectURL\(f\)/.test(pc) && /revokeObjectURL\(a\.url\)/.test(pc) && /sendable\(atts\)/.test(pc), 'a picture to send previews from the file, its address never sent')
@@ -183,12 +215,12 @@ console.log('one command mode ok')
   assert.ok(/!p\.fill\.endsWith\(' '\)/.test(pc), 'Enter runs a command that takes nothing after it at once')
   assert.ok(!/pc-size-s \{ --pc-w/.test(css) && !/pc-size-l \{ --pc-w/.test(css), 'one width for every size')
   assert.ok(/\.pc-panel > \* \{ flex-shrink: 0; \}/.test(css), 'the / list scrolls to its end, cards not squeezed')
-  assert.ok((sp.match(/captureShot\(/g) || []).length === 1 && /captureShot\(\(\) => setShooting\(true\)\)\.then\(shotDone\)/.test(sp) && (sp.match(/(?<!function )takeShot\(\)|setTimeout\(takeShot, 300\)/g) || []).length === 3 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
+  assert.ok((sp.match(/captureShot\(/g) || []).length === 1 && /captureShot\(startCamera, forChat !== true\)\.then\(\(r\) => \{ shotDone\(r, forChat === true\)/.test(sp) && (sp.match(/(?<!function )takeShot\(\)|setTimeout\(takeShot, 300\)/g) || []).length === 3 && /if \(r\.ok\) \{ setFlash\(\(n\) => n \+ 1\); setTimeout\(\(\) => setFlash\(0\), 400\)/.test(sp), 'a capture blinks the screen once')
   // 2026-12-16: every way (button, ⌘S, s, /capture) leaves the same bubble up top, its tail at the bar.
   assert.ok(!/shotTop|\.pl-shot\.top/.test(sp + scss) && /const left = Math\.round\(mainRef/.test(sp) && /style=\{\{ left: shot\.left \}\}/.test(sp)
     && /\.pl-shot \{[^}]*top: 8px;[^}]*border-radius: 12px/.test(scss) && /\.pl-shot::before \{ left: -8px/.test(scss), 'one bubble up top, however it was taken')
   { const cs = readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
-    assert.ok(/return drawPage\(busy\)/.test(cs) && /await import\('modern-screenshot'\)/.test(cs) && /'pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash'/.test(cs) && /fr\.contentDocument/.test(cs),
+    assert.ok(/return drawPage\(busy, note\)/.test(cs) && /await import\('modern-screenshot'\)/.test(cs) && /'pc-wrap', 'pc-dim', 'pl-shot', 'pl-flash'/.test(cs) && /fr\.contentDocument/.test(cs),
       'no screen sharing (http): the page draws itself, frames laid in, chat and notices left out') }
   { // 2026-12-14: Show in a group's panel on My sidebar wrote the shared default, so the card stayed hidden there.
     const rv = readFileSync(new URL('../frontend/src/pages/portal/RackView.jsx', import.meta.url), 'utf8')
@@ -201,11 +233,11 @@ console.log('one command mode ok')
   { // 2026-12-15: Screen captures opens folded and reads nothing until opened; twenty a page, paged from its bar.
     const cp = readFileSync(new URL('../frontend/src/pages/portal/Captures.jsx', import.meta.url), 'utf8')
     assert.ok(/const SHOW = 20\n/.test(cp) && /useEffect\(\(\) => \{ if \(open\) load\(\) \}, \[open\]\)/.test(cp)
-      && /if \(!open\) return\n\s*launcher\.get\('\/services\/note\/projects'\)/.test(cp) && /open=\{false\} onFold=/.test(cp)
+      && /function CaptureViewer[\s\S]*?launcher\.get\('\/services\/note\/projects'\)/.test(cp) && /useState\(\(\) => !!pendingOpen\)/.test(cp) && /open=\{open\} onFold=/.test(cp)
       && /\.slice\(pg \* SHOW, pg \* SHOW \+ SHOW\)/.test(cp), 'captures: folded, lazy, twenty a page') }
   // 2026-12-15: the capture notice's View shows the shot large (the inbox's own large view) and holds the 1.5 s close.
   assert.ok(/shot\.tone !== 'ok' \|\| shot\.view \|\| shot\.hover\) return undefined/.test(sp) && /\{shot\?\.view && <ShotView name=\{shot\.name\} onClose=\{\(\) => setShot\(null\)\} \/>\}/.test(sp)
-    && /export function ShotView[\s\S]*<CaptureBig /.test(readFileSync(new URL('../frontend/src/pages/portal/Captures.jsx', import.meta.url), 'utf8')), 'capture notice: View')
+    && /export function ShotView[\s\S]*<CaptureViewer /.test(readFileSync(new URL('../frontend/src/pages/portal/Captures.jsx', import.meta.url), 'utf8')), 'capture notice: View')
   console.log('chat boxes ok')
 }
 
@@ -216,3 +248,15 @@ console.log('one command mode ok')
   assert.ok(sub.length && sub.every((r) => !/display:\s*block/.test(r)), 'the Previous card keeps its sub on one line')
   console.log('card heights ok')
 }
+// 2026-12-23: the bar's mark is the open service's icon, else the lilak.
+{ const { markIcon } = await import('../frontend/src/pages/portal/groupcards.js')
+  const note = { name: 'note', icon: 'notebook' }
+  assert.equal(markIcon('service', note), 'notebook')
+  assert.equal(markIcon('service', { name: 'x' }, (n, i) => i || `for-${n}`), 'for-x')
+  for (const v of ['empty', 'settings', 'live', 'manage']) assert.equal(markIcon(v, note), 'lilak')
+  assert.equal(markIcon('service', null), 'lilak')
+  console.log('bar mark ok') }
+// 2026-12-16: the page's own drawing leaves frames out; each frame is drawn once, by the loop.
+{ const cs = (await import('node:fs')).readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
+  assert.ok(/const keepTop = \(n\) => n\.tagName !== 'IFRAME' && keep\(n\)/.test(cs) && /domToCanvas\(document\.body, \{ width: w, height: h, scale, filter: keepTop \}\)/.test(cs), 'frames drawn once') }
+console.log('capture frames once ok')

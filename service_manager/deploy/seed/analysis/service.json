@@ -18,5 +18,6 @@
     "cmd": "uvicorn main:app",
     "cwd": "/app/analysis/backend",
     "env": {}
-  }
+  },
+  "look": "dock"
 }

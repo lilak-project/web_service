@@ -1570,7 +1570,35 @@ class Gates(unittest.TestCase):
         from app.routers import home
         self.assertIn("project_manager", home.hidden_services())
         self.assertNotIn("note", home.hidden_services())
-        self.assertEqual(c.post("/api/share-sets/make", headers=h, json={"name": "x", "services": ["analysis"]}).status_code, 400)
+        self.assertEqual(c.post("/api/share-sets/make", headers=h, json={"name": "x", "services": ["nope"]}).status_code, 400)
+        # a one-project service joins as itself; there is one of it, so a second set is made without it
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "x", "services": ["analysis"]}).json()
+        self.assertEqual((next(s["members"] for s in r["sets"] if s["name"] == "x"), r["skipped"]), ({"analysis": ""}, []))
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "x2", "services": ["analysis", "note"]}).json()
+        self.assertEqual((next(s["members"] for s in r["sets"] if s["name"] == "x2"), r["skipped"]), ({"note": "x2"}, ["analysis"]))
+        # a service that keeps to one project (single_project: mail) joins by it, and no way in makes a second
+        d = registry.service_dir("solo")
+        d.mkdir(parents=True)
+        (d / "service.json").write_text(json.dumps({"kind": "generic", "entry_project": "box", "capabilities": {
+            "multi_project": True, "single_project": True, "import_export": True}}))
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "x3", "services": ["solo", "note"]}).json()
+        self.assertEqual((next(s["members"] for s in r["sets"] if s["name"] == "x3"), r["made"]), ({"solo": "box", "note": "x3"}, ["solo/box", "note/x3"]))
+        r = c.post("/api/share-sets/make", headers=h, json={"name": "x4", "services": ["solo", "note"]}).json()
+        self.assertEqual((next(s["members"] for s in r["sets"] if s["name"] == "x4"), r["skipped"]), ({"note": "x4"}, ["solo"]))
+        import io, zipfile
+        z = io.BytesIO()
+        zipfile.ZipFile(z, "w").close()
+        self.assertEqual(c.post("/api/services/solo/projects", headers=h, json={"name": "two"}).status_code, 400)
+        self.assertEqual(c.post("/api/services/solo/projects/import", headers=h, files={"file": ("two.zip", z.getvalue())}).status_code, 400)
+        self.assertEqual([x.name for x in (d / "projects").iterdir()], ["box"])
+        # registered before it had projects (a portal start adds the new capability alone): still joins as ""
+        from app import project_runtime
+        (registry.service_dir("analysis") / "service.json").write_text(json.dumps({"kind": "generic", "capabilities": {"multi_project": False, "single_project": True}}))
+        self.assertEqual(project_runtime.the_one("analysis"), "")
+        # the manage template names paperwork and mail; not installed here, they are missing, and no set made before changes
+        t = next(t for t in c.get("/api/share-sets/templates", headers=h).json() if t["name"] == "manage")
+        self.assertTrue({"paperwork", "mail"} <= set(t["missing"]))
+        self.assertEqual(next(s["members"] for s in registry.share_sets()[0] if s["name"] == "jobboard"), got["jobboard"])
         # a project already in a set cannot join another
         self.assertEqual(c.post("/api/share-sets/make", headers=h,
                                 json={"name": "other", "project": "jobboard", "services": ["project_manager"]}).status_code, 400)

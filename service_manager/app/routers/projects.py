@@ -5,6 +5,7 @@ a service's whole data dir as one zip.
 """
 from __future__ import annotations
 
+import sys
 import io
 import shutil
 import zipfile
@@ -59,6 +60,8 @@ def raw_service(name: str) -> dict:
             if caps.get("multi_project") and (config.DATA_ROOT / name / "projects").is_dir()
             else None),
         "import_export": bool(caps.get("import_export")),
+        # Keeps to one project (mail): the screens offer no "new project".
+        "single_project": bool(caps.get("single_project")),
         # Shares its tags (GET /api/tags on `link_project`) with the services of
         # its group: true = the manager bundle (rack services, note), a name
         # ("log") = that bundle's own set.
@@ -67,9 +70,9 @@ def raw_service(name: str) -> dict:
         "badge": caps.get("badge") or False,
         # The one project the other services see of it (registry.link_project).
         "link_project": registry.link_project(name, manifest),
-        # Which look it is drawn in, for the account menu's lists: "neon" (DAQ screens) is
-        # said by the manifest; rack is the racklist services; anything else is dock.
-        "look": manifest.get("look") or "",
+        # Which look its mark is framed in, and its list in the account menu: the manifest says
+        # it (neon, dock, rack); a racklist service is rack without saying so; "" is plain.
+        "look": manifest.get("look") or ("rack" if manifest.get("kind") == "rack" or caps.get("tags") else ""),
         "order": manifest.get("order", 1000),      # admin-set display order (manage mode)
         "autostart": bool(manifest.get("autostart")),   # portal brings it up on ITS start
         # Answers GET /api/live with a few compact numbers for the cover's live mode.
@@ -98,8 +101,15 @@ def _live_hidden() -> set[str]:
 
 def list_raw_services() -> list[dict]:
     # Sort by the admin-set order (manage mode), then name for stability.
-    return sorted((raw_service(n) for n in registry.list_service_names()),
-                  key=lambda s: (s.get("order", 1000), s["name"]))
+    out = []
+    for n in registry.list_service_names():
+        try:
+            out.append(raw_service(n))
+        except ValueError as e:
+            # One bad manifest must not empty the whole cover: a `mode` this running portal does not
+            # know (installed from newer files before a restart — atomx, 2026-12-22) leaves that one out.
+            print(f"[services] skipped {n}: {e}", file=sys.stderr, flush=True)
+    return sorted(out, key=lambda s: (s.get("order", 1000), s["name"]))
 
 
 @router.get("/api/projects")
@@ -166,7 +176,11 @@ def split_cards(rows: list[dict], user, db: Session) -> list[dict]:
             from .project_mgmt import set_hidden
             ps = [{**p, "shown": not any((st.get("members") or {}).get(r["name"]) == p["name"] and r["name"] in set_hidden(st)
                                          for st in sets)} for p in ps]
+        static = r.get("mode") == "static"           # webpages: each page's card shows its number
+        if static:
+            from .webpages import page_number
         out += [{**r, **({"hidden": False} if p.get("shown") else {}),
+                 **({"icon": f"box:{page_number(r['name'], p['name'])}"} if static else {}),
                  "project_card": p["name"], "entry_project": p["name"], "running": p["running"],
                  "label": p["label"] or p["name"], "labels": None,
                  "service_label": r["label"], "service_labels": r["labels"]} for p in ps]
@@ -188,7 +202,7 @@ def api_public_services(db: Session = Depends(get_db)):
     if not public:
         return []
     return [{k: s.get(k) for k in ("name", "label", "labels", "icon", "color", "kind",
-                                   "multi_project", "open", "order")}
+                                   "multi_project", "open", "order", "look")}
             for s in list_raw_services() if s["name"] in public]
 
 
@@ -210,7 +224,7 @@ def api_public_live():
     """The cards a visitor's live wall shows: only services a manager opened
     to the signed-out wall (Manage → the service → Live wall). Name and mark,
     nothing about who may enter."""
-    return [{k: s.get(k) for k in ("name", "label", "icon", "color", "multi_project")} | {"live": True, "public_live": True}
+    return [{k: s.get(k) for k in ("name", "label", "icon", "color", "multi_project", "look")} | {"live": True, "public_live": True}
             for s in _public_live_names()]
 
 

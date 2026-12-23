@@ -1,0 +1,19 @@
+{
+  "kind": "webpages",
+  "mode": "static",
+  "start": {},
+  "health": null,
+  "entry": "/",
+  "url": null,
+  "token": null,
+  "identity": {
+    "accepts_portal_token": false
+  },
+  "capabilities": {
+    "multi_project": true,
+    "import_export": true
+  },
+  "icon": "app-window",
+  "color": "#7f98af",
+  "label": "webpages"
+}

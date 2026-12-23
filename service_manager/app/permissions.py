@@ -205,5 +205,6 @@ def user_at_proxy(db: Session, request) -> models.User | None:
     """The portal user behind a proxied request: the Authorization bearer when it is a portal
     token, else the `lilak_portal_token` cookie (a navigation carries no header; a page of a
     service may send that service's own token in the header while the cookie is the person's)."""
+    from .proxy_util import portal_cookie
     return (user_from_request(db, security.bearer(request.headers.get("authorization")), request.url.path)
-            or user_from_request(db, request.cookies.get("lilak_portal_token")))
+            or user_from_request(db, portal_cookie(request)))

@@ -21,5 +21,6 @@
   },
   "icon": "pen",
   "color": "#00a3cc",
-  "live": true
+  "live": true,
+  "look": "dock"
 }

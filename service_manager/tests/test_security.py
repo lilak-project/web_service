@@ -8,6 +8,7 @@ folder, so the live data is never touched.
 import io
 import os
 import subprocess
+import shutil
 import sys
 import tempfile
 import time
@@ -341,6 +342,17 @@ class Proxy(unittest.TestCase):
         self.assertNotEqual(c.get("/pp/asset_manager/x/", follow_redirects=False).status_code, 307)   # the old one stays
         r = c.get("/pp/logbook/runs/api/x?y=1", follow_redirects=False)                                 # 2026-12-14
         self.assertEqual((r.status_code, r.headers["location"]), (307, "/pp/runboard/runs/api/x?y=1"))
+        # 2026-12-23: the project named after its service was renamed with it; another project keeps its name.
+        to = lambda u: c.get(u, follow_redirects=False).headers.get("location")
+        self.assertEqual(to("/pp/reports/reports/a/b?x=1"), "/pp/paperwork/paperwork/a/b?x=1")
+        self.assertEqual(to("/pp/reports/reports"), "/pp/paperwork/paperwork")
+        self.assertEqual((to("/pp/reports/lab/"), to("/p/reports/reports")), ("/pp/paperwork/lab/", "/p/paperwork/reports"))
+        kept = registry.service_dir("paperwork") / "projects" / "reports"
+        kept.mkdir(parents=True)                                             # one really called that is reached
+        try:
+            self.assertEqual(to("/pp/reports/reports/"), "/pp/paperwork/reports/")
+        finally:
+            shutil.rmtree(registry.service_dir("paperwork"))
 
     def test_theme_is_set_before_the_page_draws(self):
         """A page opened in the panel is in the account's theme from its first

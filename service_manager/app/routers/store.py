@@ -108,12 +108,18 @@ def _frontend_dir(repo_dir: Path) -> Optional[Path]:
     return next((d for d in (repo_dir / "frontend", repo_dir) if (d / "package.json").exists()), None)
 
 
+def _has_code(repo_dir: Path) -> bool:
+    """Code is there. An empty folder is none: a submodule not fetched yet (lilak_rack/paperwork in a
+    checkout cloned without its submodules)."""
+    return repo_dir.is_dir() and any(repo_dir.iterdir())
+
+
 def _is_vendored(repo_dir: Path) -> bool:
     """True when repo_dir holds code we did NOT clone and must not try to manage as a
     checkout — i.e. the copy the Docker image bakes in (COPY lilak_elog /app/... ;
     .dockerignore strips **/.git, so a baked service has code but no .git). A dev
     machine's stack dir is a real checkout and keeps the git path below."""
-    return repo_dir.exists() and not (repo_dir / ".git").exists()
+    return _has_code(repo_dir) and not (repo_dir / ".git").exists()
 
 
 def _prebuilt(repo_dir: Path) -> bool:
@@ -225,9 +231,10 @@ def _registered(entry: dict) -> bool:
 
 def _seed(name: str, entry: dict) -> Path:
     """The manifest a service is installed from: a bundle's own `seed/<name>/`, else the
-    portal's `deploy/seed/<name>/`."""
-    seed = SERVICES_ROOT / entry["dir"] / "seed" / name / "service.json"
-    return seed if seed.exists() else SEED_ROOT / name / "service.json"
+    portal's `deploy/seed/<name>/`, else the one in its code (paperwork)."""
+    code = SERVICES_ROOT / entry["dir"]
+    seeds = (code / "seed" / name / "service.json", SEED_ROOT / name / "service.json", code / "service.json")
+    return next((s for s in seeds if s.exists()), seeds[1])
 
 
 def seed_capabilities() -> None:
@@ -338,6 +345,18 @@ def _run_install(job_id: str, entry: dict) -> None:
 
 
 def _install_one(job_id: str, entry: dict) -> None:
+    if entry.get("builtin"):
+        # Served by the portal itself (webpages): nothing to fetch or build, only the manifest and
+        # the DB row — and its pages drawn one card each.
+        _set(job_id, status="running")
+        if not _register(job_id, entry["name"], entry):
+            return _set(job_id, status="error", error="서비스 등록 실패")
+        from .home import _read as home_read, _write as home_write
+        h = home_read()
+        if entry["name"] not in h["split_cards"]:
+            h["split_cards"] = sorted({*h["split_cards"], entry["name"]})
+            home_write(h)
+        return
     repo_dir = SERVICES_ROOT / entry["dir"]
 
     # In the container the code is ALREADY here — the image bakes every catalog
@@ -366,7 +385,9 @@ def _install_one(job_id: str, entry: dict) -> None:
         return _set(job_id, status="error", error="lilak_ui (공용 UI 킷) 준비 실패")
 
     cloned_here = False
-    if not repo_dir.exists():
+    if not repo_dir.parent.exists():       # paperwork lives in lilak_rack/ and is drawn with its frame
+        return _set(job_id, status="error", error=f"{repo_dir.parent.name} 이(가) 없습니다 — rack services를 먼저 설치하세요.")
+    if not _has_code(repo_dir):
         # `branch` matters: a service's portal-ready code may live off the default
         # branch (asset_manager's LILAK port is on `lilak-ui-frontend`, while its
         # main is still the pre-portal app).
@@ -402,8 +423,8 @@ def _install_one(job_id: str, entry: dict) -> None:
 def _run_update(job_id: str, entry: dict) -> None:
     """Update an entry and the ones installed with it."""
     for e in _chain(entry):
-        if not (SERVICES_ROOT / e["dir"]).exists():
-            continue
+        if e.get("builtin") or not _has_code(SERVICES_ROOT / e["dir"]):
+            continue                     # a builtin is updated with the portal itself
         _log(job_id, f"── {e.get('label') or e['name']}")
         _update_one(job_id, e)
         if _jobs.get(job_id, {}).get("status") == "error":
@@ -515,10 +536,10 @@ def store_list(_: models.User = Depends(require_portal_admin)):
             "name": e["name"], "dir": e["dir"], "repo": e["repo"], "label": e.get("label"),
             "icon": e.get("icon"), "color": e.get("color"), "ko": e.get("ko"), "en": e.get("en"),
             "private": bool(e.get("private")),
-            "code_present": (SERVICES_ROOT / e["dir"]).exists(),
+            "code_present": _has_code(SERVICES_ROOT / e["dir"]),
             "registered": _registered(e),
             "bundle": e.get("bundle") or [],
-            "with": e.get("with") or [], "part_of": e.get("part_of"),
+            "with": e.get("with") or [], "part_of": e.get("part_of"), "builtin": bool(e.get("builtin")),
         })
     return {"services": out, "stack_root": str(SERVICES_ROOT)}
 
@@ -545,7 +566,7 @@ def store_update(body: InstallBody, _: models.User = Depends(require_portal_admi
     entry = _entry((body.name or "").strip())
     if not entry:
         raise HTTPException(404, "카탈로그에 없는 서비스입니다.")
-    if not (SERVICES_ROOT / entry["dir"]).exists():
+    if not _has_code(SERVICES_ROOT / entry["dir"]):
         raise HTTPException(409, f"'{entry['name']}' 코드가 없습니다 — 먼저 설치하세요.")
     job_id = _spawn(_run_update, entry, name=entry["name"])
     return {"job_id": job_id, "name": entry["name"]}

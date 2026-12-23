@@ -632,6 +632,7 @@ const manifest = JSON.stringify({
   kind: 'generic', mode: 'managed', health: '/api/health', entry: '/',
   identity: { accepts_portal_token: true, link_by: 'email' },
   capabilities: { multi_project: false, import_export: false },
+  look: 'dock',            // drawn with the kit's AppShell: the cover frames its mark so
   label: (SERVICE || NAME).trim(), icon: (args.icon || 'lilak'), color: COLOR,
   start: { cmd: 'uvicorn main:app', cwd: join(ROOT, 'backend'),
     // Only pin LILAK_PATH when explicitly given; otherwise the backend resolves it

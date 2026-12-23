@@ -31,12 +31,13 @@ const SLOT_TONE = { ok: 'var(--dock-success-text)', warn: 'var(--dock-warning-te
 
 const keyOf = (c) => (c.project_card ? `${c.name}/${c.project_card}` : c.name)
 const isRack = (c) => !c.builtin && (c.kind === 'rack' || c.tags)
-// Which of the account menu's three lists a service is in: NEON says so in its
-// manifest (`look`), rack is the racklist services, everything else is DOCK.
-// Special cards (live mode, previous, two back) are no service: a plain plate, no look frame.
+// Which look a service's mark is framed in, and so which of the account menu's lists it is in: its
+// manifest says so (`look`: neon | dock | rack); a racklist service is rack without saying it (mail
+// says it: the rack frame, but no shared tags). Whatever declares nothing is plain — a webpages page,
+// and the special cards (live mode, previous, two back), which are no service.
 export const SPECIAL = new Set(['live', 'prev', 'prev2', 'inbox'])
-export const lookOf = (c) => (SPECIAL.has(c.builtin) ? 'plain' : c.look === 'neon' ? 'neon' : isRack(c) ? 'rack' : 'dock')
-const LOOK_TITLE = { rack: 'rack_title', dock: 'p_home_tab_dock', neon: 'p_home_tab_neon' }
+export const lookOf = (c) => (SPECIAL.has(c.builtin) ? 'plain' : ['neon', 'dock'].includes(c.look) ? c.look : c.look === 'rack' || isRack(c) ? 'rack' : 'plain')
+const LOOK_TITLE = { rack: 'rack_title', dock: 'p_home_tab_dock', neon: 'p_home_tab_neon', plain: 'p_home_tab_plain' }
 
 /** A set's name: typed freely, kept only on Enter or Update (it renames the set's sidebar group and
  *  what its tokens are shown as, so not on every keystroke). */
@@ -185,7 +186,8 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       // The new project cards start hidden in this account's own bar where ticked.
       const hide = t.services.filter((v) => hideSet.has(v)).map((v) => `${v}/${project}`)
       if (hide.length) onHideCards?.(hide)
-      setMsg({ tone: 'ok', text: tr('p_share_made', name, r.data.made.length, r.data.joined.length) })
+      setMsg({ tone: 'ok', text: tr('p_share_made', name, r.data.made.length, r.data.joined.length)
+        + (r.data.skipped?.length ? ` ${tr('p_share_skipped', r.data.skipped.map(label).join(', '))}` : '') })
       setMk({ ...mk, name: '' })
       setFlash(name)
       onChanged?.()
@@ -598,7 +600,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                     <span style={{ overflowWrap: 'anywhere' }}>{label(s.name)}</span>
                     {s.hidden && <Pill>{tr('p_map_hidden')}</Pill>}
                   </span>
-                  {s.multi_project && (
+                  {s.multi_project && !s.single_project && (
                     <button type="button" className="set-plain" title={tr('p_map_new_project')}
                       onClick={() => setAdding(adding?.at === at ? null : { svc: s.name, at, name: '' })}
                       style={{ alignSelf: 'center', flex: 'none', padding: '0 6px', font: 'inherit', cursor: 'pointer', lineHeight: 1.4,
@@ -784,7 +786,11 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
             {/* 1 */}
             <Row className="cols" style={TWO}>
               <span className="sub">{tr('p_share_name')}</span>
-              <SetName name={st.name} readOnly={readOnly} onSave={(v) => edit((s) => { s[i].name = v; return s })} />
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                {/* A set that follows a main server's keeps its name (the server refuses another one too). */}
+                <SetName name={st.name} readOnly={readOnly || !!st.main} onSave={(v) => edit((s) => { s[i].name = v; return s })} />
+                {st.main && <span className="sub" style={{ whiteSpace: 'normal' }}>{tr('p_syg_follows_name', st.main.url)}</span>}
+              </span>
             </Row>
             {hideRow(sideGroups.find((x) => x.share_set === st.name))}
             {/* 2: Hide/Show keep the picked project's card off the cover (the set's `hidden`). */}

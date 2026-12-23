@@ -25,17 +25,21 @@ step "portal mcp tests"           $PY -W ignore $ROOT/service_manager/tests/test
 step "portal passkey tests"       $PY -W ignore $ROOT/service_manager/tests/test_passkeys.py
 step "portal layout tests"        $PY -W ignore $ROOT/service_manager/tests/test_layout.py
 step "portal chat tests"          $PY -W ignore $ROOT/service_manager/tests/test_chat.py
+step "webpages (sandboxed pages)"  $PY -W ignore $ROOT/service_manager/tests/test_webpages.py
 step "chat command tests"         node $ROOT/service_manager/tests/test_chat_commands.mjs
 step "menu find tests"          node $ROOT/service_manager/tests/test_menu_find.mjs
 step "issue nav tests"            node $ROOT/service_manager/tests/test_issue_nav.mjs
 step "mcp folded tests"           node $ROOT/service_manager/tests/test_mcp_folded.mjs
 step "mcp rename script tests"   $PY -W ignore $ROOT/service_manager/tests/test_rename_mcp_clients.py
+step "service rename tests"      $PY -W ignore $ROOT/service_manager/tests/test_rename_services.py
 step "group card tests"           node $ROOT/service_manager/tests/test_group_cards.mjs
+step "reload panel tests"         node $ROOT/service_manager/tests/test_reload_panel.mjs
 step "shortcuts tests"            node $ROOT/service_manager/tests/test_shortcuts.mjs
 step "appearance tests"           node $ROOT/service_manager/tests/test_appearance.mjs
 step "inbox made tests"           node $ROOT/service_manager/tests/test_inbox_made.mjs
 step "home status line"           node $ROOT/service_manager/tests/test_home_status.mjs
 step "chat focus/dim/lightbox"   node $ROOT/service_manager/tests/test_chat_focus.mjs
+step "capture notice view"       node $ROOT/service_manager/tests/test_capture_view.mjs
 step "community page"           node $ROOT/service_manager/tests/test_community.mjs
 step "project delete tests"       $PY -W ignore $ROOT/service_manager/tests/test_project_delete.py
 step "multi-project proxy tests"  $PY -W ignore $ROOT/service_manager/tests/test_multi_proxy.py
@@ -43,6 +47,7 @@ step "help tests"                 $PY -W ignore $ROOT/service_manager/tests/test
 step "dashboard tests"            $PY -W ignore $ROOT/service_manager/tests/test_dashboard.py
 step "entry default tests"        $PY -W ignore $ROOT/service_manager/tests/test_entry_default.py
 step "capture tests"              $PY -W ignore $ROOT/service_manager/tests/test_captures.py
+step "same-host header"           $PY -W ignore $ROOT/service_manager/tests/test_same_host.py
 step "tidy runboard tests"        $PY -W ignore $ROOT/service_manager/tests/test_tidy_runboard.py
 step "tidy slides tests"          $PY -W ignore $ROOT/service_manager/tests/test_tidy_slides.py
 step "analysis run safety tests"  $PY -W ignore $ROOT/analysis/backend/test_run_safety.py
@@ -69,10 +74,16 @@ step "portal autostart tests"     $PY -W ignore $ROOT/service_manager/tests/test
 step "rack store security tests"  $PY -W ignore $ROOT/lilak_rack/tests/test_store_security.py
 step "rack store folder tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_folders.py
 step "sync opt-out tests"         $PY -W ignore $ROOT/service_manager/tests/test_sync_optout.py
+step "sync split (two portals)"   $PY -W ignore $ROOT/service_manager/tests/test_sync_split.py
+step "server map tests"           $PY -W ignore $ROOT/service_manager/tests/test_sync_map.py
+step "server map screen"          node $ROOT/service_manager/tests/test_server_map.mjs
+step "sync groups (two portals)"  $PY -W ignore $ROOT/service_manager/tests/test_sync_group.py
 step "rack store tag tests"       $PY -W ignore $ROOT/lilak_rack/tests/test_store_tags.py
 step "rack store upload tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_uploads.py
 step "rack conference role tests" $PY -W ignore $ROOT/lilak_rack/tests/test_conference_roles.py
 step "inbox tests"               $PY -W ignore $ROOT/lilak_rack/inbox/backend/test_inbox.py
+step "server admin access tests" $PY -W ignore $ROOT/server_admin/backend/test_access.py
+step "server admin self-check"   $PY -W ignore $ROOT/server_admin/backend/sysread.py
 step "parlib tests"               $PY -W ignore $ROOT/lilak_log/parlib/tests/test_lilak_par.py
 step "parameters backend tests"   $PY -W ignore $ROOT/lilak_log/parameters/backend/test_parameters.py
 step "sync merge self-test"       $PY $ROOT/service_manager/app/sync_merge.py

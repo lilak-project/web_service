@@ -4,10 +4,12 @@ from __future__ import annotations
 from .base import Adapter
 from .external import ExternalAdapter
 from .managed import ManagedAdapter
+from .static import StaticAdapter
 
 _ADAPTERS: dict[str, Adapter] = {
     "managed": ManagedAdapter(),
     "external": ExternalAdapter(),
+    "static": StaticAdapter(),
 }
 
 

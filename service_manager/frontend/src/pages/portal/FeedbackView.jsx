@@ -7,6 +7,7 @@ import ExpandBox from './ExpandBox'
 import { keepAtTop, stepIssue } from './issuenav'
 import { Panel, Row, Pill, fieldInput } from './Field'
 import { notify } from './settingsMsg'
+import { CaptureViewer } from './Captures'
 
 /** Issues with something new for this person since they last opened the Issues page: an issue, a comment
  *  or an event by someone else, newer than the newest one seen then. Read each minute and when seen.
@@ -42,7 +43,7 @@ export function useIssues(me, isManager) {
 
 /** The files sent with a report (a chat `/report` with a picture): pictures shown,
  *  others a link — fetched with the session, as the file route asks for it. */
-function ReportFiles({ r }) {
+function ReportFiles({ r, onPic }) {
   const [urls, setUrls] = useState({})
   useEffect(() => {
     const made = []
@@ -58,7 +59,8 @@ function ReportFiles({ r }) {
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
       {r.attachments.map((a) => (/^image\//.test(a.type || '') && urls[a.id]
-        ? <a key={a.id} href={urls[a.id]} target="_blank" rel="noreferrer"><img src={urls[a.id]} alt={a.name} style={{ maxWidth: 240, maxHeight: 160, border: '1px solid var(--dock-border-default)' }} /></a>
+        ? <img key={a.id} src={urls[a.id]} alt={a.name} onClick={() => onPic(urls[a.id], a.name)}
+            style={{ maxWidth: 240, maxHeight: 160, border: '1px solid var(--dock-border-default)', cursor: 'zoom-in' }} />
         : <a key={a.id} href={urls[a.id]} download={a.name}><Icon name="attach" size={12} /> {a.name}</a>))}
     </div>
   )
@@ -177,7 +179,11 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
     if (t) { setTab(t.status === 'resolved' ? 'closed' : 'open'); setOpen(t.id) }
     else notify(L('이 포털에 없는 이슈입니다', 'Not an issue on this portal'), 'bad')
   }
-  const md = (text) => <div onClick={jump} style={{ minWidth: 0 }}><Markdown>{refs(text) || '—'}</Markdown></div>
+  // A picture in an issue (its text, a comment, a file sent with it) opens large, as a capture does in the Inbox.
+  const [pic, setPic] = useState(null)              // { url, name }
+  const onPic = (url, name) => setPic({ url, name: name || url.split('/').pop() })
+  const md = (text) => <div onClick={(e) => { const im = e.target.closest?.('img'); if (im) { e.preventDefault(); onPic(im.currentSrc || im.src, im.alt) } else jump(e) }}
+    className="fb-md" style={{ minWidth: 0 }}><Markdown>{refs(text) || '—'}</Markdown></div>
   const labelPill = (x, onX) => {
     const k = KIND[x]
     return (
@@ -239,7 +245,7 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
               <> · <a href="#" onClick={(e) => { e.preventDefault(); setEditing({ rid: r.id, subject: r.subject, body: r.body }) }}>{L('수정', 'Edit')}</a></>}
           </div>
           {editingIssue ? editor(6) : md(r.body)}
-          <ReportFiles r={r} />
+          <ReportFiles r={r} onPic={onPic} />
 
           {timeline.map((x) => x.t === 'e'
             ? <div key={`e${x.created_at}${x.kind}${x.detail}`} style={{ ...small, paddingLeft: 10, borderLeft: '2px solid var(--dock-border-subtle)' }}>
@@ -296,6 +302,7 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
       {text} <Count n={counts[k]} /></button>)
   return (
     <>
+      {pic && <CaptureViewer plain list={[pic]} at={0} setAt={() => {}} onClose={() => setPic(null)} />}
       {/* compose — everyone */}
       <Panel bare fold open={!folded} title={tr("p_new_report")}
         hint={tr("p_bug_recommendation_inquiry")}>
@@ -343,7 +350,10 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
           : <div className="set-list">{list.map(item)}</div>}
       </Panel>
       {isManager && <datalist id="issue-labels">{[...new Set([...Object.keys(KIND), ...rows.flatMap((r) => r.labels || [])])].map((x) => <option key={x} value={x} />)}</datalist>}
-      {isManager && <IssueSync L={L} folded={folded} />}
+      {isManager && <div style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '6px 2px', color: 'var(--dock-text-secondary)' }}>
+        <span style={{ flex: 1 }}>{tr('p_so_issue_moved')}</span>
+        <Button variant="secondary" onClick={() => window.dispatchEvent(new CustomEvent('portal:open-settings', { detail: 'sync' }))}>{tr('p_sync_open_menu')}</Button>
+      </div>}
       <div ref={padRef} style={{ height: 0 }} aria-hidden />
     </>
   )
@@ -351,7 +361,7 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
 
 /** Admin: where issues go — GitHub (this is the main portal: token in the server's env) or a main portal
  *  (paired by address + pin, as in HANDSHAKE.md) — and which kinds go. */
-function IssueSync({ L, folded }) {
+export function IssueSync({ L, folded }) {
   const [st, setSt] = useState(null)
   const [url, setUrl] = useState('')
   const [older, setOlder] = useState(false)

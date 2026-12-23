@@ -3,6 +3,7 @@ import { Avatar, Icon, MANAGER_COLOR, avatarFor, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
 import { KIND as ISSUE, openIssue } from './FeedbackView'
 import { CMDS, OPTS, REF_RE, cmdOf, dueMark, parseReport, vimMessage } from './chatcmd'
+import { useBlobs, CAPTURES_CHANGED } from './Captures'
 import './chat.css'
 
 // An author's colour: their account icon's (a manager's is black).
@@ -135,7 +136,7 @@ export function Att({ a, room }) {
   return <button type="button" className="pc-file" onClick={save}><Icon name="attach" size={12} /> {a.name}</button>
 }
 
-export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim, onGo }) {
+export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim, onGo, onShoot }) {
   const [room, setRoom] = useState(() => {
     try { return JSON.parse(user?.preferences_json || '{}').chatRoom || 'portal' } catch { return 'portal' }
   })
@@ -507,6 +508,49 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       catch (e) { setErr(errText(e, tr('p_failed'))) }
     }
   }
+  // The + menu's captures: a shot of the page behind the chat (the chat is hidden while it is taken,
+  // and the shot is this message's record, not also a System line), or one of the two latest.
+  const [hiding, setHiding] = useState(false)
+  const hidingRef = useRef(false)
+  const [recent, setRecent] = useState([])
+  const recentUrls = useBlobs(recent)
+  useEffect(() => {
+    if (panel !== 'atts') return
+    launcher.get('/captures').then((r) => setRecent((r.data || []).slice(0, 2).map((c) => c.name))).catch(() => setRecent([]))
+  }, [panel])
+  useEffect(() => {
+    // A capture deleted (Inbox, or a capture notice's view) leaves the + menu's recent too.
+    const gone = (e) => { if (panel !== 'atts') return; launcher.get('/captures').then((r) => setRecent((r.data || []).slice(0, 2).map((c) => c.name))).catch(() => setRecent((n) => n.filter((x) => x !== e.detail))) }
+    window.addEventListener(CAPTURES_CHANGED, gone)
+    return () => window.removeEventListener(CAPTURES_CHANGED, gone)
+  }, [panel])
+  async function attachCapture(name) {
+    try {
+      const { data } = await launcher.post(`/captures/${encodeURIComponent(name)}/attach`)
+      const pic = await launcher.get(`/captures/${encodeURIComponent(name)}`, { responseType: 'blob' }).then((r) => URL.createObjectURL(r.data), () => null)
+      setAtts((a) => [...a, { ...data, url: pic }])
+    } catch (e) {
+      // 404/405: the portal runs code from before this menu (it needs a restart), not a missing picture.
+      const st = e?.response?.status
+      setErr(st === 405 || (st === 404 && !e?.response?.data?.detail?.includes?.('캡처')) ? tr('pc_att_old_server') : errText(e, tr('p_failed')))
+    }
+  }
+  async function shootBehind() {
+    if (!onShoot || hidingRef.current) return
+    hidingRef.current = true; setHiding(true)
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 120))))
+    let r = null
+    try { r = await onShoot() } catch { r = { ok: false, key: 'p_cap_shot_failed' } }
+    finally {
+      setHiding(false)
+      setTimeout(() => { hidingRef.current = false; inputRef.current?.focus() }, 60)
+    }
+    // Taken: it is this message's attachment and the menu goes, so the line under the input shows it —
+    // the menu left open made the shot look like one more thing to pick (2026-12-21). Not taken: back
+    // in the menu, where it was asked.
+    if (r?.ok) { await attachCapture(r.name); setPanel('') }
+    else { if (r) setErr(tr(r.key)); setPanel('atts') }
+  }
   const dropAtt = (a) => { if (a.url) URL.revokeObjectURL(a.url); setAtts((all) => all.filter((x) => x.id !== a.id)) }
   const [bigAtt, setBigAtt] = useState(null)
   const sendable = (list) => list.map(({ url, ...a }) => a)               // eslint-disable-line no-unused-vars
@@ -552,7 +596,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       .map((o) => ({ key: `${c.name} ${o}`, fill: `/${c.name} ${o}${c.more ? ' ' : ''}`, label: tr(`pc_opt_${c.name}_${o}`) }))
   }, [line])
   useEffect(() => { setCmdI(0) }, [cmdPicks.length])
-  const typing = cmdPicks.length > 0 || picks.length > 0         // a /command or @name list stands in the history's place
+  // A /command or @name list stands in the history's place — unless a tile's panel was opened over it
+  // (the clip in /issue: its options gave way to nothing and the files could not be reached, 2026-12-16).
+  const typing = !panel && (cmdPicks.length > 0 || picks.length > 0)
   useLayoutEffect(() => { if (!typing) fit() }, [typing, fit])      // back from a list: the history is measured again
   const reportPreview = tag === 'issue' && text.trim() ? parseReport(line) : null
   const fill = (p) => { setLine(p.fill); setTimeout(() => { const el = inputRef.current; const n = el?.value.length || 0; el?.focus(); el?.setSelectionRange(n, n) }, 0) }
@@ -666,11 +712,19 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     window.addEventListener('lilak:chat-focus', f)
     return () => window.removeEventListener('lilak:chat-focus', f)
   }, [])
+  // ⌘I: the writing bar in /issue, keeping what was typed (the label goes in front of it).
+  useEffect(() => {
+    const f = () => { setPanel(''); setTag('issue'); setTimeout(() => inputRef.current?.focus(), 30) }
+    window.addEventListener('lilak:chat-issue', f)
+    return () => window.removeEventListener('lilak:chat-issue', f)
+  }, [])
   // Focus going back to the page (a service frame, the bar) closes the chat (#42).
   useEffect(() => {
     if (!open) return undefined
-    const away = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) onClose?.() }
-    const blur = () => setTimeout(() => { if (document.activeElement?.tagName === 'IFRAME') onClose?.() }, 0)
+    // Not while hidden for a shot: the hidden bar lets go of the focus, and drawing the page can move it
+    // (atomx closed the chat behind its own shot, 2026-12-16). The chat comes back as it was.
+    const away = (e) => { if (!hidingRef.current && wrapRef.current && !wrapRef.current.contains(e.target)) onClose?.() }
+    const blur = () => setTimeout(() => { if (!hidingRef.current && document.activeElement?.tagName === 'IFRAME') onClose?.() }, 0)
     document.addEventListener('focusin', away)
     window.addEventListener('blur', blur)
     return () => { document.removeEventListener('focusin', away); window.removeEventListener('blur', blur) }
@@ -679,11 +733,11 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   if (!open) return null
   return (<>
     {/* The page behind is dimmed while the chat is up (#41); a press on it closes the chat (#42). */}
-    <div className="pc-dim" onPointerDown={() => onClose?.()} />
-    <div ref={wrapRef} className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}`} onKeyDown={onKey} {...dropProps}>
+    <div className={`pc-dim${hiding ? ' pc-hidden' : ''}`} onPointerDown={() => onClose?.()} />
+    <div ref={wrapRef} className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}${hiding ? ' pc-hidden' : ''}`} onKeyDown={onKey} {...dropProps}>
     <div className="pc-root">
       {/* What is being typed picks from a list in the history's place too: /commands, then @names. */}
-      {cmdPicks.length > 0 && (
+      {typing && cmdPicks.length > 0 && (
         <div className="pc-list pc-panel" role="listbox">
           {cmdPicks.map((p, i) => (
             <button key={p.key} type="button" role="option" aria-selected={i === cmdI} className={`pc-line pc-pick${i === cmdI ? ' on' : ''}`}
@@ -694,7 +748,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
           ))}
         </div>
       )}
-      {!cmdPicks.length && picks.length > 0 && (
+      {typing && !cmdPicks.length && picks.length > 0 && (
         <div className="pc-list pc-panel" role="listbox">
           {picks.map((p, i) => (
             <button key={p.key} type="button" role="option" aria-selected={i === at.i} className={`pc-line pc-pick${i === at.i ? ' on' : ''}`}
@@ -723,7 +777,15 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             <button type="button" className="pc-line pc-pick" onClick={() => fileRef.current?.click()}>
               <span className="pc-kind"><Icon name="plus" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_att_add')}</span></div>
             </button>)}
-          {bigAtt && <Lightbox src={bigAtt.url} name={bigAtt.name} onClose={() => setBigAtt(null)} />}
+          {onShoot && row(
+            <button type="button" className="pc-line pc-pick" onClick={shootBehind}>
+              <span className="pc-kind"><Icon name="camera" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_att_shot')}</span></div>
+            </button>)}
+          {recent.map((n) => <div key={n}>{row(
+            <button type="button" className="pc-line pc-pick" title={n} onClick={() => attachCapture(n)}>
+              <span className="pc-kind"><Icon name="images" size={20} /></span>
+              <div className="pc-main pc-recent">{recentUrls[n] && <img src={recentUrls[n]} alt={n} />}<span className="pc-size">{tr('pc_att_recent')} · {n}</span></div>
+            </button>)}</div>)}
         </div>
       )}
       {!typing && panel === 'lay' && (
@@ -799,6 +861,19 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
           </div>
         )}
         {notice && <div className="pc-notice">{notice}</div>}
+        {bigAtt && <Lightbox src={bigAtt.url} name={bigAtt.name} onClose={() => setBigAtt(null)} />}
+        {/* What this message carries, while the attach menu (which lists them itself) is shut. */}
+        {atts.length > 0 && panel !== 'atts' && (
+          <div className="pc-attline">
+            {atts.map((a) => (
+              <span key={a.id} className="pc-attchip" title={a.name}>
+                {a.url ? <img src={a.url} alt={a.name} onClick={() => setBigAtt(a)} /> : <Icon name="file" size={14} />}
+                <span className="pc-attname">{a.name}</span>
+                <button type="button" onClick={() => dropAtt(a)} title={tr('pc_att_remove')} aria-label={tr('pc_att_remove')}><Icon name="x" size={10} /></button>
+              </span>
+            ))}
+          </div>
+        )}
         {reply && <div className="pc-quote">{tr('pc_replying', reply.author_name)}: {reply.body.slice(0, 80)} <button type="button" onClick={() => setReply(null)}><Icon name="x" size={10} /></button></div>}
         {/* Like Spotlight: one long writing bar, and beside it, apart, tiles as tall as it — room, attach,
             settings, grip. No send button: Enter sends, Shift+Enter starts a new line. */}

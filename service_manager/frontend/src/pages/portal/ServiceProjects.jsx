@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Button, Icon } from 'lilak-ui'
+import { Button, Icon, tr } from 'lilak-ui'
 import { launcher, errText, store, PORTAL_TOKEN_KEY } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Field, FieldActions, Row, Pill, fieldInput, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
 import LogBox from './LogBox'
-import SyncPanel from './SyncPanel'
+import { openSyncMenu } from './SyncAll'
 import AdminEditor from './AdminEditor'
 import ProjectFiles from './ProjectFiles'
 import McpLine from './McpLine'
 import { downloadFrom } from './download'
+import { dropped, nameOf, upload } from './webpagesUpload'
 
 /**
  * ServiceProjects — INLINE project panel for a multi-project service, expanded
@@ -30,6 +31,28 @@ export default function ServiceProjects({ service, canManage, manage = false, on
   const gap = (w) => <span style={{ width: w, flex: 'none' }} />
   const svc = service.name
   const canIE = !!service.import_export
+  // webpages: a page is files the portal shows itself — nothing runs, so no start/stop/log/sync, and
+  // a page goes in as a zip or a dropped folder (a manager: a new one; its admin too: a new copy).
+  const isStatic = service.mode === 'static'
+  const [swap, setSwap] = useState(null)          // { name, list }: a page's new copy, asked once more
+  const swapRef = useRef(null)
+  const swapFor = useRef('')
+  async function putPage(name, list, replace) {
+    if (!name || !list.length) return
+    setBusy(replace ? name : 'import'); setErr('')
+    try {
+      const { data } = await upload(svc, name, list, replace)
+      notify(t(data.replaced ? 'p_wp_replaced' : 'p_wp_added', name, data.files), 'ok')
+      setNewName(''); setSwap(null); await load(); onChanged?.()
+    } catch (e) {
+      if (e?.response?.status === 409) setSwap({ name, list })     // that name is taken: replace it?
+      else setErr(errText(e, t('portal_proj_import_fail')))
+    } finally { setBusy('') }
+  }
+  const rowDrop = (p) => (isStatic && p.can_manage ? {
+    onDragOver: (e) => { e.preventDefault(); e.stopPropagation() },
+    onDrop: async (e) => { e.preventDefault(); e.stopPropagation(); setDrag(false); const list = await dropped(e.dataTransfer); if (list.length) setSwap({ name: p.name, list }) },
+  } : {})
   const [projects, setProjects] = useState(null)   // null = loading
   const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState('')
@@ -44,7 +67,6 @@ export default function ServiceProjects({ service, canManage, manage = false, on
   const [filesOf, setFilesOf] = useState('')
   // The project whose own sync link is open under its row, and the projects
   // that have one (each travels by its own partner and token, not the service's).
-  const [syncOf, setSyncOf] = useState('')
   const [linked, setLinked] = useState([])
   const loadLinked = () => launcher.get(`/admin/services/${svc}/sync`)
     .then((r) => setLinked(r.data.own_links || [])).catch(() => {})
@@ -181,8 +203,9 @@ export default function ServiceProjects({ service, canManage, manage = false, on
   const dropProps = (canManage && canIE) ? {
     onDragOver: (e) => { e.preventDefault(); setDrag(true) },
     onDragLeave: (e) => { e.preventDefault(); setDrag(false) },
-    onDrop: (e) => {
+    onDrop: async (e) => {
       e.preventDefault(); setDrag(false)
+      if (isStatic) { const list = await dropped(e.dataTransfer); putPage(newName.trim() || nameOf(list), list, false); return }
       const f = [...(e.dataTransfer?.files || [])].find((x) => x.name.endsWith('.zip'))
       if (f) importFile(f)   // the server names it (strips export's `<svc>-` prefix)
     },
@@ -200,10 +223,11 @@ export default function ServiceProjects({ service, canManage, manage = false, on
           return (
             <Fragment key={p.name}>
             {/* The project the service's card opens straight into stands out. */}
-            <Row className={`pl-projrow${entry === p.name ? ' entry' : ''}`}>
+            <Row className={`pl-projrow${entry === p.name ? ' entry' : ''}`} {...rowDrop(p)}>
               <span className="mono">{p.label || p.name}</span>
               {rep === p.name && <span title={t('portal_rep_hint')}><Pill tone="ok">{t('portal_rep')}</Pill></span>}
               {viewOnly ? <Pill>{t('portal_proj_view_only')}</Pill>
+                : isStatic ? null
                 : p.can_enter ? (p.running
                     ? <Pill tone="ok">{t('projects_running', p.port)}</Pill>
                     : <Pill>{t('projects_stopped')}</Pill>)
@@ -227,7 +251,11 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                 ) : (
                   <Button variant="primary" disabled style={slot(W.btn)}>{t('portal_proj_open')}</Button>
                 )}
-                {manage && (p.can_enter && p.running
+                {isStatic && p.can_manage && (
+                  <Button variant="secondary" disabled={busy === p.name} style={slot(W.btn)} title={t('p_wp_replace_hint')}
+                    onClick={() => { swapFor.current = p.name; swapRef.current?.click() }}>{t('p_wp_replace')}</Button>
+                )}
+                {manage && !isStatic && (p.can_enter && p.running
                   ? <Button variant="warning" disabled={busy === p.name} style={slot(W.btn)} onClick={() => stop(p.name)}>{t('projects_stop')}</Button>
                   : gap(W.btn))}
                 {canManage && manage && (
@@ -250,14 +278,14 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                     ? <Button variant="secondary" disabled={busy === p.name} title={t('portal_proj_export_hint')} style={slot(W.btn)}
                       onClick={() => exportProject(p.name)}>{t('portal_proj_export')}</Button>
                     : null /* the whole service has no export: no row needs the column */}
-                  {(
+                  {!isStatic && (
                     <Button variant="secondary" style={slot(W.btn)}
-                      title={linked.includes(p.name) ? '이 프로젝트는 따로 다른 서버와 동기화 중' : '이 프로젝트만 따로 다른 서버와 동기화'}
-                      onClick={() => { setSyncOf((x) => (x === p.name ? '' : p.name)); loadLinked() }}>
+                      title={tr(linked.includes(p.name) ? 'p_sync_proj_linked' : 'p_sync_proj_open')}
+                      onClick={() => openSyncMenu(svc, p.name)}>
                       Sync
                     </Button>
                   )}
-                  {(
+                  {!isStatic && (
                     <Button variant="secondary" style={slot(W.btn)}
                       title={t('portal_proj_log_hint')}
                       onClick={() => setLogOf((x) => (x === p.name ? '' : p.name))}>
@@ -277,6 +305,14 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                 </div>)}
               </div>
             </Row>
+            {swap?.name === p.name && (
+              <Row className="empty">
+                <span>{t('p_wp_replace_ask', p.label || p.name, swap.list.length)}</span>
+                <span className="sp" />
+                <Button variant="danger" disabled={busy === p.name} onClick={() => putPage(p.name, swap.list, true)}>{t('p_wp_replace_yes')}</Button>
+                <Button variant="secondary" onClick={() => setSwap(null)}>{t('p_cancel')}</Button>
+              </Row>
+            )}
             {adminOf === p.name && <div className="pl-projadm"><AdminEditor scopes={[{ svc, proj: p.name }]} /></div>}
             {repAsk?.to === p.name && (
               <Row className="empty">
@@ -309,19 +345,14 @@ export default function ServiceProjects({ service, canManage, manage = false, on
             {canManage && manage && <McpLine svc={svc} proj={p.name} />}
             {filesOf === p.name && <ProjectFiles svc={svc} proj={p.name} files={pfiles} />}
             {logOf === p.name && <div className="pl-projadm"><LogBox url={`/services/${svc}/projects/${p.name}/log`} /></div>}
-            {syncOf === p.name && (
-              <div className="pl-projadm" style={{ paddingRight: 14, paddingBottom: 12 }}>
-                <SyncPanel service={service} project={p.name} onChanged={loadLinked} />
-              </div>
-            )}
             </Fragment>
           )
         })}
       </Panel>
 
       {/* manager: create a project + import a .zip (drag onto this box, or pick) */}
-      {canManage && !only && (
-        <Panel title={t('portal_proj_create')} hint={canIE ? t('portal_proj_drop_hint') : undefined}>
+      {canManage && !service.single_project && (   /* also in a project card's settings: a new project (page) is made from any of them */
+        <Panel title={t('portal_proj_create')} hint={isStatic ? t('p_wp_drop_hint') : canIE ? t('portal_proj_drop_hint') : undefined}>
           <Field label={t('portal_proj_new_ph')}>
             <input placeholder={t('portal_proj_new_ph')} value={newName}
               onChange={(e) => setNewName(e.target.value)}
@@ -329,18 +360,27 @@ export default function ServiceProjects({ service, canManage, manage = false, on
               style={{ ...fieldInput, flex: 1 }} />
           </Field>
           <FieldActions>
-            <Button variant="primary" disabled={!newName.trim() || busy === '+'} onClick={create}>{t('portal_proj_create')}</Button>
+            {!isStatic && <Button variant="primary" disabled={!newName.trim() || busy === '+'} onClick={create}>{t('portal_proj_create')}</Button>}
             {canIE && (
               <>
                 <Button variant="secondary" disabled={busy === 'import'} onClick={() => fileRef.current?.click()}>
                   <Icon name="download" size={14} style={{ transform: 'rotate(180deg)' }} /> {t('portal_proj_import')}
                 </Button>
-                <input ref={fileRef} type="file" accept=".zip" hidden onChange={(e) => importFile(e.target.files?.[0])} />
+                <input ref={fileRef} type="file" accept=".zip" hidden onChange={(e) => {
+                  const f = e.target.files?.[0]; e.target.value = ''
+                  if (f && isStatic) putPage(newName.trim() || nameOf([{ path: f.name }]), [{ file: f, path: f.name }], false)
+                  else importFile(f)
+                }} />
               </>
             )}
           </FieldActions>
         </Panel>
       )}
+      {/* A page's new copy, picked: asked once more under its row. */}
+      {isStatic && <input ref={swapRef} type="file" accept=".zip" hidden onChange={(e) => {
+        const f = e.target.files?.[0]; e.target.value = ''
+        if (f) setSwap({ name: swapFor.current, list: [{ file: f, path: f.name }] })
+      }} />}
     </div>
   )
 }

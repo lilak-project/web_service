@@ -243,3 +243,18 @@
 .pc-lightbox img { max-width: 92vw; max-height: 84vh; object-fit: contain; box-shadow: 0 8px 40px rgba(0, 0, 0, .5); }
 .pc-lb-save { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font: inherit; font-size: var(--fs-small);
   padding: 4px 12px; border: 1px solid #fff8; background: #0008; color: #fff; }
+
+/* Hidden (not closed) while the + menu's shot of the page behind is taken (PortalChat shootBehind). */
+.pc-wrap.pc-hidden, .pc-dim.pc-hidden { visibility: hidden; }
+/* The + menu's two latest captures: the whole picture, small enough to tell them apart. */
+.pc-recent { flex-direction: column; align-items: flex-start; gap: 4px; }
+.pc-recent img { display: block; max-width: 100%; height: 80px; object-fit: contain; object-position: left; border: 1px solid var(--dock-border-default); }
+/* A hint in the writing bar stays on one line, cut with … where it is longer than the bar (2026-12-16). */
+.pc-row textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The attachments a message carries, under the input while the attach menu is shut (2026-12-21). */
+.pc-attline { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; }
+.pc-attchip { display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 2px 4px 2px 2px;
+  border: 1px solid var(--dock-border-strong); background: var(--dock-surface-2); font-size: var(--fs-tiny); color: var(--dock-text-primary); }
+.pc-attchip img { width: 28px; height: 20px; object-fit: cover; cursor: zoom-in; display: block; }
+.pc-attname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-attchip button { border: 0; background: none; padding: 0 2px; cursor: pointer; color: var(--dock-text-muted); display: inline-flex; }

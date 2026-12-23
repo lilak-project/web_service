@@ -20,9 +20,9 @@ import { cardKey, projectRowHidden } from './groupcards'
  * multi-project service's own list, so the per-project grants are the ones
  * the bar already uses.
  */
-export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, isManager, storeOpen, onRefresh, iconFor, bands, onRackGo, view, onView, onManage, onRegroup, onCreateGroup, onRenameGroup, onSetMembers, onDeleteGroup, onManageService, onHideCards, tab: tabProp, onTab, canSets = false }) {
+export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, isManager, onRefresh, iconFor, bands, onRackGo, view, onView, onManage, onRegroup, onCreateGroup, onRenameGroup, onSetMembers, onDeleteGroup, onManageService, onHideCards, tab: tabProp, onTab, canSets = false }) {
   // The account menu picks the tab now (tab/onTab); without them Home keeps its own tab row.
-  const [ownTab, setOwnTab] = useState(storeOpen ? 'store' : 'home')      // 'home' | 'map' | 'sets' | 'store'
+  const [ownTab, setOwnTab] = useState('home')      // 'home' | 'map' | 'sets' | 'store'
   const tabWanted = tabProp ?? ownTab
   const [mapView, setMapView] = useState('list')      // Services tab: 'list' | 'data' (#47)
   const setTab = onTab ?? setOwnTab
@@ -81,20 +81,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
 
 
   const open = (r) => onOpen(r.svc, r.proj)
-  const inputRef = useRef(null)
   const thumbRef = useRef(null)
-  // A mouse means a desk: the search takes the keys straight away. On a phone
-  // that would throw the keyboard over the screen before anything was asked.
-  useEffect(() => {
-    if (window.matchMedia?.('(pointer: fine)').matches) inputRef.current?.focus({ preventScroll: true })
-  }, [])
-  function onKey(e) {
-    if (e.key === 'ArrowDown') { e.preventDefault(); setAt((i) => Math.min(i + 1, hits.length - 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)) }
-    else if (e.key === 'Enter' && hits[at]) { e.preventDefault(); open(hits[at]) }
-    // A query to clear comes first; an empty field lets Esc through to the bar.
-    else if (e.key === 'Escape' && q) { e.preventDefault(); setQ('') }
-  }
 
   const state = (r) => (!r.enter ? <Pill tone="warn">{tr('p_home_locked')}</Pill>
     : r.running ? <Pill tone="ok">{tr('p_home_on')}</Pill> : <Pill>{tr('p_home_off')}</Pill>)
@@ -227,31 +214,9 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       .sort((a, b) => a[1] - b[1]).map(([r]) => r)])
     .filter(([g, list]) => list.length || (edit && !g.loose))
 
-  // Rack services are a manager's: without them Home has one page and no tabs.
-  const tabs = isManager && tabProp == null ? [['home', tr('p_home')], ['map', tr('p_home_tab_services')], ['sets', tr('p_rack_tab_sets')], ['store', tr('p_home_tab_store')]] : []
 
   return (
-    <div className={`pl-mgpage pl-home${tabProp == null ? '' : ' nohead'}`}>
-      {/* Opened from the account menu there is no search: the menu is the way round. */}
-      {tabProp == null && (
-        <div className="pl-hhead">
-          <div className="pl-hsearch">
-            <label>
-              <Icon name="search" size={18} color="var(--dock-text-secondary)" />
-              <input ref={inputRef} type="text" value={q} onChange={(e) => { setQ(e.target.value); setTab('home') }} onKeyDown={onKey}
-                aria-label={tr('p_home_search')} placeholder={tr('p_home_search')} />
-            </label>
-          </div>
-          {tabs.length > 0 && (
-            <div className="pl-htabs" role="tablist">
-              {tabs.map(([k, text]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''}
-                  onClick={() => setTab(k)}>{text}</button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+    <div className="pl-mgpage pl-home nohead">
 
       {/* Our own scrollbar, shown while it scrolls and then faded: Safari does not
           repaint a styled native one when its class changes. */}
@@ -294,7 +259,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       {tab === 'home' && edit && <p className="pl-hedithint">{tr('p_home_edit_hint')}</p>}
 
       {tab === 'store' && <StoreView onChanged={onRefresh} cards={cards} />}
-      {/* Every service on one page, a list per look (rack, dock, neon): a service unfolds
+      {/* Every service on one page, a list per look (rack, dock, neon, and plain when there is one): a service unfolds
           into what Manage sidebar offers for it and its admins, a project into its admins.
           Making a new service is the MCP's create_service now, not a screen. */}
       {tab === 'map' && (
@@ -307,7 +272,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
         </div>
       )}
       {tab === 'map' && mapView === 'data' && <div className="pl-hrack"><DataView cards={cards} /></div>}
-      {tab === 'map' && mapView === 'list' && ['rack', 'dock', 'neon'].map((look) => (
+      {tab === 'map' && mapView === 'list' && ['rack', 'dock', 'neon', 'plain'].filter((l) => l !== 'plain' || (cards || []).some((c) => !c.builtin && lookOf(c) === l)).map((look) => (
         <div key={look} className="pl-hrack">
           <RackView tab="map" look={look} cards={cards}
             bands={bands} onChanged={onRefresh} onGo={onRackGo} onManage={onManageService} readOnly={!isManager} />

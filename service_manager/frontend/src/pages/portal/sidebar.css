@@ -657,6 +657,8 @@
   border: 1px solid transparent;
   transition: background .12s, border-color .12s, transform .06s;
 }
+.pl-fold.on { border-color: var(--dock-border-focus); background: var(--dock-info-bg); }   /* pinned: lit as .pl-c2.on */
+.pl-root.neon-dark .pl-fold.on { --dock-info-bg: #14264a; --dock-border-focus: #19f0ff; --accent: #7fb0ff; }
 .pl-fold:hover { background: var(--dock-surface-3); border-color: var(--divider); }
 .pl-fold:active { background: var(--dock-border-strong); transform: translateY(1px); }
 .pl-fold:focus-visible { outline: none; border-color: var(--dock-border-focus); box-shadow: 0 0 0 2px rgba(59, 130, 246, .35); }
@@ -1127,7 +1129,7 @@
 .set-panel .pl-cap-thumb:hover { border-color: var(--dock-nav-accent); }
 .pl-cap-thumb img, .pl-cap-wait { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--dock-surface-3); display: block; }
 .pl-cap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.pl-cap-big { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: rgb(0 0 0 / 0.85); }
+.pl-cap-big { outline: none; position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: rgb(0 0 0 / 0.85); }
 .pl-cap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: var(--dock-surface); }
 .pl-cap-title { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-small); }
 .pl-cap-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; }
@@ -1154,9 +1156,19 @@
 @keyframes pl-flash { from { opacity: .35; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .pl-flash { animation-duration: .01s; } }
 
-/* A capture being made: the logo becomes a camera that pulses (SidebarPortal takeShot); the drawn
-   picture leaves it out (captureShot SKIP), so it covers the mark and the mark is what gets drawn. */
+/* A capture being made: the logo becomes a camera (SidebarPortal takeShot) that turns once and
+   snaps, over and over, until it is done. The cover stands still over the mark (only the camera moves,
+   so the lilak never shows round it); the drawn picture leaves the cover out (captureShot SKIP). */
 .pl-mark { position: relative; }
-.pl-shooting { position: absolute; inset: 0; display: grid; place-items: center; background: var(--dock-surface-2); color: var(--dock-border-focus); animation: pl-shooting .9s ease-in-out infinite; }
-@keyframes pl-shooting { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.82); opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { .pl-shooting { animation: none; } }
+.pl-shooting { position: absolute; inset: 0; display: grid; place-items: center; background: var(--dock-surface-2); color: var(--dock-border-focus); }
+.pl-shooting > svg { animation: pl-snap 1.6s infinite; will-change: transform; transform-origin: 50% 50%; }
+/* One round: a quick turn, a little swell and shrink as the shutter clicks, then a rest. The icon stays
+   until the round it is in is over (SidebarPortal: onAnimationIteration), so a whole round is always seen. */
+@keyframes pl-snap {
+  0% { transform: rotate(0deg) scale(1); animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
+  25% { transform: rotate(360deg) scale(1); animation-timing-function: ease-out; }
+  33% { transform: rotate(360deg) scale(1.18); animation-timing-function: ease-in; }
+  41% { transform: rotate(360deg) scale(.86); animation-timing-function: ease-out; }
+  48%, 100% { transform: rotate(360deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .pl-shooting > svg { animation: none; } }

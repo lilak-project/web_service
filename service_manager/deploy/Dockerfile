@@ -114,7 +114,9 @@ WORKDIR /app
 # One Python env with BOTH dep sets — the portal SPAWNS the elog backend with it.
 COPY service_manager/requirements.txt /tmp/portal-req.txt
 COPY lilak_elog/requirements.txt      /tmp/elog-req.txt
-RUN pip install --no-cache-dir -r /tmp/portal-req.txt -r /tmp/elog-req.txt
+# What the rack services need beyond that (activities' public holidays: `holidays`).
+COPY lilak_rack/requirements.txt      /tmp/rack-req.txt
+RUN pip install --no-cache-dir -r /tmp/portal-req.txt -r /tmp/elog-req.txt -r /tmp/rack-req.txt
 # Shared portal-SSO package every managed service imports as `lilak_portal_auth`
 # (HS256 verify + identity + introspect) — installed into the one env that spawns
 # them, so `import lilak_portal_auth` resolves for every service.

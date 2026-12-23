@@ -98,18 +98,39 @@ def list_projects(svc: str) -> list[dict]:
     if not root.is_dir():
         return []
     out = []
+    static = registry.read_manifest(svc).get("mode") == "static"     # a webpages page: nothing to run, always there
     for d in sorted(root.iterdir()):
-        if not d.is_dir() or d.name.startswith("_"):
+        if not d.is_dir() or d.name.startswith("_") or d.name.startswith("."):
             continue
-        port = read_port(svc, d.name)
+        port = None if static else read_port(svc, d.name)
         out.append({
             "name": d.name,
             "label": get_label(svc, d.name),
-            "running": port is not None,
+            "running": static or port is not None,
             "port": port,
             "url": f"http://localhost:{port}" if port else None,
         })
     return out
+
+
+def the_one(svc: str) -> str:
+    """The project of a service that keeps to one (`capabilities.single_project`: mail, whose mailbox lies
+    outside its project, so two projects would be two backends on one database); '' for any other."""
+    m = registry.read_manifest(svc)
+    caps = m.get("capabilities") or {}
+    # Both: a portal start adds `single_project` to a manifest still registered without projects.
+    if not (caps.get("single_project") and caps.get("multi_project")):
+        return ""
+    root = registry.service_dir(svc) / "projects"
+    have = sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
+    return have[0] if have else (m.get("entry_project") or svc)
+
+
+def check_room(svc: str, proj: str) -> None:
+    """ValueError when `proj` would be a second project of a one-project service."""
+    one = the_one(svc)
+    if one and one != proj and project_dir(svc, one).is_dir():
+        raise ValueError(f"'{svc}' 는 프로젝트를 하나만 둡니다 (지금: {one}).")
 
 
 def create_project(svc: str, proj: str) -> dict:
@@ -118,6 +139,7 @@ def create_project(svc: str, proj: str) -> dict:
     d = project_dir(svc, proj)
     if d.exists():
         raise FileExistsError(proj)
+    check_room(svc, proj)
     d.mkdir(parents=True)
     (d / "uploads").mkdir(exist_ok=True)
     return {"name": proj}
@@ -127,6 +149,8 @@ def start_project(svc: str, proj: str) -> dict:
     d = project_dir(svc, proj)
     if not d.exists():
         raise FileNotFoundError(proj)
+    if registry.read_manifest(svc).get("mode") == "static":
+        return {"running": True, "port": None, "url": None, "static": True}   # nothing to start
     key = f"project:{svc}/{proj}"
     clear_stopped(key)                          # any start lifts a Stop
     port = read_port(svc, proj)
@@ -220,6 +244,8 @@ def start_project(svc: str, proj: str) -> dict:
 
 
 def stop_project(svc: str, proj: str) -> dict:
+    if registry.read_manifest(svc).get("mode") == "static":
+        return {"stopped": False, "reason": "static"}    # nothing runs: a .port in its folder is not ours to act on
     mark_stopped(f"project:{svc}/{proj}")      # the watchdog leaves it down
     port = read_port(svc, proj)
     if not port:
@@ -348,6 +374,7 @@ def restore_archived_project(svc: str, aid: str) -> dict:
     d = _archived_dir(svc, aid)
     m = json.loads((d / "meta.json").read_text("utf-8"))
     proj = m["project"]
+    check_room(svc, proj)
     t = project_dir(svc, proj)
     if t.exists():
         if any(f.is_file() for f in t.rglob("*")):
@@ -495,6 +522,7 @@ def import_project(svc: str, raw: bytes, name: str, replace: bool = False) -> di
     d = project_dir(svc, name)
     if d.exists() and not replace:
         raise FileExistsError(name)
+    check_room(svc, name)
     # The zip is checked BEFORE anything is deleted: a bad one leaves the old copy.
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))

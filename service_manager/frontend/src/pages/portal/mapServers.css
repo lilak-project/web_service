@@ -1,0 +1,69 @@
+/* The server map (ServerMap.jsx). A pair sits on one row, so a line is a rule across the middle cell: nothing is measured. */
+.sm { container-type: inline-size; font-size: var(--fs-body); }
+.sm-map, .sm-pair { --sm-mid: 118px; padding: 12px; display: grid; gap: 10px; }
+.sm-maprow { display: grid; grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
+.sm-maprow.two { grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr); }
+.sm-again { text-align: right; padding-right: 8px; color: var(--dock-text-secondary); }
+.sm-none { grid-column: 2 / -1; padding-left: 12px; color: var(--dock-text-secondary); }
+.sm-far { display: grid; gap: 8px; }
+.sm-far > div { display: grid; grid-template-columns: var(--sm-mid) minmax(0, 1fr); align-items: center; }
+.sm-loose { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.sm-srv { min-width: 0; padding: 9px 12px; background: var(--dock-surface); border: 1px solid var(--dock-border-default); border-left: 5px solid var(--dock-info-text); }
+.sm-srv.off { border-style: dashed; border-left: 5px solid var(--dock-border-default); }
+.sm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sm-srv b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-plate, 15px); font-weight: 600; }
+.sm-note { margin-top: 2px; font-size: var(--fs-small); color: var(--dock-text-secondary); overflow-wrap: anywhere; }
+.set-panel.sm .set-plain { box-shadow: none; border-radius: 0; font: inherit; color: inherit; cursor: pointer; }
+.set-panel.sm .sm-pen { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; display: grid; place-items: center; color: var(--dock-text-secondary); }
+/* the line */
+.sm-line, .set-panel.sm .sm-line { --c: var(--dock-success-text); display: flex; align-items: center; justify-content: center; width: 100%; height: 34px; padding: 0; border: 0;
+  background: linear-gradient(var(--c), var(--c)) center / 100% 2px no-repeat; }
+.set-panel.sm .sm-line.thick { background-size: 100% 5px; }
+.set-panel.sm .sm-line.bad { --c: var(--dock-danger-text); }
+.set-panel.sm .sm-line.wait { --c: var(--dock-warning-text); background-image: repeating-linear-gradient(90deg, var(--c) 0 7px, transparent 7px 12px); }
+.set-panel.sm .sm-line b { padding: 3px 7px; background: var(--dock-surface); border: 1px solid var(--c); color: var(--c); font-weight: 600; font-size: var(--fs-small); white-space: nowrap; }
+.set-panel.sm .sm-line.on b { background: var(--dock-info-bg); }
+.set-panel.sm .sm-line:not(.still):hover b { background: var(--dock-surface-2); }
+.set-panel.sm .sm-line.still { cursor: default; }
+/* two servers side by side */
+.sm-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr); align-items: center; }
+.sm-row.top { align-items: start; }
+.sm-block { background: var(--dock-surface-2); border: 1px solid var(--dock-border-default); padding: 6px; display: grid; gap: 4px; }
+.set-panel.sm .sm-gh { display: flex; align-items: center; justify-content: flex-start; gap: 7px; min-width: 0; width: 100%; height: 34px; padding: 0 6px; border: 0; background: none; text-align: left; }
+.sm-gh b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-gh b.dim { font-weight: 400; color: var(--dock-text-secondary); }
+.sm-strip { display: flex; gap: 2px; margin-left: auto; overflow: hidden; min-width: 0; flex-shrink: 9999; }
+.sm-strip + .sm-tags { margin-left: 0; }
+.set-panel.sm .sm-count { height: 28px; padding: 0; border: 0; background: none; text-align: center; justify-content: center; color: var(--dock-text-secondary); }
+.sm-card, .set-panel.sm .sm-card { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; width: 100%; height: 36px; padding: 0 9px; box-sizing: border-box; background: var(--dock-surface); border: 1px solid var(--dock-border-default); text-align: left; }
+.sm-card.off, .set-panel.sm .sm-card.off { background: none; border-style: dashed; color: var(--dock-text-secondary); }
+.sm-svc { white-space: nowrap; }
+.sm-proj { font-family: var(--font-mono); color: var(--dock-text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-tags { margin-left: auto; display: flex; gap: 5px; flex: none; font-size: var(--fs-small); }
+.sm-tags em { font-style: normal; color: var(--dock-text-secondary); }
+.sm-more { padding: 1px 6px; border: 1px dashed var(--dock-info-text); color: var(--dock-info-text); font-size: var(--fs-small); }
+.sm-more i { font-style: normal; }
+.sm-stack { display: grid; gap: 4px; }
+.sm-sec { font-size: var(--fs-small); color: var(--dock-text-secondary); margin-bottom: -4px; }
+.sm-set { margin: 8px 0 0; border-color: var(--dock-info-text); }
+.sm-setbody { padding: 10px 12px; }
+.sm-acts, .sm-tell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sm-tell { font-size: var(--fs-small); color: var(--dock-text-secondary); border-top: 1px solid var(--dock-border-subtle); padding-top: 10px; }
+.sm-tell > span:first-child { flex: 1; min-width: 180px; }
+.sm-err { color: var(--dock-danger-text); margin-bottom: 8px; }
+.sm-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 12px 10px; font-size: var(--fs-small); color: var(--dock-text-secondary); }
+.sm-legend span { display: flex; align-items: center; gap: 6px; }
+.sm-key { width: 24px; height: 0; border-top: 2px solid var(--dock-success-text); }
+.sm-key.thick { border-top-width: 5px; } .sm-key.wait { border-top: 2px dashed var(--dock-warning-text); } .sm-key.bad { border-color: var(--dock-danger-text); }
+/* Narrow by its own width: beside the sidebar it is small in a wide window. */
+@container (max-width: 560px) {
+  .sm-pair, .sm-map { --sm-mid: 58px; padding: 8px; }
+  .sm-svc, .sm-when, .sm-strip { display: none; }
+  .sm-card, .set-panel.sm .sm-card { padding: 0 5px; gap: 5px; }
+  .set-panel.sm .sm-line b { padding: 3px 4px; }
+  .sm-card .sm-more { padding: 1px 4px; }
+  .sm-maprow, .sm-maprow.two, .sm-far > div { grid-template-columns: minmax(0, 1fr); }
+  .sm-again { text-align: left; }
+  .sm-maprow > .sm-line, .sm-far .sm-line { height: 58px; background-size: 2px 100% !important; }
+  .sm-maprow > .sm-line.thick { background-size: 5px 100% !important; }
+}

@@ -20,5 +20,6 @@
     "import_export": true
   },
   "icon": "scroll",
-  "color": "#00b3a7"
+  "color": "#00b3a7",
+  "look": "dock"
 }
