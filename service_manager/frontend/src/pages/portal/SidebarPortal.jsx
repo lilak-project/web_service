@@ -359,7 +359,7 @@ export default function SidebarPortal({
   // any click) turns it off.
   const [cmd, setCmd] = useState(false)
   const [cmdKeys, setCmdKeys] = useState([])    // card keys, in the order shown
-  // Pinned (the pin button beside the logo): nothing that folds the bar as a side
+  // Pinned (the account menu's Pin sidebar): nothing that folds the bar as a side
   // effect may fold it — opening a service, picking a project, a narrower window —
   // and it starts open next time. Folding by hand (logo, `) leaves the pin alone.
   const [pinned, setPinned] = useState(() => store.get(PIN_KEY) === '1')
@@ -2124,12 +2124,6 @@ export default function SidebarPortal({
             </span>
           </button>
           <span style={{ flex: 1 }} />
-          {/* The one thing remembered about the bar's width (user, 2026-12-23). */}
-          <button type="button" className={`pl-fold${pinned ? ' on' : ''}`} aria-pressed={pinned}
-            title={tr(pinned ? 'p_unpin_sidebar' : 'p_pin_sidebar')} aria-label={tr('p_pin_sidebar')}
-            onClick={() => { endPeek(); setPinned((p) => !p) }}>
-            <Icon name="pin" size={14} color={pinned ? 'var(--accent, #2563eb)' : 'var(--dock-text-secondary)'} />
-          </button>
           {/* Bright/dark for NEON's pages and the rack services: the account's. */}
           <button type="button" className="pl-fold"
             title={neonPick === 'dark' ? 'Bright' : 'Dark'}
@@ -2421,6 +2415,13 @@ export default function SidebarPortal({
               <span className="pl-txt">
                 {mini ? tr("p_expand_sidebar") : tr("p_collapse_sidebar")}
               </span>
+            </button>
+            {/* The one thing remembered about the bar's width, and only here (user, 2026-12-23). Lit = pinned.
+                The bar may be folded when it is pressed: pinning opens it. */}
+            <button type="button" className={`pl-c2${pinned ? ' on' : ''}`} aria-pressed={pinned}
+              onClick={() => { endPeek(); if (!pinned) setMini(false); setPinned(!pinned) }}>
+              <Icon name="pin" size={15} />
+              <span className="pl-txt">{tr('p_pin_sidebar')}</span>
             </button>
             {/* The modes, here as well as on Home: group view (saved on the account, so
                 the switch on Home moves with it), live for everyone, manage for managers. */}

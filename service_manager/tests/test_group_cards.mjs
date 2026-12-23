@@ -97,7 +97,8 @@ import { startFolded } from '../frontend/src/pages/portal/groupcards.js'
 assert.deepEqual([startFolded({ pinned: false }), startFolded({ pinned: true }), startFolded({ pinned: false, chosen: {} })], [true, false, true])
 assert.deepEqual([startFolded({ phone: true, pinned: true, chosen: {} }), startFolded({ phone: true, pinned: false })], [true, false])   // a phone's drawer: as before
 { const src = (await import('node:fs')).readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
-  assert.ok(!/portal-mini|'portal-pin'\n/.test(src) && (src.match(/setPinned\(/g) || []).length === 1, 'only the pin button pins') }
+  assert.ok(!/portal-mini|'portal-pin'\n/.test(src) && (src.match(/setPinned\(/g) || []).length === 1, 'only the pin button pins')
+  assert.ok(src.indexOf('setPinned(!') > src.indexOf('pl-nav2foot'), 'the pin is in the account menu, not in the top row') }
 console.log('sidebar pin ok')
 
 // #57: the folded bar opens for a look quickly (it waited a full second)

@@ -7,6 +7,7 @@ import { IssueSync } from './FeedbackView'
 import { notify } from './settingsMsg'
 import { openSyncMenu } from './SyncAll'
 import Tile from './ServiceTile'
+import Reveal from './Reveal'
 import SyncPanel from './SyncPanel'
 import { isOpen, lineOf, whenShort } from './mapRules.js'
 import './mapServers.css'
@@ -21,7 +22,7 @@ import './mapServers.css'
 const go = (tab) => window.dispatchEvent(new CustomEvent('portal:open-settings', { detail: tab }))
 const oops = (e) => notify(e?.response?.data?.detail || String(e), 'bad')
 
-const Line = ({ tone, thick, on, children, ...rest }) => (
+export const Line = ({ tone, thick, on, children, ...rest }) => (
   <button type="button" className={`set-plain sm-line ${tone || 'ok'}${thick ? ' thick' : ''}${on ? ' on' : ''}`} {...rest}><b>{children}</b></button>
 )
 const More = ({ names }) => names.map((n) => <span key={n} className="sm-more" title={tr('p_sm_more', n)}><i>+</i>{n}</span>)
@@ -153,7 +154,7 @@ function Pair({ s, map, setMap, onBack, lang }) {
             <div className="sm-stack">{off.map((r) => <div key={`${r.svc}/${r.project}`}>{side(r, true)}</div>)}</div><span />
             <div className="sm-stack">{b.far_only.map((m) => <div key={m} className="sm-card off"><span className="sm-proj">{m}</span></div>)}</div></div>}
         </div>
-        {settings(b)}
+        <Reveal>{settings(b)}</Reveal>
       </div>
     )
   }
@@ -162,7 +163,7 @@ function Pair({ s, map, setMap, onBack, lang }) {
   return (
     <section className="set-panel sm">
       <header className="set-bar"><Button variant="secondary" onClick={onBack}>← {tr('p_sm_back')}</Button></header>
-      <div className="sm-pair">
+      <Reveal><div className="sm-pair">
         <div className="sm-row heads"><div className="sm-srv"><b>{map.here.name}</b><div className="sm-note">{tr('p_sm_this')}</div></div><span />
           <div className="sm-srv"><b>{s.name}</b><div className="sm-note">{[s.role && tr(`p_sm_role_${s.role}`), ask].filter(Boolean).join(' · ')}</div></div></div>
         {s.blocks.map(block)}
@@ -170,12 +171,11 @@ function Pair({ s, map, setMap, onBack, lang }) {
           <div className="sm-card"><Tile small icon="bug" color="#64748b" /><span>{tr('p_sm_issues')}</span><span className="sm-tags"><More names={s.issue_more_here} /></span></div>
           <Line on={sel === 'issues'} onClick={() => pick('issues')}>{s.issue === 'out' ? '→' : '←'}</Line>
           <div className="sm-card"><Tile small icon="bug" color="#64748b" /><span>{tr('p_sm_issues')}</span><span className="sm-tags"><More names={s.issue_more} /></span></div></div></div>
-          {sel === 'issues' && panel(tr('p_sm_issues'), <IssueSync L={L} />)}</div>}
+          <Reveal>{sel === 'issues' && panel(tr('p_sm_issues'), <IssueSync L={L} />)}</Reveal></div>}
         {(s.lone.length > 0 || s.lone_there.length > 0) && <><div className="sm-sec">{tr('p_sm_lone')}</div><div className="sm-row top">{lone(s.lone)}<span />{lone(s.lone_there)}</div></>}
         {s.tell_id && <div className="sm-tell"><span>{tr('p_sm_tell', s.name)}</span>
-          <Pill tone={s.tell ? 'ok' : undefined}>{tr(s.tell ? 'p_sm_tell_on' : 'p_sm_tell_off')}</Pill>
-          <Button variant="secondary" style={{ minWidth: 96 }} disabled={busy} onClick={setTell}>{tr(s.tell ? 'p_sm_tell_stop' : 'p_sm_tell_start')}</Button></div>}
-      </div>
+          <Button variant="secondary" style={{ minWidth: 116 }} disabled={busy} onClick={setTell}>{tr(s.tell ? 'p_sm_tell_stop' : 'p_sm_tell_start')}</Button></div>}
+      </div></Reveal>
     </section>
   )
 }

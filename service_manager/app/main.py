@@ -104,7 +104,7 @@ app.include_router(passkeys.router)         # /api/auth/passkey* (Touch ID / Fac
 app.include_router(chat.router)             # /api/chat/* (speech bubbles over the cover)
 app.include_router(help_router.router)      # /api/help* (guides and release notes, read-only)
 app.include_router(syncmap.router)          # /api/admin/sync-map + /api/sync-map (servers and what links them)
-app.include_router(dashboard.router)        # /api/dashboard/links (Home's dashboard, read-only)
+app.include_router(dashboard.router)        # /api/dashboard/mcp (Home's dashboard, read-only)
 app.include_router(agent.router)            # /api/agent/* (AI keys + platform agent runs)
 app.include_router(accounts.router)
 app.include_router(services.router)

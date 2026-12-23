@@ -657,8 +657,6 @@
   border: 1px solid transparent;
   transition: background .12s, border-color .12s, transform .06s;
 }
-.pl-fold.on { border-color: var(--dock-border-focus); background: var(--dock-info-bg); }   /* pinned: lit as .pl-c2.on */
-.pl-root.neon-dark .pl-fold.on { --dock-info-bg: #14264a; --dock-border-focus: #19f0ff; --accent: #7fb0ff; }
 .pl-fold:hover { background: var(--dock-surface-3); border-color: var(--divider); }
 .pl-fold:active { background: var(--dock-border-strong); transform: translateY(1px); }
 .pl-fold:focus-visible { outline: none; border-color: var(--dock-border-focus); box-shadow: 0 0 0 2px rgba(59, 130, 246, .35); }
@@ -1104,23 +1102,8 @@
 .rk-grp .set-card.adm-stack > :first-child { align-items: flex-start; }
 .rk-grp .set-card + .set-row { border-top: 1px solid var(--dock-border-default); }
 
-/* Home's dashboard (#56): the to-do list (tag · what · where · open) over the kit's CardMap (its own CardMap.css). */
+/* Home's dashboard (#56): the hint at the right of a map's header. */
 .pl-dash-legend { margin-left: auto; font-size: var(--fs-small); color: var(--dock-text-secondary); font-weight: normal; white-space: normal; text-align: right; }
-.pl-dash-foot { margin: 0; padding: 0 12px 10px; text-align: left; }
-.pl-dash-todo { display: grid; grid-template-columns: 64px minmax(0, 1fr) 72px 72px; gap: 8px; align-items: center; padding: 6px 10px;
-  border-top: 1px solid var(--dock-border-subtle); font-size: var(--fs-body); }
-.pl-dash-todo.on { background: var(--dock-surface-2); }
-.pl-dash-tag { font-size: var(--fs-tiny); padding: 2px 8px; border-radius: 0; text-align: center; white-space: nowrap;
-  background: var(--dock-surface-3); color: var(--dock-text-secondary); }
-.pl-dash-tag.urgent { background: var(--dock-danger-bg); color: var(--dock-danger-text); }
-.pl-dash-tag.approve, .pl-dash-tag.expire { background: var(--dock-warning-bg); color: var(--dock-warning-text); }
-.pl-dash-tag.check { background: var(--dock-info-bg); color: var(--dock-info-text); }
-.pl-dash-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); color: var(--dock-text-secondary); }
-.set-panel.pl-dash .pl-dash-todo-text { min-width: 0; height: auto; justify-content: flex-start; border-radius: 0; box-shadow: none; padding: 0; border: 0; background: none; font: inherit; color: var(--dock-text-primary);
-  text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-panel.pl-dash .pl-dash-act { justify-self: end; height: auto; border-radius: 0; box-shadow: none; padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-small); color: var(--dock-text-link); cursor: pointer; text-decoration: none; }
-.pl-dash > .cm-box { margin-top: 10px; }
-@media (max-width: 640px) { .pl-dash-todo { grid-template-columns: 52px minmax(0, 1fr) 56px; } .pl-dash-where { display: none; } }
 
 /* The inbox's Screen captures (Captures.jsx): small pictures, newest first; one opened fills the window. */
 .pl-cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 10px 12px; }

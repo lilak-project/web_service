@@ -3,6 +3,10 @@
 .sm-map, .sm-pair { --sm-mid: 118px; padding: 12px; display: grid; gap: 10px; }
 .sm-maprow { display: grid; grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
 .sm-maprow.two { grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr); }
+/* one card here, several there: it is as tall as their rows (--n) */
+.sm-multi { row-gap: 10px; }
+.sm-multi > .sm-srv:first-child { grid-row: 1 / span var(--n); align-self: stretch; }
+.sm-multi > .sm-again { display: none; }
 .sm-again { text-align: right; padding-right: 8px; color: var(--dock-text-secondary); }
 .sm-none { grid-column: 2 / -1; padding-left: 12px; color: var(--dock-text-secondary); }
 .sm-far { display: grid; gap: 8px; }
@@ -47,6 +51,11 @@
 .sm-sec { font-size: var(--fs-small); color: var(--dock-text-secondary); margin-bottom: -4px; }
 .sm-set { margin: 8px 0 0; border-color: var(--dock-info-text); }
 .sm-setbody { padding: 10px 12px; }
+/* Slower than a settings fold (.2s), the taller the more (user, 2026-12-23). Shutting must end before Reveal.jsx takes it away. */
+@media not (prefers-reduced-motion: reduce) {
+  .sm > .sm-reveal { transition: grid-template-rows .45s cubic-bezier(.4, 0, .2, 1); }
+  .sm-pair .sm-reveal { transition-duration: .3s; }
+}
 .sm-acts, .sm-tell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sm-tell { font-size: var(--fs-small); color: var(--dock-text-secondary); border-top: 1px solid var(--dock-border-subtle); padding-top: 10px; }
 .sm-tell > span:first-child { flex: 1; min-width: 180px; }
@@ -59,11 +68,15 @@
 @container (max-width: 560px) {
   .sm-pair, .sm-map { --sm-mid: 58px; padding: 8px; }
   .sm-svc, .sm-when, .sm-strip { display: none; }
+  .sm-loose .sm-svc { display: inline; }   /* a list, not a pair: there is room, and the name is the point */
   .sm-card, .set-panel.sm .sm-card { padding: 0 5px; gap: 5px; }
   .set-panel.sm .sm-line b { padding: 3px 4px; }
   .sm-card .sm-more { padding: 1px 4px; }
   .sm-maprow, .sm-maprow.two, .sm-far > div { grid-template-columns: minmax(0, 1fr); }
   .sm-again { text-align: left; }
+  .sm-multi { row-gap: 0; }
+  .sm-multi > .sm-srv:first-child { grid-row: auto; }
+  .sm-multi > .sm-again { display: block; margin-top: 10px; }
   .sm-maprow > .sm-line, .sm-far .sm-line { height: 58px; background-size: 2px 100% !important; }
   .sm-maprow > .sm-line.thick { background-size: 5px 100% !important; }
 }
