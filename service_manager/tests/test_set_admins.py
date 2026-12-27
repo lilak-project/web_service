@@ -140,6 +140,33 @@ class SetAdmins(unittest.TestCase):
         put({"note": "p1", "hvx": ""}, hidden=[])
         self.assertNotIn("hvx", home.hidden_services())
 
+    def test_z_a_member_may_take_links_without_tags(self):
+        import json
+        from unittest import mock
+        import fastapi
+        import httpx
+        from app import config, proxy_util
+        caps = {"tnote": {"tags": True}, "tmail": {"links": True}, "tplain": {}}
+        for n, cap in caps.items():
+            (config.DATA_ROOT / n).mkdir(parents=True, exist_ok=True)
+            (config.DATA_ROOT / n / "service.json").write_text(json.dumps({"kind": "app", "capabilities": {"multi_project": True, **cap}}))
+        sets = [{"id": "s7", "name": "l", "members": {n: "p" for n in caps}}]
+        page = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, html="<head></head>")))
+        app = fastapi.FastAPI()
+
+        @app.get("/{name}")
+        async def _page(name: str, request: fastapi.Request):
+            return await proxy_util.stream_proxy(request, "http://x/", {}, html_base=f"/pp/{name}/p",
+                                                  service={"name": name, "project": "p"})
+        with mock.patch.object(registry, "share_sets", lambda: (sets, True)), \
+                mock.patch.object(proxy_util, "get_client", lambda: page), TestClient(app) as t:
+            got = {n: json.loads(t.get(f"/{n}").text.split("__PORTAL_SERVICE__=")[1].split(";")[0]) for n in caps}
+        for n in caps:                                                          # every page, mail's own too
+            self.assertEqual(got[n]["linkset"], {"tnote": "p", "tmail": "p"}, n)
+        self.assertEqual(got["tnote"]["share"], {"tnote": "p"})                 # tags do not pass to it
+        self.assertNotIn("share", got["tmail"])
+        self.assertEqual(registry.linkset_for("tmail", "elsewhere"), {})
+
     def test_zz_the_last_admin_stays_unless_a_manager_says(self):
         off = lambda who, uid: c.post("/api/share-sets/admins", json={"set": "s1", "user_id": uid, "admin": False}, headers=who).status_code  # noqa: E731
         self.assertEqual(off(self.pa, self.ids["pa"]), 409)                     # pa is the only one: not even themselves

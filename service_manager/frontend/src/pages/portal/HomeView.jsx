@@ -8,7 +8,7 @@ import RackView, { lookOf } from './RackView'
 import Tile from './ServiceTile'
 import DataView from './DataView'
 import DashboardView from './DashboardView'
-import { cardKey, projectRowHidden } from './groupcards'
+import { cardKey, emptyOnHome, projectRowHidden } from './groupcards'
 
 
 /**
@@ -45,7 +45,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
     for (const name of multiKey ? multiKey.split(',') : []) {
       launcher.get(`/services/${name}/projects`)
         .then((r) => alive && setProjs((p) => ({ ...p, [name]: r.data || [] })))
-        .catch(() => alive && setProjs((p) => ({ ...p, [name]: [] })))
+        .catch(() => alive && setProjs((p) => ({ ...p, [name]: null })))
     }
     return () => { alive = false }
   }, [multiKey])
@@ -56,12 +56,13 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
     const g = groupOf[cardKey(c)]
     const base = { svc: c, app: c.service_label || c.label || c.name, group: groupName(g), gid: g?.id || '', ckey: cardKey(c) }
     if (!c.multi_project) rows.push({ ...base, key: c.name, proj: '', running: !!c.running, enter: c.can_enter !== false })
+    else if (emptyOnHome(c, projs[c.name], isManager)) rows.push({ ...base, key: c.name, proj: '', empty: true, enter: true })
     else for (const p of projs[c.name] || []) {
       const own = c.project_card && groupOf[`${c.name}/${p.name}`]     // each project card has its own group
       if (own?.hidden || projectRowHidden(c, p, cards)) continue      // a card hidden from the bar is not on Home either
       rows.push({ ...base, ...(c.project_card ? { group: groupName(own), gid: own?.id || '', ckey: `${c.name}/${p.name}` } : {}), key: `${c.name}/${p.name}`, proj: p.name, label: p.label,
         // The name the sidebar shows: the project card's (with this account's own name for it), else the project's.
-        shown: (cards || []).find((x) => x.name === c.name && x.project_card === p.name)?.label || p.label || p.name, running: !!p.running, enter: !!p.can_enter })
+        shown: (cards || []).find((x) => x.name === c.name && x.project_card === p.name)?.label || p.label || p.name, running: !!p.running, resting: !!p.resting, enter: !!p.can_enter })
     }
   }
 
@@ -84,7 +85,9 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
   const thumbRef = useRef(null)
 
   const state = (r) => (!r.enter ? <Pill tone="warn">{tr('p_home_locked')}</Pill>
-    : r.running ? <Pill tone="ok">{tr('p_home_on')}</Pill> : <Pill>{tr('p_home_off')}</Pill>)
+    : r.empty ? <span className="sub">—</span>
+    : r.running ? <Pill tone="ok">{tr('p_home_on')}</Pill>
+    : r.resting ? <span title={tr('p_home_rest_hint')}><Pill>{tr('p_home_rest')}</Pill></span> : <Pill>{tr('p_home_off')}</Pill>)
   const swatch = (c) => <Tile small icon={iconFor ? iconFor(c.name, c.icon) : (c.icon || 'circle')} color={c.color} look={lookOf(c)} />
 
   // Group view lets you file cards without manage mode: move a row's card to
@@ -96,6 +99,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
   const [overRow, setOverRow] = useState(null)    // the row it would land in front of
   const [deleting, setDeleting] = useState(null)  // the group whose delete waits for a second press
   const nogrp = view === 'group' && !words.length && !edit ? ' nogrp' : ''
+  const canManage = isManager && !!onManageService       // each row ends with a way to its service's manage page
   const [moving, setMoving] = useState(null)      // { key, style }: the row whose menu is open, and where
   const menuAt = (el) => {
     // Fixed, so the table's own clipping cannot cut it; above the button near the bottom.
@@ -185,18 +189,24 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
   const table = (title, hint, list, key, g) => (
     <div key={key} {...zone(g)}>
     <Panel title={title} hint={hint} right={delBtn(g)} bare>
-      <Row className={`cols pl-hrow head${nogrp}`}>
+      <Row className={`cols pl-hrow head${nogrp}${canManage ? ' mgr' : ''}`}>
         <span>{tr('p_home_app')}</span><span>{tr('p_home_proj')}</span>
         <span>{tr('p_home_group')}</span><span>{tr('p_home_state')}</span><span />
       </Row>
       {list.map((r, i) => (
-        <Row key={r.key} className={`cols pl-hrow${nogrp}${edit ? ' drag' : ''}${words.length && i === at ? ' at' : ''}`} {...drag(r, g)}
+        <Row key={r.key} className={`cols pl-hrow${nogrp}${canManage ? ' mgr' : ''}${edit ? ' drag' : ''}${words.length && i === at ? ' at' : ''}`} {...drag(r, g)}
           style={overRow === r.key ? { boxShadow: 'inset 0 2px 0 var(--dock-info-text)' } : undefined}>
           <span className="app">{edit && <Icon name="drag-handle" size={14} color="var(--dock-text-secondary)" />}{swatch(r.svc)}{r.app}</span>
-          <span className="mono">{r.proj || '—'}{r.label && <span className="sub"> {r.label}</span>}</span>
+          <span className={r.empty ? 'sub' : 'mono'}>{r.empty ? tr('p_home_noproj') : r.proj || '—'}{r.label && <span className="sub"> {r.label}</span>}</span>
           {edit ? moveCell(r) : <span className="sub">{r.group || '—'}</span>}
           <span>{state(r)}</span>
-          <button type="button" onClick={() => open(r)}>{tr('p_home_open')}</button>
+          <span className="pl-hacts">
+            <button type="button" onClick={() => open(r)}>{tr('p_home_open')}</button>
+            {canManage && (
+              <button type="button" className="ico" title={tr('p_home_manage')} aria-label={`${r.app}: ${tr('p_home_manage')}`}
+                onClick={() => onManageService(r.svc.name)}><Icon name="wrench" size={14} /></button>
+            )}
+          </span>
         </Row>
       ))}
       {!list.length && <Row className="empty">{tr(grouped ? 'p_home_group_empty' : 'p_home_none')}</Row>}

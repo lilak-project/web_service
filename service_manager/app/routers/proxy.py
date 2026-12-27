@@ -41,7 +41,12 @@ def _block_if_mirror(request: Request, svc: str, proj: str = "") -> None:
         raise HTTPException(403, "이 서비스는 다른 서버(main)를 미러링 중이라 읽기 전용입니다.")
 
 
-def machine_caller(request, manifest: dict) -> bool:
+#: Services that give out tokens of their own, and check them: elog (API tokens, a DAQ on another
+#: host pushes with one) and mail (the inbound key).
+OWN_TOKENS = {"elog", "mail"}
+
+
+def machine_caller(request, manifest: dict, name: str = "") -> bool:
     """True when this is a service-to-service call the TARGET authenticates itself.
 
     A service on another host cannot hold a portal user's JWT, and the loopback
@@ -54,9 +59,10 @@ def machine_caller(request, manifest: dict) -> bool:
 
       • when an Authorization header was actually sent (a browser navigation
         carries the cookie instead and never takes this path), and
-      • to a service that declared `identity.accepts_portal_token`, i.e. one that
-        reads the Authorization header and decides for itself. A service that
-        does not authenticate at all keeps the portal as its only gate.
+      • to a service in OWN_TOKENS. Any other has no token to know the caller by, and
+        most let everybody read, trusting this door: a made-up bearer read the hv and
+        vacuum pages without a login (2026-12-26). Services on this host call each
+        other on loopback and never come this way.
 
     The portal is not vouching for the caller here; it is forwarding a credential
     that only the target can judge. What that widens is real and worth saying
@@ -65,6 +71,8 @@ def machine_caller(request, manifest: dict) -> bool:
     """
     identity = manifest.get("identity") or {}
     if not identity.get("accepts_portal_token", manifest.get("mode") == "managed"):
+        return False
+    if name not in OWN_TOKENS and manifest.get("kind") not in OWN_TOKENS:
         return False
     tok = security.bearer(request.headers.get("authorization"))
     # A PORTAL token that found no user here (expired, ended, or a delegated token
@@ -87,7 +95,7 @@ def _guard(request: Request, name: str) -> None:
     try:
         user = permissions.user_at_proxy(db, request)
         if not user:
-            if machine_caller(request, registry.read_manifest(name)):
+            if machine_caller(request, registry.read_manifest(name), name):
                 return                      # the service checks the bearer itself
             raise login_redirect_or_401(request)
         if not permissions.can_enter_project(db, user, name, ""):

@@ -6,6 +6,7 @@ import { useLang } from '../../context/LangContext'
 import { Panel, Field, FieldActions, Row, fieldInput, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
 import { LOGO_PATHS, LOGO_CENTER, LOGO_SPAN } from './lilakLogo'
+import CloseX from './CloseX'
 
 /**
  * IconLabView — the in-portal icon editor (opened from the "lilak icon" card).
@@ -241,9 +242,8 @@ export default function IconLabView() {
                     {p.fixed ? L(p.name_ko, p.name_en) : p.name}
                   </span>
                   {!p.fixed && (
-                    <button type="button" className="set-plain" onClick={() => deletePreset(p.id)} title={tr("p_delete_3")}
-                      style={{ position: 'absolute', top: -4, right: 2, width: 16, height: 16, lineHeight: '14px', borderRadius: 999,
-                        border: '1px solid var(--dock-border-default)', background: 'var(--dock-surface)', color: 'var(--dock-text-muted)', cursor: 'pointer', fontSize: 'var(--fs-tiny)', padding: 0 }}>×</button>
+                    <CloseX onClick={() => deletePreset(p.id)} title={tr("p_delete_3")}
+                      style={{ position: 'absolute', top: -8, right: -4, margin: 0, borderRadius: 999, background: 'var(--dock-surface)' }} />
                   )}
                 </span>
               ))}

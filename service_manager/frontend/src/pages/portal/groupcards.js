@@ -11,7 +11,30 @@ export const cardKey = (c) => (c.builtin ? '@' + c.builtin : c.project_card ? `$
 export const cardAt = (cards, sel) => (cards || []).find((c) => cardKey(c) === sel?.svc)
   || (cards || []).find((c) => c.name === sel?.svc && c.project_card === sel?.proj)
   || (() => { const c = (cards || []).find((x) => x.name === sel?.svc && x.project_card && x.multi_project)
-    return c ? { ...c, project_card: '', label: c.service_label || c.label } : undefined })()
+    return c ? { ...c, project_card: '', entry_project: '', split: true, label: c.service_label || c.label } : undefined })()   // each card opens its own project: not the service's entrance
+
+/** How many service pages stay alive, the one in the panel among them: a page is 100 MB or more. */
+export const FRAMES_ALIVE = 5
+const bare = (f) => f.split('#')[0]
+/** The account id a portal token is for, or '' (none, or not one of ours). Read, not checked: only to tell two apart. */
+export const accountOf = (tok) => {
+  try { return String(JSON.parse(atob(tok.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub ?? '') } catch { return '' }
+}
+/** The frame that shows `src`: a page still alive at that address, whatever record it was first opened on
+ *  (`#open=…`), else `src` itself. An address that asks for a record is always its own frame. */
+export const frameFor = (src, alive) => (src && !src.includes('#') && alive.find((f) => bare(f) === src)) || src
+/** The pages seen last after `shown` came up, newest first: only those that said they may be kept
+ *  (`keep`, lilak:keep), one per address, the longest unseen dropped. */
+export const framesSeen = (seen, shown, keep) =>
+  [shown, ...seen.filter((f) => keep[f] && bare(f) !== bare(shown))].slice(0, FRAMES_ALIVE)
+
+/** The width a frame is held at while the bars beside it travel (null: it follows the panel). Laid out
+ *  once on the way, not at every step: the wider of where it was and where it is going, cut by the panel. */
+export const heldWidth = (held, was, to, moving) => (moving ? Math.max(held ?? was, to) : null)
+/** The size each frame out of sight keeps: the panel's when it was hidden, so a hidden page is not laid
+ *  out again when a bar folds or the window changes. The one shown has none. */
+export const frozenSizes = (old, frames, shown, size) =>
+  Object.fromEntries(frames.filter((f) => f !== shown).map((f) => [f, old[f] || size]))
 
 /** The group tile's four places: the group's first four cards, null where it has none. */
 export const firstFour = (items) => [0, 1, 2, 3].map((i) => items[i] || null)
@@ -36,9 +59,11 @@ export const projectRowHidden = (c, p, cards) => {
   return pc ? !!pc.hidden : !!p.can_enter
 }
 
-/** A multi-project service with no project yet (rack services all come in one install, most
- *  unused on a given portal): the bar leaves its card out, even from a group, outside manage
- *  mode — manage mode and Services still show it, to make the first project from. */
+/** Home has a row per project, so a service with none had no row at all (webpages, just installed). A
+ *  manager, who can make its first, gets one for the service itself. `list`: its projects as read,
+ *  not there yet (or not readable) = nothing to say. */
+export const emptyOnHome = (c, list, isManager) => !!isManager && !!c.multi_project && !c.project_card && list?.length === 0
+
 /** The service list after a refresh failed (the portal restarting, a dropped request): the cards
  *  already shown stay — emptied, the bar showed only "@live" until the page was reloaded (atomx,
  *  2026-12-03). Nothing yet: an empty list, so the bar stops waiting. */
@@ -62,8 +87,18 @@ export const hiddenInLayout = (L, k, cHidden, byDefault) =>
  *  already chosen, else open, pin or not. */
 export const startFolded = ({ phone, chosen, pinned }) => (phone ? !!chosen : !pinned)
 
-export const noProjects = (c, isManager = false) => !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)
-  && !(isManager && c.mode === 'static')   // webpages is installed on its own, for its pages: a manager sees it empty, to add the first (atomx, 2026-12-22)
+/** The cards that are hidden with their group: in a hidden group and in no shown one. Dropping the
+ *  hidden groups alone left their cards filed nowhere, so No group showed them (atomx, 2026-12-24). */
+export const hiddenWithGroup = (groups) => {
+  const of = (h) => (groups || []).filter((g) => !!g.hidden === h).flatMap((g) => g.members || [])
+  const seen = new Set(of(false))
+  return new Set(of(true).filter((k) => !seen.has(k)))
+}
+
+/** A multi-project service with no project yet: the bar leaves its card out, even from a group,
+ *  outside manage mode — but not for a manager, who can make its first project: what is installed has
+ *  a way in (user, 2026-12-24; till then only webpages had). One not wanted there is hidden by hand. */
+export const noProjects = (c, isManager = false) => !isManager && !!c.multi_project && !c.project_card && !c.projects_count   // null: no projects folder yet (a fresh install)
 
 /** A card as a linked group's member: [service, project]. A project card is its project, a service
  *  card its main project ("" for a one-project service). null: a portal tool, or no project to name. */
@@ -116,5 +151,14 @@ export const chatKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftK
 export const shotKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyS'
 // ⌘I / Ctrl+I: the chat, straight into /issue (ㅑ on a Korean layout too).
 export const issueKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyI'
+
+/** The ⌥ (Alt) keys a rack service answers (lilak_rack racklist/altkeys.jsx), handed into the panel while the
+ *  focus is on the portal: by the key's place (on a Mac ⌥N types a letter of its own); Ctrl+Alt is AltGr and
+ *  types too; and never from a field being typed in. */
+const FRAME_ALT = new Set(['KeyN', 'KeyF', 'KeyA', 'KeyS', 'KeyW', 'KeyX', 'KeyR', 'KeyM', 'KeyG', 'KeyT', 'KeyJ', 'KeyK', 'KeyH', 'KeyL', 'Enter', 'Slash',
+  'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit8', 'Digit9', 'Digit0'])
+export const frameAltKey = (e) => e.altKey && !e.ctrlKey && !e.metaKey && FRAME_ALT.has(e.code)
+  && (!e.shiftKey || e.code === 'KeyG' || e.code === 'KeyW')
+  && !e.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')
 
 export const escPress = ({ cmd, chat, fly, managing }) => ({ closeChat: !!chat, closeFly: !!fly && !managing, enter: !cmd })

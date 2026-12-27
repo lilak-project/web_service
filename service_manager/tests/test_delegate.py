@@ -68,7 +68,7 @@ class Delegate(unittest.TestCase):
     def test_inbox_seed_delegates_to_every_rack_service_it_can_tag(self):
         import json
         seed = json.loads((Path(__file__).resolve().parents[2] / "lilak_rack/seed/inbox/service.json").read_text())
-        for svc in ("note", "activities", "jobboard", "project_manager", "reference_manager", "authors", "inventory", "parameters"):
+        for svc in ("note", "activities", "jobboard", "project_manager", "reference_manager", "authors", "inventory", "parameters", "paperwork"):
             self.assertIn(svc, seed["capabilities"]["delegates"])
 
     def test_an_expired_portal_token_is_not_a_machine_bearer(self):
@@ -76,9 +76,14 @@ class Delegate(unittest.TestCase):
         old = security.create_access_token(1, "admin", "manager", extra={"portal": True}, minutes=-5)
         self.assertIsNone(security.decode_access_token(old))
         mk = lambda t: type("Req", (), {"headers": {"authorization": f"Bearer {t}"}})  # noqa: E731
-        m = {"mode": "managed", "identity": {"accepts_portal_token": True}}
+        m = {"kind": "elog", "mode": "managed", "identity": {"accepts_portal_token": True}}
         self.assertFalse(machine_caller(mk(old), m))
         self.assertTrue(machine_caller(mk("some-device-key"), m))                # a service's own bearer still passes
+        self.assertTrue(machine_caller(mk("inbound-key"), {**m, "kind": "generic"}, "mail"))
+        # one that gives out no tokens is not reached with a made-up one, reads included
+        registry.write_manifest("hvx", {"kind": "monitor", "mode": "managed", "identity": {"accepts_portal_token": True}})
+        self.assertFalse(machine_caller(mk("made-up"), registry.read_manifest("hvx"), "hvx"))
+        self.assertEqual(c.get("/p/hvx/api/crates", headers={"Authorization": "Bearer made-up"}).status_code, 401)
 
     def test_a_service_reads_the_project_of_a_delegated_token(self):
         import importlib
@@ -119,7 +124,7 @@ class Delegate(unittest.TestCase):
 
         class Req:
             headers = {"authorization": f"Bearer {d}"}
-        self.assertFalse(machine_caller(Req, {"mode": "managed", "identity": {"accepts_portal_token": True}}))
+        self.assertFalse(machine_caller(Req, {"kind": "elog", "mode": "managed", "identity": {"accepts_portal_token": True}}))
 
 
 if __name__ == "__main__":

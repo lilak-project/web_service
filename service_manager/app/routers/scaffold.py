@@ -27,7 +27,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import config, models, registry
+from .. import config, models, ports, registry
 from ..db import SessionLocal
 from ..deps import require_portal_admin
 from .services import get_or_create_service
@@ -230,7 +230,7 @@ def scaffold_service(body: ScaffoldBody, _: models.User = Depends(require_portal
     with _lock:
         _jobs[job_id] = {"status": "queued", "log": [], "error": None, "name": name}
     threading.Thread(target=_run_job, args=(job_id, body), daemon=True).start()
-    return {"job_id": job_id, "name": name}
+    return {"job_id": job_id, "name": name, "ports": ports.ask(1, name)}      # short of ports: a request waits in the inbox
 
 
 @router.get("/api/admin/services/scaffold/{job_id}")

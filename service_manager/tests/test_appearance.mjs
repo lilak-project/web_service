@@ -10,3 +10,11 @@ assert.deepEqual(appearanceBody({ ...start, label: 'Dummy DAQ' }, { ...start, la
 assert.deepEqual(appearanceBody({ ...start, label: 'Dummy DAQ' }, { ...start, label: '' }), { label: '' })   // clearing on purpose still works
 assert.deepEqual(appearanceBody(start, start), {})
 console.log('appearance ok')
+
+// every × that is pressed is CloseX: none written as a letter, no small x icon in a button of its own
+import { readdirSync, readFileSync } from 'node:fs'
+const dir = new URL('../frontend/src/pages/portal/', import.meta.url)
+for (const f of readdirSync(dir).filter((x) => x.endsWith('.jsx') && x !== 'CloseX.jsx')) {
+  assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), />\s*(?:[×✕✖]|&times;|<Icon name="x"[^>]*\/>)\s*<\/(?:button|span)>/, f)
+}
+console.log('one × ok')

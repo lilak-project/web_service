@@ -13,7 +13,7 @@ import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
-from .. import held, models, permissions, registry, senders as reg
+from .. import held, idle, models, permissions, ports, registry, senders as reg
 from ..db import get_db
 from ..deps import require_portal_user
 
@@ -45,6 +45,8 @@ def sources(user: models.User = Depends(require_portal_user), db: Session = Depe
 #   email   an account's change of e-mail address (routers/accounts)        — a manager's
 #   sync    another server asking to link its services to this one (routers/sync, one per batch) — a manager's
 #   issues  another portal asking to send its issues through this one (routers/issues)          — a manager's
+#   idle    stopping the projects nobody uses, asked once before it ever does (app/idle.py)       — a manager's
+#   ports   the service port window, full or nearly: widened by a step (app/ports.py)            — a manager's
 #   sender  an MCP token asking to send candidates to the inbox (app/senders.py)                 — a manager's
 # A link request shows its pin: it is approved only when the asking side shows the same one.
 # Each is decided by the same function its own settings page calls; nothing is kept here.
@@ -104,6 +106,17 @@ def _waiting(user: models.User, db: Session) -> list[dict]:
                                 date=_day(r.get("at")), **{"from": r.get("by") or r["token"]},
                                 sections=[{"k": "makes", "title": r["token"], "text": "\n".join([
                                     "kinds: " + ", ".join(r["kinds"]), "reads: " + (r["reads_at"] or r["reads"])])}]))
+        if idle.waiting():
+            by = lambda how: sorted(k for k, v in idle.could.items() if v == how)      # noqa: E731
+            out.append(card(id=_pid("idle", "first"), kind="idle", title="", date="", **{"from": "portal"},
+                            sections=[{"k": "idle", "hours": idle.DEFAULT, "max": idle.MAX_HOURS,
+                                       "may": by("may"), "auto": by("auto"), "no": by("no")}]))
+        p = ports.waiting()
+        if p:
+            span = lambda end: f"{p['start']}–{end} ({end - p['start'] + 1})"      # noqa: E731
+            out.append(card(id=_pid("ports", str(p["start"]), str(p["end"]), str(p["to"])), kind="ports",
+                            title=f"{p['start']}–{p['end']} → {p['start']}–{p['to']}", date=_day(p["at"]), **{"from": p["who"] or "portal"},
+                            sections=[{"k": "change", "rows": [["ports", span(p["end"]), span(p["to"])]]}]))
     names = {u.id: u.username for u in db.query(models.User).all()}
     for r in services._to_resolve(db, user):
         where = r.service_name + (f"/{r.project}" if r.project else "")
@@ -167,6 +180,19 @@ def portal_decide(cid: str, body: dict = Body(...), user: models.User = Depends(
     elif kind == "issues":
         from . import issues
         issues.admin_decide(rest[0], issues.LinkDecide(action="approve" if yes else "reject"), user)
+    elif kind == "idle":
+        n = body.get("hours", idle.DEFAULT) if yes else 0
+        if type(n) is not int:
+            raise HTTPException(400, f"0–{idle.MAX_HOURS}")
+        try:
+            idle.set_hours(n)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+    elif kind == "ports":
+        try:
+            ports.decide(yes)
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
     elif kind == "sender":
         reg.decide(rest[0], yes)
         return {"ok": True}                      # reg.decide dropped the thread itself
@@ -208,6 +234,8 @@ def sender_of(c: dict) -> tuple:
         return "service", who
     if kind in ("access", "email"):
         return "account", who
+    if kind == "ports":
+        return "other", "portal"
     if kind in ("sync", "issues"):
         return "portal", who.split(" · pin ")[0]
     if who == "포털 정리":                       # tidy.py, on this portal's own clock

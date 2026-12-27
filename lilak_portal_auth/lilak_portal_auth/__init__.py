@@ -69,6 +69,14 @@ def decode_token(token: str) -> Optional[dict]:
         return None
 
 
+def _portals(token: Optional[str]) -> Optional[dict]:
+    """The claims of a token the PORTAL gave out. elog signed its own users' tokens with the same key
+    (until 2026-12): one of those names somebody else, and its role is not the portal's. A service run
+    on its own (no portal around) has no other kind to tell apart."""
+    claims = decode_token(token) if token else None
+    return claims if claims and (claims.get("portal") or not _PORTAL_PORT) else None
+
+
 def bearer_from_request(authorization: Optional[str], request: Request) -> Optional[str]:
     """The token from the Authorization header, or — for a top-level navigation that
     carries no header — the portal cookie the frontend set."""
@@ -160,12 +168,12 @@ def identity(request: Request, authorization: Optional[str] = Header(default=Non
     anything that reads or writes data depends on `signed_in` or `manager`.
     Freshened via /api/introspect so role/avatar track the portal live."""
     token = bearer_from_request(authorization, request)
-    payload = decode_token(token) if token else None
+    payload = _portals(token)
     if not payload:
         # A stale header beside a good cookie (a service page left open across a
         # new sign-in) is the cookie's session, not nobody's.
         token = request.cookies.get("lilak_portal_token")
-        payload = decode_token(token) if token else None
+        payload = _portals(token)
     # A delegated token (scope, from the portal's /api/delegate) is good only in the
     # service it names — not here when it was minted for another one.
     here, proj = os.environ.get("PORTAL_SERVICE"), os.environ.get("PORTAL_PROJECT")
@@ -205,6 +213,28 @@ def signed_in(me: dict = Depends(identity)) -> dict:
 
 def is_manager(me: dict) -> bool:
     return (me.get("role") or "").lower() in ("manager", "admin")
+
+
+def is_admin_here(me: dict) -> bool:
+    """A portal grant with "admin" ticked, the person's own or a group's, on this service or on
+    this project of it. Read-only on the portal's database; any failure means no."""
+    svc, proj = os.environ.get("PORTAL_SERVICE", ""), os.environ.get("PORTAL_PROJECT", "")
+    if not (svc and me.get("authenticated") and me.get("username")):
+        return False
+    try:
+        con = sqlite3.connect(f"file:{_portal_db_path()}?mode=ro", uri=True, timeout=2)
+        try:
+            return con.execute(
+                "WITH u AS (SELECT id FROM users WHERE username=:name AND is_active=1) "
+                "SELECT 1 FROM portal_permissions WHERE user_id IN u AND service_name=:svc "
+                "  AND project IN ('', :proj) AND is_admin=1 "
+                "UNION SELECT 1 FROM portal_group_permissions g JOIN portal_group_members m ON m.group_id=g.group_id "
+                "  WHERE m.user_id IN u AND g.service_name=:svc AND g.project IN ('', :proj) AND g.is_admin=1",
+                {"name": me["username"], "svc": svc, "proj": proj}).fetchone() is not None
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
 
 
 def manager(me: dict = Depends(signed_in)) -> dict:
@@ -353,5 +383,5 @@ def list_accounts() -> list[dict]:
 __all__ = [
     "SECRET_KEY", "ALGORITHM", "MANAGER_COLOR",
     "decode_token", "bearer_from_request", "introspect", "fresh_payload",
-    "identity", "list_accounts", "delegate", "reach", "reach_status", "reach_info", "require_reach",
+    "identity", "is_admin_here", "list_accounts", "delegate", "reach", "reach_status", "reach_info", "require_reach",
 ]

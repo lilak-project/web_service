@@ -179,7 +179,7 @@ def folders(data: Path, out: list):
             continue
         if dst.exists():
             bad.append(f"{dst} already exists")
-        bad += [f"still running: {f}" for f in [src / ".port", *src.glob("projects/*/.port")] if f.is_file() and listening(f.read_text().strip() or 0)]
+        bad += [f"still running: {f}" for f in [src / ".port", *src.glob("projects/*/.port"), *src.glob(".run/*/.port")] if f.is_file() and listening(f.read_text().strip() or 0)]
         gone = [src / f for f in (".port", ".pid") if (src / f).exists()]
         paused = [f for f in [*(src / n for n in SYNC), *sorted(src.glob("sync/*.json"))] if f.exists()]
         out.append(f"  data/{old} -> data/{new}" + (f"; drop {', '.join(f.name for f in gone)}" if gone else "")

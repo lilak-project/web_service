@@ -18,8 +18,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from . import config, registry
-from . import autostart
+from . import config, content, project_runtime, registry
+from . import autostart, idle
+from .adapters.base import NoFreePort
 from .routers import service_groups  # noqa: E402
 from .routers import accounts, agent, auth, captures, chat, dashboard, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, syncmap, system, webpages
 
@@ -96,6 +97,15 @@ async def _proxy_error_page(request: Request, exc: HTTPException):
   </p>
 </div></body></html>"""
     return HTMLResponse(body, status_code=exc.status_code)
+
+
+@app.exception_handler(NoFreePort)
+@app.exception_handler(content.Gone)
+async def _no_free_port(conn, exc: RuntimeError):
+    """No port to start a service on, or no content folder: said, with what happens next, instead of a bare 500."""
+    if conn.scope["type"] == "websocket":
+        return await conn.close(code=1013)        # try again later
+    return await _proxy_error_page(conn, HTTPException(503, str(exc)))
 
 
 # Order matters: auth + specific service routes, then lifecycle, then proxy.
@@ -196,7 +206,15 @@ async def _security_preflight():
             print(f"[mcp] token names → mcp-…: {moved}", flush=True)
     except Exception as e:                       # never blocks startup
         print(f"[mcp] rename tokens: {e}", flush=True)
+    try:                                         # the open content folder, and run files out of the content
+        content.link_all()
+        project_runtime.move_run_files()
+        if (why := content.fault()):
+            print(f"[content] {why}", flush=True)
+    except Exception as e:                       # never blocks startup
+        print(f"[content] {type(e).__name__}: {e}", flush=True)
     autostart.run()
+    idle.run()                                   # stops what nobody used for the set hours, once a manager said yes
 
     if warns:
         bar = "!" * 72

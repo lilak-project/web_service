@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { Button, Icon, tr } from 'lilak-ui'
 import Select from 'lilak-ui/components/Select.jsx'
+import { currentLang } from 'lilak-ui/i18n.jsx'
 import { launcher } from '../../api'
 import Captures from './Captures'
 import ExpandBox from './ExpandBox'
@@ -19,7 +20,7 @@ import { bundleCards, bundleTitle } from './inboxBundle'
  * first five; the account menu all of them.
  */
 const CHANGED = 'lilak:inbox-changed'
-const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('lilak_portal_token') || ''}` })
+const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('lilak_portal_token') || ''}`, 'X-Lang': currentLang() })
 // A source is a set's inbox project, or the portal itself (`portal`: path approvals, access
 // requests, address changes — app/routers/inbox.py answers the same three calls).
 const pp = (src, path, opts = {}) => fetch(src.portal ? `/api/inbox/portal/${path}` : `/pp/${src.svc}/${src.proj}/api/${path}`, {
@@ -32,8 +33,8 @@ const pp = (src, path, opts = {}) => fetch(src.portal ? `/api/inbox/portal/${pat
 // What an approval made, opened where it is: the record in its service's frame (the sidebar's
 // `lilak:open`, the same a link inside a service sends).
 const openMade = (m) => window.postMessage({ type: 'lilak:open', svc: m.svc, proj: m.proj, id: String(m.id) }, window.location.origin)
-const KIND = { activity: 'calendar', note: 'notebook', job: 'play', note_delete: 'trash', record_delete: 'trash', file_delete: 'trash', tags: 'tag', todo_done: 'check',
-  path: 'folder', access: 'key', email: 'user', sync: 'link', issues: 'link', sender: 'robot' }
+const KIND = { activity: 'calendar', note: 'notebook', job: 'play', note_delete: 'trash', record_delete: 'trash', file_delete: 'trash', tags: 'tag', purchase: 'file', todo_done: 'check',
+  path: 'folder', access: 'key', email: 'user', sync: 'link', issues: 'link', sender: 'robot', ports: 'gear', idle: 'gear', gcal: 'calendar' }
 
 /** Every waiting candidate of the caller's inboxes (and, with `withDone`, what was decided,
  *  the latest first); read again every 15 s, when the page or its window comes back, and when a
@@ -78,7 +79,8 @@ export function useInbox(withDone = false) {
 const TEXT = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflow: 'auto' }
 const MONO = { ...TEXT, fontFamily: 'var(--font-mono)' }
 const DIM = { color: 'var(--dock-text-secondary)' }
-function Sections({ list, off, onPick }) {
+function Sections({ list, off, onPick, more, onMore, hours, onHours }) {
+  const id = useId()
   return (
     <div className="set-card">
       {list.map((s, i) => (
@@ -87,14 +89,34 @@ function Sections({ list, off, onPick }) {
             // Where it would go, one line each; a waiting one's can be left out (unticked).
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               {s.rows.map((r) => (
-                <label key={r.i} style={{ display: 'flex', gap: 8, alignItems: 'baseline', cursor: s.pick ? 'pointer' : 'default' }}>
-                  {s.pick && <input type="checkbox" checked={!off?.has(r.i)} onChange={() => onPick?.(r.i)} />}
-                  <span>{r.title}</span>
-                  <span style={DIM}>{r.where}</span>
-                  <span style={{ background: 'var(--dock-info-bg)', color: 'var(--dock-info-text)', padding: '0 4px' }}>
-                    {r.add.map((a) => `#${a}`).join(' ')}</span>
-                </label>
+                <div key={r.i} style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+                  {s.pick && <input id={`${id}-${r.i}`} type="checkbox" checked={!off?.has(r.i)} onChange={() => onPick?.(r.i)} style={{ flex: 'none' }} />}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 8px', alignItems: 'center', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                    <label htmlFor={`${id}-${r.i}`} style={{ minWidth: 0, cursor: s.pick ? 'pointer' : 'default' }}>{r.title}</label>
+                    <span style={DIM}>{r.where}</span>
+                    <span style={{ background: 'var(--dock-info-bg)', color: 'var(--dock-info-text)', padding: '0 4px' }}>
+                      {[...r.add, ...(r.more || [])].map((a) => `#${a}`).join(' ')}</span>
+                    {/* More tags of the person's own for this one, put on with those proposed; its sender reads them back.
+                        (No `more` in the row: an inbox from before this, which would drop them.) */}
+                    {s.pick && r.more && <input value={more?.[r.i] || ''} disabled={off?.has(r.i)} onChange={(e) => onMore?.(r.i, e.target.value)}
+                      placeholder={tr('p_ib_tag_more')} aria-label={`${tr('p_ib_tag_more')}: ${r.title}`} style={{ flex: '1 1 110px', maxWidth: 260, minWidth: 0, boxSizing: 'border-box' }} />}
+                  </div>
+                </div>
               ))}
+            </div>
+          ) : s.k === 'idle' ? (
+            // Asked once, before the portal ever stops a project nobody uses: after how long, and which ones.
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div>{tr('p_ib_idle_what')}</div>
+              <label style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <input type="number" min={0} max={s.max} value={hours ?? s.hours} onChange={(e) => onHours(e.target.value)}
+                  aria-label={tr('p_idle_after')} style={{ width: 80 }} />
+                <span style={DIM}>{tr('p_idle_unit', (hours ?? s.hours) === '' ? null : Number(hours ?? s.hours), s.hours)}</span>
+              </label>
+              {['may', 'auto', 'no'].map((g) => s[g].length > 0 && (
+                <div key={g}><div style={DIM}>{tr(`p_ib_idle_${g}`)}</div><div style={MONO}>{s[g].join(', ')}</div></div>
+              ))}
+              <div style={DIM}>{tr('p_ib_idle_where')}</div>
             </div>
           ) : s.k === 'change' ? (
             <div>
@@ -340,6 +362,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
     if (s.has(i)) s.delete(i); else s.add(i)
     return { ...m, [k]: s }
   })
+  const [more, setMore] = useState({})                    // per candidate: { item: the tags typed beside it }
+  const [hours, setHours] = useState(undefined)           // the idle card's hours, when changed on it
   const [titling, setTitling] = useState(null)           // { k, v }: naming an untitled note instead of binning it
   const [holding, setHolding] = useState(null)           // { k, v }: the opinion a hold is given with
   // One more line on a candidate's thread, its state as it was.
@@ -361,16 +385,21 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
     } catch (e) { notify(String(e.message || e), 'bad') }
     setBusy(null)
   }
+  const titleOf = (c) => (c.kind === 'idle' ? tr('p_idle') : c.title || c.subject || '')
   const decide = async (c, action, extra = {}) => {
     setBusy(keyOf(c))
     try {
       const pick = pickOf(keyOf(c))
-      await pp(c.src, `inbox/${encodeURIComponent(c.id)}/decide`, { method: 'POST', body: JSON.stringify({ action, ...(pick ? { pick } : {}), ...extra }) })
-      notify(tr('p_ib_done', c.title || c.subject || ''), 'ok')
+      await pp(c.src, `inbox/${encodeURIComponent(c.id)}/decide`, { method: 'POST', body: JSON.stringify({ action, ...(pick ? { pick } : {}), ...(more[keyOf(c)] ? { more: more[keyOf(c)] } : {}), ...extra }) })
+      notify(tr('p_ib_done', titleOf(c)), 'ok')
       setOpen((o) => { const n = new Set(o); n.delete(keyOf(c)); return n })
+      setDetail((m) => { const n = { ...m }; delete n[keyOf(c)]; return n })     // opened again, it is the decided one
       window.dispatchEvent(new Event(CHANGED))
       if (c.src.portal) window.dispatchEvent(new Event('portal:requests'))     // the menu's own counts follow
-    } catch (e) { notify(String(e.message || e), 'bad') }
+    } catch (e) {
+      notify(String(e.message || e), 'bad')
+      if (c.does) window.dispatchEvent(new Event(CHANGED))                     // another plan by now: show that one
+    }
     setBusy(null)
   }
 
@@ -443,7 +472,7 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
         padding="6px 13px" titleWeight="var(--rack-weight)"
         icon={<Icon name={icon} size={18} color="var(--dock-text-secondary)" />}
         // One line, as every RACK row: a long name (a job's parameters) is cut, whole on hover.
-        oneLine title={c.title || c.subject || '—'}
+        oneLine title={titleOf(c) || '—'}
         badges={<span style={{ display: 'inline-flex', gap: 8, minWidth: 0 }}>
           {c.status !== 'waiting' && <Pill tone={STATUS[c.status]} title={tr(`p_ib_st_${c.status}`)}>{tr(`p_ib_st_${c.status}`)}</Pill>}
           <Pill title={tr(`p_ib_k_${c.kind}`)}>{tr(`p_ib_k_${c.kind}`)}</Pill>
@@ -484,8 +513,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
                 onClick={() => { decide(c, 'hold', { text: holding.v.trim() }); setHolding(null) }}>{tr('p_ib_a_hold_save')}</Button>
               <Button variant="secondary" onClick={() => setHolding(null)}>{tr('p_cancel')}</Button>
             </>)}
-            {titling?.k !== k && holding?.k !== k && go && <Button variant="primary" disabled={!!c.blocked || busy === k} title={c.blocked || undefined}
-              onClick={() => decide(c, go)}>{tr(`p_ib_a_${go}`)}</Button>}
+            {titling?.k !== k && holding?.k !== k && go && <Button variant={c.does?.delete ? 'danger' : 'primary'} disabled={!!c.blocked || busy === k} title={c.blocked || undefined}
+              onClick={() => decide(c, go, c.kind === 'idle' && hours !== undefined ? { hours: hours === '' ? null : Number(hours) } : {})}>{c.does ? tr('p_ib_a_does', c.does) : tr(`p_ib_a_${go}`)}</Button>}
             {/* A sender that reads no answer: a hold's opinion would reach nobody, so it is not offered. */}
             {titling?.k !== k && holding?.k !== k && c.actions.includes('hold') && senderOf(c)?.reads !== 'never' && <Button variant="secondary" disabled={busy === k}
               onClick={() => setHolding({ k, v: '' })}>{tr('p_ib_a_hold')}</Button>}
@@ -497,10 +526,12 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
           </span>
         )}>
         {stillOpen(c) && <Dest c={c} busy={busy === k} onMove={(proj) => move(c, proj)} />}
-        {((c.comments || []).length > 0 || stillOpen(c)) && (
+        {/* A waiting Google sync (does) is activities' own, not a candidate kept here: nothing to comment on. */}
+        {!c.does && ((c.comments || []).length > 0 || stillOpen(c)) && (
           <Thread list={c.comments || []} busy={busy === k} onSay={stillOpen(c) ? (text) => comment(c, text) : undefined} />
         )}
-        {detail[k] ? <Sections list={detail[k]} off={off[k]} onPick={flip(k)} /> : <Row className="empty">{tr('p_ib_loading')}</Row>}
+        {detail[k] ? <Sections list={detail[k]} off={off[k]} onPick={flip(k)} hours={hours} onHours={setHours}
+          more={more[k]} onMore={(i, v) => setMore((m) => ({ ...m, [k]: { ...m[k], [i]: v } }))} /> : <Row className="empty">{tr('p_ib_loading')}</Row>}
       </ExpandBox>
     )
   }

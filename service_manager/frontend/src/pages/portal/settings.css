@@ -340,15 +340,6 @@
    whole content is one glyph has to say it is centred. */
 :is(.set-panel, .set-card, .set-row) button { text-align: center; }
 
-/* The ✕ that removes a chip is part of the chip, not a button on the page: it
-   takes no outline of its own. */
-:is(.pl-setpage, .pl-mgpage, .svc-mg) .set-x {
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 0; background: none; padding: 0; margin-left: 4px;
-  width: 16px; height: 16px; flex-shrink: 0;
-  font: inherit; line-height: 1; color: var(--dock-danger-text); cursor: pointer;
-}
-
 /* The manage panels are settings pages by another name: same ground, same
    panels, same rows. This is only the stack. */
 .svc-mg { display: flex; flex-direction: column; }
@@ -477,6 +468,12 @@
    not fit beside the name they drop under it; a line that does not fit carries on below,
    always from the left, the buttons keeping their width. */
 .set-row.pl-projrow { flex-wrap: wrap; row-gap: 8px; }
+.pl-projname { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.pl-projname .id { display: block; font-size: var(--fs-small, 12px); color: var(--dock-text-secondary); }
+.pl-projname .id b { color: var(--dock-success-text); }
+.pl-made { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 8px 16px 12px; font-size: var(--fs-medium, 14px); color: var(--dock-text-secondary); }
+.pl-made.ok { color: var(--dock-success-text); font-weight: 600; }
+.pl-made.bad { color: var(--dock-danger-text); font-weight: 600; }
 .pl-projbtns { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .pl-projline { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -490,7 +487,9 @@
   0%, 40% { background: var(--dock-info-bg); box-shadow: inset 0 0 0 2px var(--dock-info-text); }
   100% { box-shadow: inset 0 0 0 2px transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .set-flash > .set-bar { animation: none; } }
+/* A project just made: its row does too. */
+.pl-projrow.made { animation: set-flash 2.4s ease-out; }
+@media (prefers-reduced-motion: reduce) { .set-flash > .set-bar, .pl-projrow.made { animation: none; } }
 
 /* A one-line row's badges (ExpandBox oneLine) give way before its title: each pill shrinks, cut with … */
 .xb-badges .set-pill { display: block; flex: 0 1 auto; min-width: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

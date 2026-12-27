@@ -714,7 +714,7 @@ def _two_way_project(job_id: str, base: str, token: str, svc: str, proj: str, fr
                 pr.project_manifest(svc, proj, skip=sync_merge.local_only)["files"].items()}
     except FileNotFoundError:
         mine = {}
-    bdir = registry.service_dir(svc) / ".sync-base" / proj
+    bdir = pr._sync_base(svc, proj)
     try:
         agreed = _json.loads((bdir / "manifest.json").read_text(encoding="utf-8"))
     except Exception:                            # noqa: BLE001 — first round
@@ -1662,8 +1662,8 @@ def split_link(svc: str, _: models.User = Depends(require_portal_admin)):
     bdir = _split_dir(svc, stamp)
     bdir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(sync.path(svc), bdir / "sync.json")
-    if (registry.service_dir(svc) / "sync").is_dir():
-        shutil.copytree(registry.service_dir(svc) / "sync", bdir / "sync")
+    if (sync.path(svc).parent / "sync").is_dir():
+        shutil.copytree(sync.path(svc).parent / "sync", bdir / "sync")
     for n in names:
         if not pr.project_dir(svc, n).is_dir():
             pr.create_project(svc, n)

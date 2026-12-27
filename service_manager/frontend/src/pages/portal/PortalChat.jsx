@@ -4,6 +4,8 @@ import { launcher, errText } from '../../api'
 import { KIND as ISSUE, openIssue } from './FeedbackView'
 import { CMDS, OPTS, REF_RE, cmdOf, dueMark, parseReport, vimMessage } from './chatcmd'
 import { useBlobs, CAPTURES_CHANGED } from './Captures'
+import ToolButton from './ToolButton'
+import CloseX from './CloseX'
 import './chat.css'
 
 // An author's colour: their account icon's (a manager's is black).
@@ -103,8 +105,7 @@ export function Lightbox({ src, name, onClose, onSave }) {
       onClick={onClose}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }}>
       <img src={src} alt={name} />
-      {onSave && <button type="button" className="pc-lb-save" onClick={(e) => { e.stopPropagation(); onSave() }}>
-        <Icon name="download" size={12} /> {tr('pc_img_save')}</button>}
+      {onSave && <ToolButton label={tr('pc_img_save')} done="p_tool_saved" act={onSave} />}
     </div>
   )
 }
@@ -125,7 +126,8 @@ export function Att({ a, room }) {
       const u = URL.createObjectURL(r.data)
       const el = document.createElement('a'); el.href = u; el.download = a.name; el.click()
       setTimeout(() => URL.revokeObjectURL(u), 5000)
-    } catch { /* gone */ }
+      return true
+    } catch { return false }                                  // gone: the button says so
   }
   // A picture that arrives later makes its line taller: let the list re-fit (see fit()).
   // A click shows it large (a lightbox) instead of saving it; saving is the button there.
@@ -869,12 +871,12 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
               <span key={a.id} className="pc-attchip" title={a.name}>
                 {a.url ? <img src={a.url} alt={a.name} onClick={() => setBigAtt(a)} /> : <Icon name="file" size={14} />}
                 <span className="pc-attname">{a.name}</span>
-                <button type="button" onClick={() => dropAtt(a)} title={tr('pc_att_remove')} aria-label={tr('pc_att_remove')}><Icon name="x" size={10} /></button>
+                <CloseX onClick={() => dropAtt(a)} title={tr('pc_att_remove')} />
               </span>
             ))}
           </div>
         )}
-        {reply && <div className="pc-quote">{tr('pc_replying', reply.author_name)}: {reply.body.slice(0, 80)} <button type="button" onClick={() => setReply(null)}><Icon name="x" size={10} /></button></div>}
+        {reply && <div className="pc-quote">{tr('pc_replying', reply.author_name)}: {reply.body.slice(0, 80)} <CloseX onClick={() => setReply(null)} title={tr('p_cancel')} /></div>}
         {/* Like Spotlight: one long writing bar, and beside it, apart, tiles as tall as it — room, attach,
             settings, grip. No send button: Enter sends, Shift+Enter starts a new line. */}
         <div className="pc-compose">
@@ -884,7 +886,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
               seed={user?.username} size={28} /></span>
             {tag && (
               <span className="pc-cmdtag" title={tr('pc_cmd_d_' + tag)}>/{tag}
-                <button type="button" onClick={() => { setTag(''); setText(''); inputRef.current?.focus() }} title="Esc"><Icon name="x" size={9} /></button>
+                <CloseX onClick={() => { setTag(''); setText(''); inputRef.current?.focus() }} title="Esc" />
               </span>
             )}
             <textarea ref={inputRef} rows={1} value={text} onChange={onText} aria-label={tr('pc_input')}

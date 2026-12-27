@@ -9,6 +9,7 @@ import { openSyncMenu } from './SyncAll'
 import AdminEditor from './AdminEditor'
 import ProjectFiles from './ProjectFiles'
 import McpLine from './McpLine'
+import { portsSay } from './ports'
 import { downloadFrom } from './download'
 import { dropped, nameOf, upload } from './webpagesUpload'
 
@@ -21,7 +22,7 @@ import { dropped, nameOf, upload } from './webpagesUpload'
  * Managers also get: create a project, drag-and-drop (or pick) a .zip to import,
  * and export each project. Deletion lives in the admin Services screen.
  */
-export default function ServiceProjects({ service, canManage, manage = false, onChanged, onEnter, onSettings, only }) {
+export default function ServiceProjects({ service, canManage, manage = false, onChanged, onEnter, onSettings, only, markOf }) {
   const { t } = useLang()
   const [adminOf, setAdminOf] = useState('')     // the project whose admins are open
   // Every button has a slot of fixed width, and a missing one leaves its slot empty:
@@ -37,16 +38,27 @@ export default function ServiceProjects({ service, canManage, manage = false, on
   const [swap, setSwap] = useState(null)          // { name, list }: a page's new copy, asked once more
   const swapRef = useRef(null)
   const swapFor = useRef('')
+  // What came of the last create / import / drop, said where it was made: { state: 'busy' | 'ok' | 'bad', text, name }.
+  // The page's message bar is at its foot, where nobody looked for it (2026-12-24).
+  const [made, setMade] = useState(null)
+  const madeRow = useRef(null)
+  const isMade = (p) => made?.state === 'ok' && made.name === p.name
+  const began = (text) => setMade({ state: 'busy', text })
+  const failed = (e, fallback) => { const text = typeof e === 'string' ? e : errText(e, fallback); setMade({ state: 'bad', text }); setErr(text) }
+  const done = async (name, text) => { await load(); setMade({ state: 'ok', text, name }); onChanged?.() }
+  useEffect(() => { if (made?.name) madeRow.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [made?.name, made?.state])
   async function putPage(name, list, replace) {
-    if (!name || !list.length) return
-    setBusy(replace ? name : 'import'); setErr('')
+    if (!list.length) { failed(t('p_wp_nothing')); return }
+    if (!name) { failed(t('p_wp_need_name')); return }
+    setBusy(replace ? name : 'import'); began(t('p_proj_making', name, list.length))
     try {
       const { data } = await upload(svc, name, list, replace)
-      notify(t(data.replaced ? 'p_wp_replaced' : 'p_wp_added', name, data.files), 'ok')
-      setNewName(''); setSwap(null); await load(); onChanged?.()
+      setNewName(''); setSwap(null)
+      const text = t(data.replaced ? 'p_wp_replaced' : 'p_wp_added', name, data.files)
+      await done(name, text); notify(text, 'ok')
     } catch (e) {
-      if (e?.response?.status === 409) setSwap({ name, list })     // that name is taken: replace it?
-      else setErr(errText(e, t('portal_proj_import_fail')))
+      if (e?.response?.status === 409) { setSwap({ name, list }); setMade({ state: 'bad', text: t('p_wp_taken', name), name }) }     // replace it? asked under its row
+      else failed(e, t('portal_proj_import_fail'))
     } finally { setBusy('') }
   }
   const rowDrop = (p) => (isStatic && p.can_manage ? {
@@ -184,19 +196,27 @@ export default function ServiceProjects({ service, canManage, manage = false, on
   async function create() {
     const name = newName.trim()
     if (!name) return
-    setBusy('+'); setErr('')
-    try { await launcher.post(`/services/${svc}/projects`, { name }); setNewName(''); await load() }
-    catch (e) { setErr(e?.response?.data?.detail || t('portal_proj_create_fail')) }
+    setBusy('+'); began(t('p_proj_making', name))
+    try {
+      const r = await launcher.post(`/services/${svc}/projects`, { name })
+      const short = portsSay(r.data.ports)
+      if (short) notify(short, 'warn')
+      setNewName(''); await done(r.data.name || name, t('p_proj_made', r.data.name || name))
+    }
+    catch (e) { failed(e, t('portal_proj_create_fail')) }
     finally { setBusy('') }
   }
   async function importFile(file, name) {
     if (!file) return
-    setBusy('import'); setErr('')
+    setBusy('import'); began(t('p_proj_making', file.name))
     const fd = new FormData()
     fd.append('file', file)
     if ((name || newName).trim()) fd.append('name', (name || newName).trim())
-    try { await launcher.post(`/services/${svc}/projects/import`, fd, { headers: { 'Content-Type': 'multipart/form-data' } }); setNewName(''); await load() }
-    catch (e) { setErr(e?.response?.data?.detail || t('portal_proj_import_fail')) }
+    try {
+      const { data } = await launcher.post(`/services/${svc}/projects/import`, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
+      setNewName(''); await done(data.name, t('p_proj_made', data.name))
+    }
+    catch (e) { failed(e, t('portal_proj_import_fail')) }
     finally { setBusy('') }
   }
 
@@ -208,6 +228,7 @@ export default function ServiceProjects({ service, canManage, manage = false, on
       if (isStatic) { const list = await dropped(e.dataTransfer); putPage(newName.trim() || nameOf(list), list, false); return }
       const f = [...(e.dataTransfer?.files || [])].find((x) => x.name.endsWith('.zip'))
       if (f) importFile(f)   // the server names it (strips export's `<svc>-` prefix)
+      else failed(t('p_proj_need_zip'))
     },
   } : {}
 
@@ -215,22 +236,31 @@ export default function ServiceProjects({ service, canManage, manage = false, on
     <div {...dropProps} className={`svc-mg${drag ? ' dropping' : ''}`}>
       {/* `only`: a project card's settings show that one project (its service's card shows them all). */}
       <Panel bare title={t('portal_proj_title')} hint={only ? undefined : projects ? String(projects.length) : '…'}>
-        {canManage && manage && <Row className="empty">{t('portal_entry_hint')}</Row>}
+        {canManage && manage && !service.split && <Row className="empty">{t('portal_entry_hint')}</Row>}
         {projects === null && <Row className="empty">…</Row>}
         {projects?.length === 0 && <Row className="empty">{t('portal_proj_empty')}</Row>}
-        {(projects || []).filter((p) => !only || p.name === only).map((p) => {
+        {(projects || []).filter((p) => !only || [only, made?.name, swap?.name].includes(p.name)).map((p) => {
           const viewOnly = p.view_only && !p.can_enter
           return (
             <Fragment key={p.name}>
             {/* The project the service's card opens straight into stands out. */}
-            <Row className={`pl-projrow${entry === p.name ? ' entry' : ''}`} {...rowDrop(p)}>
-              <span className="mono">{p.label || p.name}</span>
+            <Row className={`pl-projrow${entry === p.name ? ' entry' : ''}${isMade(p) ? ' made' : ''}`} {...rowDrop(p)}>
+              {/* Its mark, and its id beside a name of its own: two projects may carry the same name. */}
+              <span className="pl-projname" ref={made?.name === p.name ? madeRow : undefined}>
+                {markOf?.(p)}
+                <span>
+                  <span className="mono">{p.label || p.name}</span>
+                  {(isMade(p) || (p.label && p.label !== p.name)) && (
+                    <span className="id">{p.label && p.label !== p.name ? p.name : ''}{isMade(p) && <b> {t('p_proj_new')}</b>}</span>
+                  )}
+                </span>
+              </span>
               {rep === p.name && <span title={t('portal_rep_hint')}><Pill tone="ok">{t('portal_rep')}</Pill></span>}
               {viewOnly ? <Pill>{t('portal_proj_view_only')}</Pill>
                 : isStatic ? null
                 : p.can_enter ? (p.running
                     ? <Pill tone="ok">{t('projects_running', p.port)}</Pill>
-                    : <Pill>{t('projects_stopped')}</Pill>)
+                    : <Pill>{t(p.resting ? 'p_home_rest' : 'projects_stopped')}</Pill>)
                   : null}
               <span className="sp" />
               {/* Two lines of equal buttons, filled from the left: the first runs the project,
@@ -258,7 +288,7 @@ export default function ServiceProjects({ service, canManage, manage = false, on
                 {manage && !isStatic && (p.can_enter && p.running
                   ? <Button variant="warning" disabled={busy === p.name} style={slot(W.btn)} onClick={() => stop(p.name)}>{t('projects_stop')}</Button>
                   : gap(W.btn))}
-                {canManage && manage && (
+                {canManage && manage && !service.split && (   /* split: each project has a card that opens it */
                   <Button variant="secondary" disabled={busy === p.name} style={slot(W.btn)}
                     title={t('portal_entry_hint')} onClick={() => setEntryProject(p.name)}>
                     {entry === p.name ? t('p_entry_clear_short') : t('portal_entry_set')}
@@ -374,6 +404,11 @@ export default function ServiceProjects({ service, canManage, manage = false, on
               </>
             )}
           </FieldActions>
+          {made && (
+            <div className={`pl-made ${made.state}`} role="status">
+              <Icon name={made.state === 'ok' ? 'check' : made.state === 'bad' ? 'warning' : 'refresh'} size={14} /> {made.text}
+            </div>
+          )}
         </Panel>
       )}
       {/* A page's new copy, picked: asked once more under its row. */}

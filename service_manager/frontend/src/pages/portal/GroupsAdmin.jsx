@@ -8,6 +8,7 @@ import GroupMark from './GroupMark'
 import ExpandBox from './ExpandBox'
 import { Field, FieldActions, Panel, Row, fieldGrid, fieldInput, fieldMuted, fieldChip, FIELD_TEXT, FIELD_CARD_CLASS } from './Field'
 import { notify } from './settingsMsg'
+import CloseX from './CloseX'
 
 const rnd = (a) => a[Math.floor(Math.random() * a.length)]
 
@@ -171,7 +172,7 @@ export default function GroupsAdmin({ users, services, onChanged }) {
                       : g.permissions.map((p, i) => (
                         <span key={i} style={{ ...fieldChip, fontFamily: 'var(--font-mono)' }}>{p.service}{p.project ? '/' + p.project : ' (' + tr("p_all") + ')'}
                           {p.admin && <span style={{ color: 'var(--dock-warning-text, #b45309)' }} title={tr("p_every_member_administers_this_scope")}>· admin</span>}
-                          <button type="button" className="set-plain set-x" onClick={() => revokePerm(g.id, p)} title={tr("p_revoke")}>✕</button>
+                          <CloseX onClick={() => revokePerm(g.id, p)} title={tr("p_revoke")} />
                         </span>))}
                   </Field>
                   <FieldActions>

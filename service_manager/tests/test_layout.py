@@ -53,6 +53,16 @@ class Layout(unittest.TestCase):
         self.assertEqual(c.put("/api/account/prefs", headers=self.h, json={"zones": [{"zone": "UTC", "name": ""}]}).status_code, 400)
         self.assertNotIn("zones", c.put("/api/account/prefs", headers=self.h, json={"zones": []}).json()["prefs"])
 
+    def test_which_author_is_me(self):
+        put = lambda me: c.put("/api/account/prefs", headers=self.h, json={"me": me})  # noqa: E731
+        me = {"proj": "authors", "id": "a1", "names": ["J. Kim", "김"], "emails": ["k@x.org"]}
+        self.assertEqual(put({**me, "extra": 1}).json()["prefs"]["me"], me)        # these four only
+        for bad in ({**me, "id": ""}, {"proj": "authors"}, {**me, "id": 3}, {**me, "id": "x" * 101}, {**me, "names": "J"},
+                    {**me, "names": ["x"] * 21}, {**me, "emails": ["x" * 201]}, {**me, "emails": [1]}, {}):
+            self.assertEqual(put(bad).status_code, 400, bad)
+        self.assertEqual(c.get("/api/account/prefs", headers=self.h).json()["prefs"]["me"], me)
+        self.assertNotIn("me", put(None).json()["prefs"])
+
     def test_too_big_refused(self):
         r = c.put("/api/account/prefs", headers=self.h, json={"layout": {"order": [f"k{i}" for i in range(3000)]}})
         self.assertEqual(r.status_code, 400)

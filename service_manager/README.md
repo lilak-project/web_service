@@ -21,6 +21,10 @@ Override with env: `PORTAL_PORT`, `PORTAL_DATA_ROOT`, `PORTAL_PYTHON`,
 `PORTAL_SECRET_KEY` (falls back to `ELOG_SECRET_KEY` — **must match** a managed
 service's secret for token trust).
 
+The service port window can also be saved (Settings → System, or a request the portal puts in
+the inbox when ports run short, `app/ports.py`). The saved one wins over `SERVICE_PORT_START/END`
+until those are changed; then the environment wins again.
+
 **Data lives OUTSIDE the repo** — default `PORTAL_DATA_ROOT` is the sibling
 `../data` (i.e. `web_service/data/`), so code and data stay separate. The single
 backup/move unit is that whole folder (`_portal/portal.db` = accounts + registry;

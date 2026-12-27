@@ -22,9 +22,11 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
-import { setMember, cardKey, cardAt, chatKey, shotKey, issueKey, escPress, firstFour, holdsSel, staysOpen, noProjects, startFolded, markIcon, PEEK_MS, readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from './groupcards'
+import { accountOf, frameFor, framesSeen, frozenSizes, heldWidth, setMember, cardKey, cardAt, chatKey, shotKey, issueKey, escPress, firstFour, holdsSel, staysOpen, frameAltKey, noProjects, hiddenWithGroup, startFolded, markIcon, PEEK_MS, readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from './groupcards'
 import { captureShot } from './captureShot'
 import { ShotView, CAPTURES_CHANGED, openCapture } from './Captures'
+import CloseX from './CloseX'
+import { moreIcons } from 'lilak-ui'
 import './sidebar.css'
 
 /** The card a selection is on. A service split into project cards has none of its
@@ -135,9 +137,38 @@ function RunDot({ on }) {
   )
 }
 
-/** Whether a framed page is the one in sight (`lilak:shown`). */
+/** Whether a framed page is the one in sight (`lilak:shown`). A page kept behind another also reads as hidden the
+ *  way a page always does (document.hidden, visibilitychange), so what it polls can rest and what is typed is saved. */
+const unseen = new WeakSet()          // the documents that were told they are out of sight
+const renewed = new WeakSet()         // the frames `freshen` is loading again
+const busyWins = new WeakSet()        // the pages that said they are busy (`lilak:busy`): never loaded again under it
+/** A page the person loaded again (⌘R), not one its own link led to. */
+const isReload = (frame) => {
+  try { return frame.contentWindow.performance.getEntriesByType('navigation')[0]?.type === 'reload' } catch { return false }
+}
+moreIcons()          // the services' own icons are mostly in the later file: asked for with the page, not when the first card is drawn
 function tellShown(frame, on) {
+  try {
+    const d = frame.contentDocument
+    if (d && on === unseen.has(d)) {
+      if (on) { unseen.delete(d); delete d.hidden; delete d.visibilityState; freshen(frame) }
+      else {
+        unseen.add(d)
+        Object.defineProperty(d, 'hidden', { configurable: true, get: () => true })
+        Object.defineProperty(d, 'visibilityState', { configurable: true, get: () => 'hidden' })
+      }
+      d.dispatchEvent(new Event('visibilitychange'))
+    }
+  } catch { /* external */ }
   try { frame.contentWindow?.postMessage({ type: 'lilak:shown', on }, window.location.origin) } catch { /* gone */ }
+}
+/** A page back in sight whose service was built anew, stopped or taken away meanwhile is loaded again:
+ *  its address no longer answers with the script the page runs. */
+async function freshen(frame) {
+  const d = frame.contentDocument, mine = d.querySelector('script[type="module"][src]')?.getAttribute('src')
+  if (!mine) return
+  const html = await fetch(frame.getAttribute('src').split('#')[0], { cache: 'no-store' }).then((r) => r.text()).catch(() => null)
+  if (html !== null && !html.includes(mine) && frame.contentDocument === d && !busyWins.has(frame.contentWindow)) { renewed.add(frame); frame.contentWindow.location.reload() }
 }
 
 /** A group's tile (#55): the first four of its services in a 2×2, a grey square
@@ -214,7 +245,7 @@ const readMenu = () => { const m = new URLSearchParams(window.location.search).g
 function readManage() {
   const q = new URLSearchParams(window.location.search)
   const g = q.get('g') || ''
-  return g ? { svc: g, proj: '', ...(q.get('w') ? { whole: true } : {}) } : null
+  return g ? (q.get('w') ? { svc: g.split('/')[0], proj: '', whole: true } : { svc: g, proj: '' }) : null
 }
 function writeSel(sel, menu, mg = null) {
   const q = new URLSearchParams(window.location.search)
@@ -393,12 +424,19 @@ export default function SidebarPortal({
   // hidden, while another is looked at — a new frame would end what it is
   // doing — and its card says so. { [frame src]: service name }.
   const [kept, setKept] = useState({})
+  // The pages seen last stay alive too, hidden (FRAMES_ALIVE): coming back is the same page, not a load of its
+  // megabytes again. Only a page that says it may (`lilak:keep`: racklist's, which rest while unseen and read
+  // again when back); a DAQ screen or a viewer, polling and drawing on, goes as before.
+  const [keep, setKeep] = useState({})          // { [frame src]: true }
+  const [seen, setSeen] = useState([])          // frame srcs, newest first
   useEffect(() => {
     const on = (e) => {
-      if (e.origin !== window.location.origin || e.data?.type !== 'lilak:busy') return
+      if (e.origin !== window.location.origin || !['lilak:busy', 'lilak:keep'].includes(e.data?.type)) return
       const f = [...document.querySelectorAll('iframe.pl-frame')].find((x) => x.contentWindow === e.source)
       const at = f?.getAttribute('src')
       if (!at) return
+      if (e.data.type === 'lilak:keep') { setKeep((k) => (k[at] ? k : { ...k, [at]: true })); return }
+      busyWins[e.data.on ? 'add' : 'delete'](e.source)
       // The project too (`/pp/<svc>/<proj>/`): one service can stand as
       // several cards, and only the one recording wears the dot.
       const [, svc = '', proj = ''] = /^\/pp?\/([^/]+)\/(?:([^/]+)\/)?/.exec(at) || []
@@ -635,6 +673,33 @@ export default function SidebarPortal({
     return () => { ro.disconnect(); window.removeEventListener('resize', at) }
   }, [chatOpen])
   const sideRef = useRef(null)
+  // While a bar folds or opens, the framed service keeps one width (--pl-fw) instead of being laid out at
+  // every step of the way; it follows the panel again when nothing moves.
+  const panelRef = useRef(null)
+  const fitPanel = useRef(null)
+  const panelSize = useRef(null)          // the panel as it last stood still
+  useEffect(() => {
+    const el = panelRef.current
+    if (!el) return
+    let held = null, timer = 0
+    const fit = () => {
+      clearTimeout(timer)
+      const root = el.closest('.pl-root'), bars = [root.querySelector('.pl-side'), root.querySelector('.pl-bar2')]
+      const wide = parseFloat(getComputedStyle(root).getPropertyValue('--b2w')) || 0
+      const moving = bars.some((b) => b?.getAnimations().some((a) => a.playState === 'running'))
+      const to = root.clientWidth - (root.classList.contains('mini') ? 64 : wide)
+        - (bars[1] && !bars[1].classList.contains('folding') ? wide : 0)
+      held = heldWidth(held, panelSize.current?.width ?? el.clientWidth, to, moving)
+      if (held) { el.style.setProperty('--pl-fw', `${held}px`); timer = setTimeout(fit, 60) }
+      else { el.style.removeProperty('--pl-fw'); panelSize.current = { width: el.clientWidth, height: el.clientHeight } }
+    }
+    fitPanel.current = fit
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => { ro.disconnect(); clearTimeout(timer) }
+  }, [])
+  useLayoutEffect(() => { fitPanel.current?.() }, [mini])      // before the first step is drawn, not after it
   useEffect(() => {
     const el = sideRef.current
     if (!el || !fly) return undefined
@@ -901,7 +966,7 @@ export default function SidebarPortal({
   }
   // ⌘R / Ctrl+R with the portal focused reloads the service in the panel,
   // not the portal. (Inside the panel the service does the same itself.)
-  // ⌘F is passed into the service the same way (below).
+  // ⌘F is the browser's own find everywhere: a service finds with ⌥F (2026-12-25).
   // ⇧⌘R is left to the browser.
   const frameRef = useRef(null)
   useEffect(() => {
@@ -910,18 +975,15 @@ export default function SidebarPortal({
         e.preventDefault()
         try { frameRef.current.contentWindow.location.reload() } catch { frameRef.current.src = frameRef.current.src }
       }
-      // ⌘F / Ctrl+F right after opening a service (the focus is still on the card
-      // pressed): hand it to the service, whose own search takes it. Only if the
-      // service takes it is the browser's find held back.
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f' && frameRef.current) {
+      // A rack service's ⌥ keys right after opening it (the focus is still on the card pressed): handed to
+      // the service. The focus follows only a key it took.
+      if (!e.defaultPrevented && frameRef.current && frameAltKey(e)) {
         try {
           const f = frameRef.current, w = f.contentWindow
-          const ev = new w.KeyboardEvent('keydown', { key: e.key, code: e.code, metaKey: e.metaKey, ctrlKey: e.ctrlKey,
-            shiftKey: e.shiftKey, bubbles: true, cancelable: true })
-          f.focus(); w.focus()
+          const ev = new w.KeyboardEvent('keydown', { key: e.key, code: e.code, altKey: true, shiftKey: e.shiftKey, bubbles: true, cancelable: true })
           ;(w.document.activeElement || w.document.body).dispatchEvent(ev)
-          if (ev.defaultPrevented) e.preventDefault()
-        } catch { /* a frame we cannot reach keeps the browser's find */ }
+          if (ev.defaultPrevented) { e.preventDefault(); f.focus(); w.focus() }
+        } catch { /* a frame we cannot reach */ }
       }
     }
     window.addEventListener('keydown', on)
@@ -1127,7 +1189,8 @@ export default function SidebarPortal({
   // group. `cards` arrives in the cover's saved order and holds BUILTINS too
   // (@links, @store, …), so the two covers show the same things in the same order.
   const bands = useMemo(() => {
-    const list = (cards || []).filter((c) => manage || !noProjects(c, isManager))
+    const gone = hiddenWithGroup(groups)
+    const list = (cards || []).filter((c) => manage || (!noProjects(c, isManager) && !gone.has(cardKey(c))))
     // A hidden card stays out unless its group was asked to show every card (showAll).
     const vis = (gid) => (c) => manage || !c.hidden || showAll.has(gid)
     // Signed out there is one kind of thing in the bar and no groups to read it
@@ -1498,7 +1561,9 @@ export default function SidebarPortal({
     if (!c) return
     viaButton.current = true
     // `whole`: opened as the service (from rack/dock/neon services), not as one of its cards.
-    setSel({ svc: cardKey(c), proj: '', whole: true })
+    // A service drawn as project cards has none of its own: named by itself (cardAt), not by its first card —
+    // that showed the one project only (2026-12-24).
+    setSel({ svc: c.project_card ? c.name : cardKey(c), proj: '', whole: true })
     setView('manage')
   }
   // Back through the pages walked inside the menu (settings pages and the manage
@@ -1631,10 +1696,41 @@ export default function SidebarPortal({
   useEffect(() => {
     if (!signedOut && !cardsLoading && view === 'service' && sel?.svc && !selSvc) { setSel(null); setView('empty') }
   }, [signedOut, cardsLoading, view, sel?.svc, selSvc])  // eslint-disable-line react-hooks/exhaustive-deps
-  const shownFrame = !(signedOut && view !== 'live') && view === 'service' && src ? src : null
+  // A service gone from the cards (removed, no longer allowed) is not kept.
+  const alive = signedOut ? [] : [...Object.keys(kept), ...seen.filter((f) => keep[f]
+    && (!cards?.length || cards.some((c) => c.name === f.split('/')[2])))]
+  const shownFrame = !(signedOut && view !== 'live') && view === 'service' && src ? frameFor(src, alive) : null
   useEffect(() => { setVimOn(false) }, [shownFrame])
-  const frames = signedOut ? (shownFrame ? [shownFrame] : [])
-    : [...new Set([...Object.keys(kept), ...(shownFrame ? [shownFrame] : [])])]
+  // Sorted: a frame that changes its place among the others is loaded again by the browser.
+  const frames = [...new Set([...alive, ...(shownFrame ? [shownFrame] : [])])].sort()
+  const frozen = useRef({})
+  frozen.current = frozenSizes(frozen.current, frames, shownFrame, panelSize.current)
+  useEffect(() => { if (shownFrame) setSeen((s) => framesSeen(s, shownFrame, keep)) }, [shownFrame])  // eslint-disable-line react-hooks/exhaustive-deps
+  // Another account, or none: nothing of the last one's stays, a busy page included.
+  const whose = useRef(null)
+  useEffect(() => {
+    const now = signedOut ? null : user?.id ?? null
+    if (whose.current !== null && whose.current !== now) { setSeen([]); setKept({}); setKeep({}) }
+    whose.current = now
+  }, [signedOut, user?.id])
+  // Signed out, or in as another, in another tab: this one starts over (its pages would go on writing
+  // with the new account's token). The same account's renewed token is nothing.
+  useEffect(() => {
+    const on = (e) => {
+      if (whose.current === null || (e.key !== null && e.key !== 'lilak_portal_token')) return
+      if (accountOf(localStorage.getItem('lilak_portal_token')) !== String(whose.current)) window.location.reload()
+    }
+    window.addEventListener('storage', on)
+    return () => window.removeEventListener('storage', on)
+  }, [])
+  // The keyboard does not stay in a page that went out of sight (a link in A opened B): typing would go
+  // on in A, unseen. It goes to the one in sight, now or as that loads (onLoad: nothing else focused).
+  useEffect(() => {
+    const a = document.activeElement
+    if (!a?.matches?.('iframe.pl-frame') || a.getAttribute('src') === shownFrame) return
+    a.blur()
+    if (shownFrame && loaded[shownFrame]) toService()
+  }, [shownFrame])  // eslint-disable-line react-hooks/exhaustive-deps
   // A kept page is told when it is out of sight: it may stop what it is doing
   // after long enough unseen (note's recorder, after an hour).
   useEffect(() => {
@@ -1943,6 +2039,11 @@ export default function SidebarPortal({
   /** A service's own settings — the same panels wherever they are opened from
    *  (manage mode, My sidebar, rack/dock/neon services). Managers only. */
   const [wholeSvc, setWholeSvc] = useState('')   // a project card whose settings were widened to its service
+  /** A project's own mark in its service's list: its card's (a page has its number), else the service's. */
+  const projMark = (s) => (p) => {
+    const icon = (cards || []).find((c) => c.name === s.name && c.project_card === p.name)?.icon || (s.mode === 'static' ? 'app-window' : s.icon)
+    return <Tile small icon={iconFor ? iconFor(s.name, icon) : icon} color={s.color} look={lookOf(s)} />
+  }
   const servicePanel = (selSvc) => {
     const key = cardKey(selSvc)
     const i = (fullOrder || []).indexOf(key)
@@ -1958,7 +2059,7 @@ export default function SidebarPortal({
           </div>
         )}
         {!selSvc.builtin && selSvc.multi_project && <ServiceProjects key={`${key}:${wholeSvc === key}`} service={selSvc} canManage manage onChanged={onRefresh}
-          only={selSvc.project_card && wholeSvc !== key ? selSvc.project_card : undefined}
+          only={selSvc.project_card && wholeSvc !== key ? selSvc.project_card : undefined} markOf={projMark(selSvc)}
           onSettings={() => goManage(selSvc)} />}
         {!selSvc.builtin && !selSvc.multi_project && <ServiceSingle service={selSvc} canManage manage onChanged={onRefresh} />}
         {/* In a box like every other part of the page; it draws nothing for a non-manager. */}
@@ -2451,7 +2552,7 @@ export default function SidebarPortal({
       </StepOut>
 
       <main className="pl-main" ref={mainRef}>
-        <div className={`pl-panel${view === 'settings' && MANAGER_PAGES.has(settingsTab) ? ' mgrpage' : ''}`}>
+        <div ref={panelRef} className={`pl-panel${view === 'settings' && MANAGER_PAGES.has(settingsTab) ? ' mgrpage' : ''}`}>
           {trailN > 0 && (view === 'settings' || view === 'manage') && (
             <button type="button" className="pl-back" onClick={goBack} title={tr('p_back')}>
               <Icon name="caret-left" size={14} /> {tr('p_back')}
@@ -2516,7 +2617,7 @@ export default function SidebarPortal({
             <>
               <div key={sel.svc} className="pl-scroll pl-mgpage">
                 <h1 className="pl-mgtitle">{selSvc.label || selSvc.name}</h1>
-                <ServiceProjects service={selSvc} canManage={isManager} manage={isManager}
+                <ServiceProjects service={selSvc} canManage={isManager} manage={isManager} markOf={projMark(selSvc)}
                   onChanged={onRefresh} onEnter={(proj) => pickProject(selSvc, proj)} onSettings={() => goManage(selSvc)} />
               </div>
               <SettingsStatus />
@@ -2548,15 +2649,18 @@ export default function SidebarPortal({
           /* Nothing else draws here: a service still loading (or framed below), and view 'empty' for the
              one moment before it turns into the account menu's Home. The old tab-less Home with its own
              search was only ever seen in that moment, as a flash on reload (2026-12-21). */}
-          {/* The service in the panel, and any busy one kept alive behind it
-              (`kept`), in one keyed list: going back to a kept one is the same
-              frame, not a new one. */}
+          {/* The service in the panel, and behind it any busy one (`kept`) and those
+              seen last (`seen`), in one keyed list: going back to one is the same
+              frame, not a new one. Hidden in place, not display: none, which would
+              give the page no width and lose where its lists were scrolled to — and at
+              the size it had (`frozen`), so folding a bar lays out only the one in sight. */}
           {frames.map((f) => (
-            <iframe key={f} ref={f === shownFrame ? frameRef : undefined} src={f} title={kept[f] || sel?.svc}
+            <iframe key={f} ref={f === shownFrame ? frameRef : undefined} src={f} title={f.split('/')[2]}
               className="pl-frame"
-              style={f !== shownFrame ? { display: 'none' } : loaded[f] ? undefined : { visibility: 'hidden' }}
+              style={f !== shownFrame ? { visibility: 'hidden', position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', ...frozen.current[f] } : loaded[f] ? undefined : { visibility: 'hidden' }}
               allow="clipboard-read; clipboard-write; fullscreen; microphone; camera"
               onLoad={(e) => {
+                if (loaded[f] && !renewed.delete(e.target) && isReload(e.target)) setSeen([f])          // loaded again (⌘R): the others are let go too
                 setLoaded((l) => (l[f] ? l : { ...l, [f]: true }))
                 tellShown(e.target, f === shownFrame)
                 // Same origin for a proxied service; an external one throws and
@@ -2580,7 +2684,7 @@ export default function SidebarPortal({
           <span>{shot.tone === 'ok' ? tr('p_cap_shot_ok', shot.name) : tr(shot.key)}</span>
           {shot.tone === 'ok' && <button type="button" onClick={() => setShot({ ...shot, view: true })}>{tr('p_cap_shot_view')}</button>}
           {shot.tone === 'ok' && <button type="button" onClick={() => { openCapture(shot.name); setShot(null); viaButton.current = true; openSettings('inbox') }}>{tr('p_cap_shot_see')}</button>}
-          <button type="button" className="pl-shot-x" onClick={() => setShot(null)} title={tr('p_close')} aria-label={tr('p_close')}><Icon name="x" size={14} /></button>
+          <CloseX className="pl-shot-x" onClick={() => setShot(null)} title={tr('p_close')} />
         </div>
       )}
       {shot?.view && <ShotView name={shot.name} onClose={() => setShot(null)} />}

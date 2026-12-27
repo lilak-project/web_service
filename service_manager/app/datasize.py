@@ -32,7 +32,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config
+from . import config, content
 
 KINDS = ("records", "files", "backup", "runtime")
 RECORD_EXT = {"json", "md", "tex", "bib", "db", "db-wal", "db-shm", "sqlite", "csv",
@@ -58,8 +58,11 @@ def kind_of(parts: tuple[str, ...]) -> str:
 
 
 def _walk(top: Path):
-    """(parts below top, size) for every file; symlinks are not followed."""
+    """(parts below top, size) for every file; symlinks are not followed, but a service's `projects`
+    that is the content folder (content.py)."""
     stack = [(top, ())]
+    if (top / "projects").is_symlink() and top.parent == config.DATA_ROOT:
+        stack.append((top / "projects", ("projects",)))
     while stack:
         here, parts = stack.pop()
         try:
@@ -166,7 +169,7 @@ def _base(svc: str, proj: str = "") -> tuple[Path, tuple[str, ...]]:
     root = config.DATA_ROOT.resolve()
     pre = ("projects", proj) if proj else ()
     base = config.DATA_ROOT.joinpath(svc, *pre)
-    if base.is_symlink() or not base.is_dir() or root not in base.resolve().parents:
+    if base.is_symlink() or not base.is_dir() or not {root, content.folder()} & set(base.resolve().parents):
         raise ValueError("no such folder")
     return base, pre
 

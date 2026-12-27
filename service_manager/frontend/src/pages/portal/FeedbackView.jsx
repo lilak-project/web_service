@@ -8,6 +8,7 @@ import { keepAtTop, stepIssue } from './issuenav'
 import { Panel, Row, Pill, fieldInput } from './Field'
 import { notify } from './settingsMsg'
 import { CaptureViewer } from './Captures'
+import CloseX from './CloseX'
 
 /** Issues with something new for this person since they last opened the Issues page: an issue, a comment
  *  or an event by someone else, newer than the newest one seen then. Read each minute and when seen.
@@ -190,7 +191,7 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
       <span key={x} className="set-pill" style={{ color: k?.color, cursor: onX ? 'default' : 'pointer' }}
         onClick={onX ? undefined : (e) => { e.stopPropagation(); setLabel(label === x ? '' : x) }}>
         {k ? L(k.ko, k.en) : x}
-        {onX && <span role="button" tabIndex={0} onClick={onX} onKeyDown={(e) => { if (e.key === 'Enter') onX() }} aria-label="remove" style={{ cursor: 'pointer', paddingLeft: 5 }}>×</span>}
+        {onX && <CloseX title={L('빼기', 'Remove')} onClick={onX} />}
       </span>)
   }
   const statusBadge = (r) => r.status === 'resolved'

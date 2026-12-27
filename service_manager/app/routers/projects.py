@@ -17,8 +17,9 @@ from pydantic import BaseModel
 
 from sqlalchemy.orm import Session
 
-from .. import config, models, permissions, prefs, registry
+from .. import config, content, models, permissions, prefs, registry
 from ..adapters import get_adapter
+from ..adapters.base import NoFreePort
 from ..db import get_db
 from ..sync_merge import this_computer_only
 from ..deps import require_portal_admin, require_portal_user
@@ -61,7 +62,7 @@ def raw_service(name: str) -> dict:
             else None),
         "import_export": bool(caps.get("import_export")),
         # Keeps to one project (mail): the screens offer no "new project".
-        "single_project": bool(caps.get("single_project")),
+        "single_project": bool(caps.get("single_project")) and not caps.get("set_whole"),
         # Shares its tags (GET /api/tags on `link_project`) with the services of
         # its group: true = the manager bundle (rack services, note), a name
         # ("log") = that bundle's own set.
@@ -330,6 +331,8 @@ def api_start(name: str, user: models.User = Depends(require_portal_user),
         raise HTTPException(400, f"'{name}' 는 프로젝트를 골라 시작합니다.")
     try:
         st = get_adapter(manifest).start(name, manifest)
+    except NoFreePort:
+        raise                                    # main.py says it, as a 503
     except (FileNotFoundError, RuntimeError) as e:
         raise HTTPException(500, str(e))
     return {"name": name, **st}
@@ -360,7 +363,7 @@ def api_delete(name: str, _admin=Depends(require_portal_admin)):
         get_adapter(manifest).stop(name, manifest)
     except Exception:
         pass
-    shutil.rmtree(sdir)
+    content.remove(name)
     registry.tombstone(name)                 # keep it deleted across redeploys
     return {"deleted": name}
 
@@ -375,9 +378,10 @@ def api_export(name: str, _admin=Depends(require_portal_admin)):
         raise HTTPException(404, f"'{name}' 없음")
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in sorted(sdir.rglob("*")):
+        # projects/ may be a link to the content folder (content.py), which rglob does not enter
+        for f in sorted([*sdir.rglob("*"), *((sdir / "projects").rglob("*") if (sdir / "projects").is_symlink() else ())]):
             # .port is runtime-only; a sensitive bundle stays on this computer (sync_merge.SECURE)
-            if f.is_file() and f.name != ".port" and not this_computer_only(f.relative_to(sdir).as_posix()):
+            if f.is_file() and f.name != ".port" and not {".run", "links", ".folders"} & set(f.relative_to(sdir).parts[:1]) and not this_computer_only(f.relative_to(sdir).as_posix()):
                 z.write(f, f.relative_to(sdir))
     return Response(
         content=buf.getvalue(),
@@ -413,5 +417,6 @@ async def api_import(file: UploadFile = File(...), name: str | None = Form(None)
             dest.write_bytes(zf.read(member))
     (sdir / "uploads").mkdir(exist_ok=True)
     (sdir / ".port").unlink(missing_ok=True)        # never import a stale port
+    content.take(proj_name)
     registry.clear_tombstone(proj_name)             # re-importing un-deletes the name
     return {"name": proj_name}

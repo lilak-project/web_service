@@ -4,6 +4,7 @@ import { launcher, errText } from '../../api'
 import { Panel, Row } from './Field'
 import { notify } from './settingsMsg'
 import { copyText } from './copyText'
+import ToolButton from './ToolButton'
 
 /**
  * The inbox's Screen captures panel: the browser windows this account captured (command-mode `s`,
@@ -69,9 +70,9 @@ export function openCapture(name) {
  */
 // `plain`: pictures that are not this account's captures ({ name, url }, an issue's): only Copy picture and Close.
 export function CaptureViewer({ list, at, setAt, onClose, plain = false }) {
-  const [arm, setArm] = useState('')               // a delete pressed once: its name
   const [notes, setNotes] = useState([])          // the note projects this account may enter
   const [pick, setPick] = useState('')             // "send to note" pressed with several: the capture's name
+  const [said, setSaid] = useState(null)           // { ok, text }: more than a button can say (what to paste, why it failed)
   const box = useRef(null)
   const c = list[at]
   const urls = useBlobs(c && !plain ? [c.name] : [])
@@ -92,19 +93,20 @@ export function CaptureViewer({ list, at, setAt, onClose, plain = false }) {
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
   }, [list.length, onClose, setAt])
-  useEffect(() => { if (!arm) return undefined; const t = setTimeout(() => setArm(''), 3000); return () => clearTimeout(t) }, [arm])
+  useEffect(() => { if (!said) return undefined; const t = setTimeout(() => setSaid(null), 7000); return () => clearTimeout(t) }, [said])
+  useEffect(() => setSaid(null), [c?.name])
   if (!c) return null
   const url = plain ? c.url : urls[c.name]
-  const say = (ok, good, bad = 'p_cap_copy_failed') => notify(tr(ok ? good : bad), ok ? 'ok' : 'bad')
-  const del = () => {
-    if (arm !== c.name) { setArm(c.name); return }
-    setArm('')
-    launcher.delete(`/captures/${encodeURIComponent(c.name)}`)
-      .then(() => { notify(tr('p_cap_deleted', c.name), 'ok'); window.dispatchEvent(new CustomEvent(CAPTURES_CHANGED, { detail: c.name })); onClose() })
-      .catch((e) => notify(errText(e), 'bad'))
+  // A failure's reason is said under the buttons; the throw tells the button itself.
+  const fail = (text) => { setSaid({ text }); throw new Error(text) }
+  const del = async () => {
+    await launcher.delete(`/captures/${encodeURIComponent(c.name)}`).catch((e) => fail(errText(e)))
+    notify(tr('p_cap_deleted', c.name), 'ok')
+    window.dispatchEvent(new CustomEvent(CAPTURES_CHANGED, { detail: c.name }))
+    onClose()
   }
   const send = async (proj) => {
-    setPick('')
+    setSaid(null)
     try {
       const fd = new FormData()
       fd.append('f', await (await fetch(url)).blob(), c.name)
@@ -112,8 +114,8 @@ export function CaptureViewer({ list, at, setAt, onClose, plain = false }) {
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(j.detail || `${r.status}`)
       const ok = await copyText(`![[${j.name}]]`)
-      notify(tr(ok ? 'p_cap_sent' : 'p_cap_sent_nocopy', proj, j.name), 'ok')
-    } catch (e) { notify(tr('p_cap_send_failed', String(e.message || e)), 'bad') }
+      setSaid({ ok: true, text: tr(ok ? 'p_cap_sent' : 'p_cap_sent_nocopy', proj, j.name) })
+    } catch (e) { fail(tr('p_cap_send_failed', String(e.message || e))) }
   }
   const out = (e) => { if (e.target === e.currentTarget) onClose() }
   return (
@@ -121,21 +123,24 @@ export function CaptureViewer({ list, at, setAt, onClose, plain = false }) {
       <div className="pl-cap-bar">
         <span className="pl-cap-title">{list.length > 1 ? `${c.name} · ${at + 1}/${list.length}` : c.name}</span>
         <span className="pl-cap-tools">
-          {!plain && notes.length > 0 && (pick === c.name
-            ? notes.map((p) => <Button key={p} variant="secondary" onClick={() => send(p)}>{p}</Button>)
-            : <Button variant="secondary" disabled={!url} title={tr('p_cap_send_hint')}
-                onClick={() => (notes.length === 1 ? send(notes[0]) : setPick(c.name))}>{tr('p_cap_send')}</Button>)}
-          <Button variant="secondary" disabled={!url} onClick={() => copyPicture(url).then(() => say(true, 'p_cap_pic_copied'), () => say(false, '', 'p_cap_pic_failed'))}>{tr('p_cap_copy_pic')}</Button>
-          {!plain && <Button variant="secondary" disabled={!c.path} onClick={() => copyText(c.path).then((ok) => say(ok, 'p_cap_path_copied'))}>{tr('p_cap_copy_path')}</Button>}
-          {!plain && <Button variant={arm === c.name ? 'danger' : 'secondary'} onClick={del}>
-            {tr(arm === c.name ? 'p_cap_delete_sure' : 'p_cap_delete')}</Button>}
+          {/* Several note projects: the button stays down while they are listed beside it. */}
+          {!plain && notes.length > 1 && <button type="button" className="pl-tool set-plain" disabled={!url} title={tr('p_cap_send_hint')}
+            aria-pressed={pick === c.name} onClick={() => setPick(pick === c.name ? '' : c.name)}>{tr('p_cap_send')}</button>}
+          {!plain && notes.length > 0 && (notes.length === 1 || pick === c.name) && notes.map((p) => (
+            <ToolButton key={`${c.name} ${p}`} label={notes.length === 1 ? tr('p_cap_send') : p} title={tr('p_cap_send_hint')} disabled={!url}
+              busy="p_tool_sending" done="p_tool_sent" failed="p_tool_not_sent" act={() => send(p)} />))}
+          <ToolButton key={`pic ${c.name}`} label={tr('p_cap_copy_pic')} disabled={!url} done="p_mcp_copied"
+            act={() => copyPicture(url).catch(() => fail(tr('p_cap_pic_failed')))} />
+          {!plain && <ToolButton key={`path ${c.name}`} label={tr('p_cap_copy_path')} disabled={!c.path} done="p_mcp_copied" act={() => copyText(c.path)} />}
+          {!plain && <ToolButton key={`del ${c.name}`} label={tr('p_cap_delete')} sure="p_cap_delete_sure" className="del" act={del} />}
         </span>
-        <Button variant="secondary" onClick={onClose}>{tr('p_cap_close')}</Button>
+        <button type="button" className="pl-tool set-plain" onClick={onClose}>{tr('p_cap_close')}</button>
+        {said && <span className={`pl-cap-said ${said.ok ? 'ok' : 'bad'}`} role="status">{said.text}</span>}
       </div>
       <div className="pl-cap-stage" onClick={out}>
-        {list.length > 1 && <Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_prev')} disabled={at <= 0} onClick={() => setAt(at - 1)}>‹</Button>}
+        {list.length > 1 && <button type="button" className="pl-tool set-plain pl-cap-step" aria-label={tr('p_cap_prev')} disabled={at <= 0} onClick={() => setAt(at - 1)}>‹</button>}
         {url ? <img src={url} alt={c.name} /> : <span className="pl-cap-wait" />}
-        {list.length > 1 && <Button variant="secondary" className="pl-cap-step" aria-label={tr('p_cap_next')} disabled={at >= list.length - 1} onClick={() => setAt(at + 1)}>›</Button>}
+        {list.length > 1 && <button type="button" className="pl-tool set-plain pl-cap-step" aria-label={tr('p_cap_next')} disabled={at >= list.length - 1} onClick={() => setAt(at + 1)}>›</button>}
       </div>
     </div>
   )

@@ -181,6 +181,9 @@ def check_once(now: float | None = None) -> None:
             st["revived"] += 1
             st["fails"] += 1          # cleared only after STABLE seconds up: a crash loop still backs off
             print(f"[watch] {key}: was down, started again", flush=True)
+        except adapter_base.NoFreePort as exc:       # not its fault: tried again until a port is free
+            st.update(last_error=str(exc)[:300], next=now + 60)
+            continue
         except Exception as exc:                     # noqa: BLE001
             st["fails"] += 1
             st["last_error"] = f"{type(exc).__name__}: {exc}"[:300]

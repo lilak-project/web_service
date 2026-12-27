@@ -37,6 +37,15 @@ console.log('chat capture attaches ok')
   assert.match(fb, /<ReportFiles r=\{r\} onPic=\{onPic\} \/>/, 'a sent file opens it')
   assert.doesNotMatch(fb.slice(fb.indexOf('function ReportFiles'), fb.indexOf('export const KIND')), /target="_blank"[^>]*><img/, 'no new tab for a picture')
   const v = src.slice(src.indexOf('export function CaptureViewer'), src.indexOf('export function ShotView'))
-  for (const k of ['notes.length > 0', 'disabled={!c.path}', 'variant={arm']) assert.ok(v.includes(`{!plain && ${k}`) || v.includes(`!plain && <Button ${k}`) || new RegExp(`!plain && [^\\n]*${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(v), `capture-only: ${k}`)
+  for (const k of ['notes.length > 0', 'disabled={!c.path}', 'sure="p_cap_delete_sure"']) assert.ok(v.includes(`{!plain && ${k}`) || v.includes(`!plain && <Button ${k}`) || new RegExp(`!plain && [^\\n]*${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(v), `capture-only: ${k}`)
   assert.match(v, /'Escape'\) onClose\(\)/) }
 console.log('issue pictures open large ok')
+// The buttons answer for themselves (2026-12-24): what came of a press was said under the large view, unseen.
+{ const tool = readFileSync(new URL('../frontend/src/pages/portal/ToolButton.jsx', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
+  const v = src.slice(src.indexOf('export function CaptureViewer'), src.indexOf('export function ShotView'))
+  assert.equal((v.match(/notify\(/g) || []).length, 1, 'only a delete, which closes the view, is said on the page')
+  assert.match(tool, /if \(working\.current\) return/, 'no second press while at work')
+  assert.match(css, /\.pl-tool:active/, 'a press shows')
+  assert.match(css, /\.pl-tool-says > span \{ grid-area: 1 \/ 1; visibility: hidden/, 'no wording changes its size') }
+console.log('tool buttons ok')

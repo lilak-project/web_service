@@ -50,7 +50,7 @@ assert.equal(noProjects({ name: 'inventory', multi_project: true, projects_count
 assert.equal(noProjects({ name: 'elog', multi_project: false, projects_count: null }), false)   // one-project service
 const wp = { name: 'webpages', mode: 'static', multi_project: true, projects_count: null }
 assert.deepEqual([noProjects(wp), noProjects(wp, true)], [true, false])    // a manager sees an empty webpages
-assert.equal(noProjects({ name: 'authors', multi_project: true, projects_count: 0 }, true), true)
+assert.equal(noProjects({ name: 'authors', multi_project: true, projects_count: 0 }, true), false)   // …and any other empty service (2026-12-24)
 assert.equal(noProjects({ name: '@store', builtin: 'store' }), false)
 assert.equal(noProjects({ name: 'note', multi_project: true, project_card: 'lm', projects_count: 0 }), false)
 console.log('no-project cards ok')
@@ -106,10 +106,9 @@ import { PEEK_MS } from '../frontend/src/pages/portal/groupcards.js'
 assert.equal(PEEK_MS, 600)   // 2026-12-14: 0.6 s, the user's choice
 console.log('peek delay ok')
 
-// #45: folded, a card has no border (its row would be clipped) and the logo does not shrink
+// #45: folded, a card's row fits inside its border (it was clipped; the 41px is checked at the foot) and the logo does not shrink
 import { readFileSync } from 'node:fs'
 const css = readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
-assert.match(css, /\.pl-root\.mini \.pl-card \{ border-width: 0; \}/)
 assert.match(css, /\.pl-root\.mini \.pl-logo \{ flex: none; \}/)
 console.log('folded rail css ok')
 
@@ -261,3 +260,73 @@ console.log('one command mode ok')
 { const cs = (await import('node:fs')).readFileSync(new URL('../frontend/src/pages/portal/captureShot.js', import.meta.url), 'utf8')
   assert.ok(/const keepTop = \(n\) => n\.tagName !== 'IFRAME' && keep\(n\)/.test(cs) && /domToCanvas\(document\.body, \{ width: w, height: h, scale, filter: keepTop \}\)/.test(cs), 'frames drawn once') }
 console.log('capture frames once ok')
+// 2026-12-24: a service with no project had no row in Home's list at all (webpages on atomx).
+{ const { emptyOnHome } = await import('../frontend/src/pages/portal/groupcards.js')
+  const c = { name: 'webpages', multi_project: true }
+  assert.equal(emptyOnHome(c, [], true), true)
+  for (const [x, list, mgr] of [[c, [], false], [c, undefined, true], [c, null, true], [c, [{ name: 'a' }], true],
+    [{ ...c, project_card: 'a' }, [], true], [{ name: 'mail', multi_project: false }, [], true]]) assert.equal(emptyOnHome(x, list, mgr), false)
+  console.log('empty service on Home ok') }
+// 2026-12-24: the bar's icons stand still as it folds and opens — a folded card keeps its border and its row the
+// same height, and the compact bar's tile the same left margin. (Measured on screen; here the rules that broke it.)
+{ const css = (await import('node:fs')).readFileSync(new URL('../frontend/src/pages/portal/sidebar.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(css, /\.pl-root\.mini \.pl-card \{[^}]*border(-width)?: ?0/, 'a folded card keeps its border')
+  assert.match(css, /\.pl-root\.mini \.pl-row \{[^}]*width: 41px;[^}]*padding: 7px 6px;/, 'the folded row fits inside it')
+  assert.match(css, /compact"\] \.pl-root \.pl-side \.pl-row \{ padding-left: 10px; \}/, 'compact, open')
+  assert.match(css, /compact"\] \.pl-root\.mini \.pl-row \{ padding: 5px 6px 5px 10px; \}/, 'compact, folded')
+  console.log('bar icons stand still ok') }
+// 2026-12-24: a hidden group's cards hide with it, they do not fall into No group; one also in a shown group stays.
+{ const { hiddenWithGroup } = await import('../frontend/src/pages/portal/groupcards.js')
+  assert.deepEqual([...hiddenWithGroup([{ members: ['minicom'] }, { hidden: true, members: ['hv', 'minicom'] }, { loose: true, hidden: true }])], ['hv'])
+  assert.equal(hiddenWithGroup(null).size, 0)
+  console.log('hidden group cards ok') }
+// 2026-12-24: a split service opened as the whole service is the service, not its first card (its project list showed that
+// one project alone); and what came of a create or a drop is said where it was made.
+{ const { cardAt } = await import('../frontend/src/pages/portal/groupcards.js')
+  const pages = ['a', 'b'].map((p) => ({ name: 'webpages', project_card: p, multi_project: true, label: p, service_label: 'webpages' }))
+  assert.deepEqual([cardAt(pages, { svc: 'webpages', proj: '' })].map((c) => [c.project_card, c.label]), [['', 'webpages']])
+  const src = (f) => readFileSync(new URL(`../frontend/src/pages/portal/${f}.jsx`, import.meta.url), 'utf8')
+  assert.match(src('SidebarPortal'), /setSel\(\{ svc: c\.project_card \? c\.name : cardKey\(c\), proj: '', whole: true \}\)/)
+  assert.match(src('ServiceProjects'), /pl-made \$\{made\.state\}/)
+  console.log('whole service, result of a drop ok') }
+
+// 2026-12-26: the service pages seen last stay alive: going back finds the same frame, only those that asked are kept,
+// the longest unseen goes first, and an address is never there twice.
+import { accountOf, frameFor, framesSeen, FRAMES_ALIVE } from '../frontend/src/pages/portal/groupcards.js'
+{
+  const at = (x) => `/pp/${x}/p/`, keep = Object.fromEntries('abcdefg'.split('').map((x) => [at(x), true]))
+  let seen = []
+  for (const x of ['a', 'scope', 'b', 'a']) seen = framesSeen(seen, at(x), keep)
+  assert.deepEqual(seen, [at('a'), at('b')])
+  for (const x of 'cdefg') seen = framesSeen(seen, at(x), keep)
+  assert.deepEqual(seen, ['g', 'f', 'e', 'd', 'c'].map(at))
+  assert.equal(seen.length, FRAMES_ALIVE)
+  const rec = `${at('a')}#open=r1`
+  assert.equal(frameFor(at('a'), [rec]), rec)                       // opened on a record, come back to: the same page
+  assert.equal(frameFor(rec, [at('a')]), rec)                       // a record asked for: a page of its own
+  assert.equal(frameFor(at('b'), [rec]), at('b'))
+  assert.deepEqual(framesSeen([at('a'), at('b')], rec, keep), [rec, at('b')])
+  assert.equal(frameFor(null, [rec]), null)
+  const tok = (c) => `h.${Buffer.from(JSON.stringify(c)).toString('base64url')}.s`
+  assert.equal(accountOf(tok({ sub: '3', name: '한글 ÿ?>' })), '3')
+  assert.notEqual(accountOf(tok({ sub: '3', iat: 1 })), accountOf(tok({ sub: '4', iat: 1 })))
+  assert.equal(accountOf(tok({ sub: '3', iat: 1 })), accountOf(tok({ sub: '3', iat: 2 })))        // a renewed token
+  assert.equal(accountOf(null), '')
+}
+console.log('kept frames ok')
+
+// folding a bar: the frame in sight is laid out once each way, those out of sight not at all
+import { frozenSizes, heldWidth } from '../frontend/src/pages/portal/groupcards.js'
+{
+  const run = (from, to) => { let h = null; return [...new Set([0.1, 0.5, 0.9].map(() => (h = heldWidth(h, from, to, true))))] }
+  assert.deepEqual(run(800, 950), [950])                     // folding: the wider one at once, cut by the panel
+  assert.deepEqual(run(950, 800), [950])                     // opening: as it was until the end
+  assert.equal(heldWidth(950, 950, 800, false), null)        // at rest it follows the panel
+  const a = { width: 800, height: 600 }, b = { width: 950, height: 600 }
+  let z = frozenSizes({}, ['x', 'y'], 'x', a)
+  assert.deepEqual(z, { y: a })
+  z = frozenSizes(z, ['x', 'y'], 'x', b)
+  assert.deepEqual(z, { y: a })                              // the panel changed; the hidden one did not
+  assert.deepEqual(frozenSizes(z, ['x', 'y'], 'y', b), { x: b })
+}
+console.log('folding ok')

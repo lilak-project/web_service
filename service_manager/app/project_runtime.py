@@ -27,14 +27,47 @@ import zipfile
 from pathlib import Path
 from typing import Optional
 
-from . import config, registry, security
+from . import config, content, registry, security
 from .adapters.base import (clear_cooldown, clear_stopped, cooldown_active, mark_stopped, health_ok, port_alive,
                             read_running_port, reserve_port, set_cooldown, start_lock,
                             write_pid)
 
 
 def projects_root(svc: str) -> Path:
+    content.link(svc)
     return registry.service_dir(svc) / "projects"
+
+
+def run_dir(svc: str, proj: str) -> Path:
+    """What running a project leaves (.port, .pid, service.log): data/<svc>/.run/<proj>/, not in its content.
+    elog reads its neighbours' .port in the project folder, and stays there with its data."""
+    d = project_dir(svc, proj)
+    return registry.service_dir(svc) / ".run" / proj if content.moves(svc) else d
+
+
+RUN_FILES = (".port", ".pid", "service.log", "service.log.1")
+
+
+def move_run_files() -> None:
+    """Once per project: the files an older portal wrote in the project folder. A service still running
+    is found by them, so they are moved (their dates with them), not dropped. Not out of a folder a
+    person chose: what lies there may be another portal's."""
+    if content.folder():
+        return
+    for svc in registry.list_service_names():
+        root = registry.service_dir(svc) / "projects"
+        if not root.is_dir() or not content.moves(svc) or registry.read_manifest(svc).get("mode") == "static":
+            continue
+        for d in root.iterdir():
+            for n in RUN_FILES if d.is_dir() and registry.valid_name(d.name) else ():
+                to = run_dir(svc, d.name) / n
+                if not (d / n).is_file():
+                    continue
+                if to.exists():
+                    (d / n).unlink()
+                else:
+                    to.parent.mkdir(parents=True, exist_ok=True)
+                    (d / n).rename(to)
 
 
 def project_dir(svc: str, proj: str) -> Path:
@@ -47,7 +80,7 @@ def project_dir(svc: str, proj: str) -> Path:
 def tail_text(path: Path, lines: int = 400) -> str:
     """The last `lines` lines of a captured log, or "" when there is none yet.
     Shared by the service log and the project log, which are the same file in
-    two places: data/<svc>/service.log and data/<svc>/projects/<p>/service.log."""
+    two places: data/<svc>/service.log and data/<svc>/.run/<p>/service.log."""
     import collections
     if not path.is_file():
         return ""
@@ -57,7 +90,7 @@ def tail_text(path: Path, lines: int = 400) -> str:
 
 
 def _port_file(svc: str, proj: str) -> Path:
-    return project_dir(svc, proj) / ".port"
+    return run_dir(svc, proj) / ".port"
 
 
 def read_port(svc: str, proj: str) -> Optional[int]:
@@ -114,20 +147,24 @@ def list_projects(svc: str) -> list[dict]:
 
 
 def the_one(svc: str) -> str:
-    """The project of a service that keeps to one (`capabilities.single_project`: mail, whose mailbox lies
-    outside its project, so two projects would be two backends on one database); '' for any other."""
+    """The project by which a service joins a share set, where no set makes another of it
+    (`capabilities.single_project`, or `set_whole`: mail, whose further projects are people's own
+    mailboxes); '' for any other."""
     m = registry.read_manifest(svc)
     caps = m.get("capabilities") or {}
     # Both: a portal start adds `single_project` to a manifest still registered without projects.
-    if not (caps.get("single_project") and caps.get("multi_project")):
+    if not ((caps.get("single_project") or caps.get("set_whole")) and caps.get("multi_project")):
         return ""
     root = registry.service_dir(svc) / "projects"
     have = sorted(d.name for d in root.iterdir() if d.is_dir()) if root.is_dir() else []
-    return have[0] if have else (m.get("entry_project") or svc)
+    main = m.get("entry_project") or svc
+    return main if main in have or not have else have[0]
 
 
 def check_room(svc: str, proj: str) -> None:
     """ValueError when `proj` would be a second project of a one-project service."""
+    if (registry.read_manifest(svc).get("capabilities") or {}).get("set_whole"):
+        return                    # its code keeps each project apart (it says so itself, beside single_project)
     one = the_one(svc)
     if one and one != proj and project_dir(svc, one).is_dir():
         raise ValueError(f"'{svc}' 는 프로젝트를 하나만 둡니다 (지금: {one}).")
@@ -140,12 +177,14 @@ def create_project(svc: str, proj: str) -> dict:
     if d.exists():
         raise FileExistsError(proj)
     check_room(svc, proj)
+    content.check(svc)
     d.mkdir(parents=True)
     (d / "uploads").mkdir(exist_ok=True)
     return {"name": proj}
 
 
 def start_project(svc: str, proj: str) -> dict:
+    content.check(svc)
     d = project_dir(svc, proj)
     if not d.exists():
         raise FileNotFoundError(proj)
@@ -206,14 +245,17 @@ def start_project(svc: str, proj: str) -> dict:
             "PORTAL_PYTHON": os.environ.get("PORTAL_PYTHON") or sys.executable,   # portal-serve.sh runs its backend on this
             "PORTAL_PROJECT": proj,
             "PORTAL_PROJECT_DATA": str(d),
+            # Connections to the outside (Google) are not content: they stay when another folder is opened.
+            "PORTAL_PROJECT_LINKS": str(content.links(svc) / "links" / proj),
+            "PORTAL_CONTENT_ROOT": str(content.folder() or ""),
             "PORTAL_DATA_ROOT": str(config.DATA_ROOT),
             "PORTAL_PORT": str(config.PORTAL_PORT),
             "PORTAL_SERVICE_KEY": security.service_key(svc),   # asks /api/delegate as itself
             **{k: _sub(v) for k, v in (start.get("env") or {}).items()},
         }
-        # Child output → the project dir's service.log (kept across starts) instead
+        # Child output → the run dir's service.log (kept across starts) instead
         # of DEVNULL, so a start failure/crash is diagnosable.
-        logf = registry.open_service_log(d / "service.log")
+        logf = registry.open_service_log(run_dir(svc, proj) / "service.log")
         try:
             proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                     stdout=logf, stderr=subprocess.STDOUT)
@@ -238,7 +280,7 @@ def start_project(svc: str, proj: str) -> dict:
                 pass
         _port_file(svc, proj).unlink(missing_ok=True)
         (_port_file(svc, proj).parent / ".pid").unlink(missing_ok=True)
-        msg = f"failed to start (port {port}); see {d / 'service.log'}"
+        msg = f"failed to start (port {port}); see {run_dir(svc, proj) / 'service.log'}"
         set_cooldown(key, msg)
         raise RuntimeError(f"project '{proj}' {msg}")
 
@@ -312,8 +354,7 @@ def archive_project(svc: str, proj: str, meta: dict) -> str:
     # meta.json first: an archive found later always says what it is, even if the move below stopped half way.
     (dst / "meta.json").write_text(json.dumps({"service": svc, "project": proj, "at": stamp, **meta},
                                               ensure_ascii=False, indent=2), "utf-8")
-    for f in (".port", ".pid"):
-        (d / f).unlink(missing_ok=True)
+    _drop_run_files(svc, proj)
     shutil.move(str(d), str(dst / "data"))
     # The two-way sync's agreed copy goes along: left behind, the next round would read the project's
     # absence as "deleted here" and delete it on the other server (sync_merge.plan → del_theirs).
@@ -324,7 +365,14 @@ def archive_project(svc: str, proj: str, meta: dict) -> str:
 
 
 def _sync_base(svc: str, proj: str) -> Path:
-    return registry.service_dir(svc) / ".sync-base" / proj
+    return content.links(svc) / ".sync-base" / proj
+
+
+def _drop_run_files(svc: str, proj: str) -> None:
+    for f in RUN_FILES:
+        (run_dir(svc, proj) / f).unlink(missing_ok=True)
+    if content.moves(svc) and run_dir(svc, proj).is_dir():
+        run_dir(svc, proj).rmdir()
 
 
 def archived_here(svc: str, proj: str) -> bool:
@@ -375,6 +423,7 @@ def restore_archived_project(svc: str, aid: str) -> dict:
     m = json.loads((d / "meta.json").read_text("utf-8"))
     proj = m["project"]
     check_room(svc, proj)
+    content.check(svc)
     t = project_dir(svc, proj)
     if t.exists():
         if any(f.is_file() for f in t.rglob("*")):
@@ -402,6 +451,8 @@ def delete_project(svc: str, proj: str) -> dict:
     except Exception:
         pass
     shutil.rmtree(d)
+    if content.moves(svc):
+        _drop_run_files(svc, proj)
     return {"deleted": proj}
 
 
@@ -440,7 +491,7 @@ def _syncable_files(d: Path) -> list[Path]:
     for f in sorted(d.rglob("*")):
         # service.log is what THIS host's run printed: carried to another server
         # (sync, export) it would overwrite the log of the run that is there.
-        if not f.is_file() or f.name in (".port", ".pid", "service.log", "service.log.1"):
+        if not f.is_file() or f.name in RUN_FILES:
             continue
         if f.name.endswith(("-wal", "-shm")) or this_computer_only(f.relative_to(d).as_posix()):
             continue
@@ -523,6 +574,7 @@ def import_project(svc: str, raw: bytes, name: str, replace: bool = False) -> di
     if d.exists() and not replace:
         raise FileExistsError(name)
     check_room(svc, name)
+    content.check(svc)
     # The zip is checked BEFORE anything is deleted: a bad one leaves the old copy.
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))

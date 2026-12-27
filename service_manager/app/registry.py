@@ -174,7 +174,8 @@ def archive_service(name: str) -> None:
     manifest = read_manifest(name)
     dst = archived_manifest_path(name)
     _atomic_write_text(dst, json.dumps(manifest, ensure_ascii=False, indent=2))
-    shutil.rmtree(service_dir(name), ignore_errors=True)
+    from . import content
+    content.remove(name)
 
 
 def restore_service(name: str) -> None:
@@ -317,20 +318,27 @@ def shares_tags(svc: str) -> bool:
     return m.get("kind") == "rack" or bool((m.get("capabilities") or {}).get("tags"))
 
 
-def share_for(svc: str, proj: str) -> dict[str, str]:
-    """The {service: project} this project reads tags from and links into: its
-    own set; for a project in none, the set of its service's main project, which
-    it reads but which does not read it (as before sets existed)."""
+def _set_members(svc: str, proj: str) -> dict[str, str]:
+    """Every member of the project's own set; for a project in none, of the set of its service's
+    main project, which it reads but which does not read it (as before sets existed)."""
     sets, _ = share_sets()
-    tagged = lambda m: {k: v for k, v in m.items() if shares_tags(k)}       # a set's tag-sharing members only
-    for s in sets:
-        if (s.get("members") or {}).get(svc) == proj:
-            return tagged(s["members"])
-    main = link_project(svc)
-    for s in sets:
-        if main and (s.get("members") or {}).get(svc) == main:
-            return tagged(s["members"])
+    for p in (proj, link_project(svc)):
+        for s in sets:
+            if p and (s.get("members") or {}).get(svc) == p:
+                return s["members"]
     return {}
+
+
+def share_for(svc: str, proj: str) -> dict[str, str]:
+    """The {service: project} this project reads tags from and links into: its set's tag-sharing members."""
+    return {k: v for k, v in _set_members(svc, proj).items() if shares_tags(k)}
+
+
+def linkset_for(svc: str, proj: str) -> dict[str, str]:
+    """Where a record of this project can be linked to: share_for, and the members that take links
+    but no tags (`capabilities.links`: mail)."""
+    return {k: v for k, v in _set_members(svc, proj).items()
+            if v and (shares_tags(k) or (read_manifest(k).get("capabilities") or {}).get("links"))}
 
 
 def share_name_for(svc: str, proj: str) -> str:

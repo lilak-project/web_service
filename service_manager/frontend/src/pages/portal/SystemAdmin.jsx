@@ -6,6 +6,7 @@ import { Panel, Field, FieldActions, Pill, fieldInput, fieldMuted } from './Fiel
 import { notify } from './settingsMsg'
 import { copyText } from './copyText'
 import RecList from './RecList'
+import CloseX from './CloseX'
 
 const input = { ...fieldInput, width: 100 }
 
@@ -18,8 +19,7 @@ function ScopePick({ id, opts, value, onChange }) {
   return (
     <>
       {parts.map((v) => (
-        <Pill key={v}>{v} <button type="button" aria-label={tr('p_mcp_scope_drop', v)} onClick={() => onChange(parts.filter((x) => x !== v).join(','))}
-          style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer', color: 'inherit' }}>×</button></Pill>
+        <Pill key={v}>{v} <CloseX title={tr('p_mcp_scope_drop', v)} onClick={() => onChange(parts.filter((x) => x !== v).join(','))} /></Pill>
       ))}
       <input style={{ ...fieldInput, width: 240 }} list={id} placeholder={tr(parts.length ? 'p_mcp_scope_more' : 'p_mcp_scope')}
         aria-label={tr('p_mcp_scope')} value={pick}
@@ -224,6 +224,33 @@ function Watch() {
   )
 }
 
+// Projects nobody used for this many hours are stopped (app/idle.py); opening one starts it again.
+function Idle() {
+  const [d, setD] = useState(null)
+  const [hours, setHours] = useState('')
+  const took = (r) => { setD(r.data); setHours(String(r.data.decided ? r.data.hours : r.data.default)) }
+  useEffect(() => { launcher.get('/admin/system/idle').then(took).catch(() => {}) }, [])
+  if (!d) return null
+  const n = Number(hours)
+  const bad = hours === '' || !Number.isInteger(n) || n < 0 || n > d.max
+  const save = () => launcher.put('/admin/system/idle', { hours: n })
+    .then((r) => { took(r); notify(tr('p_idle_saved'), 'ok') })
+    .catch((e) => notify(e?.response?.data?.detail || String(e), 'bad'))
+  return (
+    <Panel title={tr('p_idle')}>
+      <Field label={tr('p_idle_after')}>
+        <input style={input} type="number" min={0} max={d.max} value={hours} aria-label={tr('p_idle_after')}
+          onChange={(e) => setHours(e.target.value)} />
+        <span style={fieldMuted}>{tr('p_idle_unit', bad ? null : n, d.default)}</span>
+        <Button variant="primary" disabled={bad || (d.decided && n === d.hours)} onClick={save}>{tr('p_save')}</Button>
+      </Field>
+      {!d.decided && <Field label=""><span style={fieldMuted}>{tr('p_idle_undecided')}</span></Field>}
+      {d.resting.length > 0 && <Field label={tr('p_home_rest')}>{d.resting.map((r) => <Pill key={r.key}>{r.key}</Pill>)}</Field>}
+      <Field label="">{<span style={fieldMuted}>{tr('p_idle_hint')}</span>}</Field>
+    </Panel>
+  )
+}
+
 export default function SystemAdmin() {
   const { lang } = useLang()
   const [d, setD] = useState(null)          // server status
@@ -265,6 +292,7 @@ export default function SystemAdmin() {
     <>
       <Autostart />
       <Watch />
+      <Idle />
       <Panel title={tr("p_service_port_pool")} hint={msg}
         right={<Button variant="secondary" onClick={load}>{tr("p_refresh")}</Button>}>
         <Field label={tr("p_in_use")}>

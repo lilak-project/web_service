@@ -6,6 +6,7 @@ import { Panel, Field, FieldActions, Row, Pill, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
 import { lookOf } from './RackView'
 import Tile from './ServiceTile'
+import { PortsLine, portsSay, usePorts } from './ports'
 
 // icon · name · state · what it is · the one button
 // The state column is a fixed width, not `auto`: "installed" and "not
@@ -41,6 +42,7 @@ export default function StoreView({ onChanged, cards = [] }) {
   useEffect(() => { load(); return () => clearInterval(poll.current) }, [])  // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight }, [job])
 
+  const ports = usePorts(job?.status)
   const running = job && (job.status === 'queued' || job.status === 'running')
 
   function watch(jobId, name) {
@@ -62,6 +64,8 @@ export default function StoreView({ onChanged, cards = [] }) {
     setErr('')
     try {
       const { data } = await launcher.post(`/admin/store/${path}`, { name })
+      const short = portsSay(data.ports)
+      if (short) notify(short, 'warn')
       watch(data.job_id, name)
     } catch (e) { setErr(e?.response?.data?.detail || failMsg) }
   }
@@ -86,6 +90,7 @@ export default function StoreView({ onChanged, cards = [] }) {
     <div className="svc-mg">
       <Panel bare title={tr("p_service_catalogue")}
         hint={items ? String(items.filter((x) => !x.part_of).length) : '…'}>
+        <PortsLine ports={ports} />
         {/* A grid, not a flex line: fourteen rows only read as a list if the
             state, the description and the button start at the same x on each. */}
         <Row className="cols head" style={COLS}>
@@ -117,7 +122,12 @@ export default function StoreView({ onChanged, cards = [] }) {
             </span>
             {/* Truncated with an ellipsis rather than wrapping the row; the
                 whole sentence is on the cell's own tooltip. */}
-            <span className="sub ell" title={L(s.ko, s.en)}>{L(s.ko, s.en)}</span>
+            {/* An install says first how many ports it takes, and when that is more than are left. */}
+            {s.registered || !s.ports || !ports
+              ? <span className="sub ell" title={L(s.ko, s.en)}>{L(s.ko, s.en)}</span>
+              : <span className="sub ell" title={`${tr('p_ports_need', s.ports, ports.free)}${s.ports > ports.free ? `. ${tr(`p_ports_${ports.state}`, ports.to)}` : ''}\n${L(s.ko, s.en)}`}>
+                  <span style={s.ports > ports.free ? { color: 'var(--dock-warning-text)' } : undefined}>
+                    {tr(s.ports > ports.free ? 'p_ports_n_short' : 'p_ports_n', s.ports)}</span> · {L(s.ko, s.en)}</span>}
             {s.registered ? (
               <Button variant="secondary" disabled={running} onClick={() => update(s.name)}
                 title={tr("p_git_pull_then_rebuild")}>

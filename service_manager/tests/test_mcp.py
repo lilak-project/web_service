@@ -640,6 +640,22 @@ class Gates(unittest.TestCase):
         finally:
             mcp._portal = real
 
+    def test_an_argument_never_leaves_its_path(self):
+        tok = self.issue()
+        for bad in ("../../admin/system/ports", "../../../pp/mail/mail/api/drafts", "..", "1/../2", "1?x", "1#x", "%2e%2e/x"):
+            r = call(tok, "agent_run", id=bad)
+            self.assertTrue(r["isError"], bad)
+            self.assertIn("실행 번호", r["content"][0]["text"])
+        self.assertNotIn("실행 번호", call(tok, "agent_run", id="1")["content"][0]["text"])
+        # and the door every tool goes through, whatever a tool forgot to check
+        for bad in ("/api/a/../admin", "/pp/note/n/api/notes/..", "/pp/x/%2e%2e/y", "/api/a?b", "/api/a#b", "/api/a%5c..%5cb"):
+            with self.assertRaises(mcp.ToolError, msg=bad):
+                asyncio.run(mcp._self(None, None, "GET", bad))
+            with self.assertRaises(mcp.ToolError, msg=bad):
+                asyncio.run(mcp._as_sender(None, None, "GET", "inbox", bad))
+        for ok in ("/api/agent/runs/1", "/pp/note/n/api/notes/a..b%20c%3F", "/pp/note/n/api/notes/v1.2"):
+            self.assertEqual(mcp._straight(ok), ok)
+
     def test_evidence_links_set_references_once_each(self):
         jobs = [{"id": "jobrun-20261112-005005-915d7d", "tags": [],
                  "evidence": [{"svc": "reference_manager", "proj": "refs", "id": "r1", "place": "Figure 3", "state": "agent"}]}]
@@ -920,6 +936,12 @@ class Gates(unittest.TestCase):
             mcp._portal, mcp._rack, mcp._inbox, mcp._inbox_of = real, real_rack, real_inbox, real_of
             mcp.registry.write_share_sets([])
 
+    def test_what_was_corrected_on_proposed_tags_comes_back_to_the_sender(self):
+        t = [{"service": "note", "id": "x", "proposed": ["STARK"], "added": ["gain"], "left_out": False}]
+        self.assertEqual(mcp._proposal("ib", {"id": "a", "kind": "tags", "status": "approved", "tagged": t})["tagged"], t)
+        self.assertNotIn("tagged", mcp._proposal("ib", {"id": "a", "kind": "tags"}))
+        self.assertIn("`tagged`", next(x for x in mcp.TOOLS if x["name"] == "propose_tags")["description"])
+
     def test_guide_reads_the_jobboard_guide(self):
         d = mcp.registry.service_dir("jobboard")
         d.mkdir(parents=True, exist_ok=True)
@@ -928,6 +950,46 @@ class Gates(unittest.TestCase):
         r = call(self.issue(write=False), "guide")
         self.assertFalse(r["isError"], r)
         self.assertIn("# rules", r["content"][0]["text"])
+
+    def test_an_aim_is_passed_on_and_read_back(self):
+        aim = {"id": "a1", "title": "띠 맞춤", "state": "진행"}
+        job = {"id": "jobrun-20261112-000000-aaaaaa", "tags": ["job/aaaaaa"]}
+        sent = []
+        d = mcp.registry.service_dir("jobboard")
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "service.json").write_text(json.dumps({"kind": "rack"}))
+
+        def scoped(scope, write=True):
+            return mcp_tokens.issue(self.db, "t", self.user, write, 30, scope)
+
+        async def fake(request, grant, method, url, **kw):   # under _portal, so its scope check is the real one
+            if method == "GET":
+                return httpx.Response(200, json={"jobs": [job], "aims": [aim]})
+            sent.append((url, kw["json"]))
+            if kw["json"].get("jobs") == ["cccccc"]:
+                return httpx.Response(400, json={"detail": "잡을 찾지 못했습니다: cccccc"})
+            return httpx.Response(200, json={"aim": aim, "record": job})
+        real, mcp._self = mcp._self, fake
+        try:
+            tok = scoped("jobboard/spirit")
+            body = {"title": "띠 맞춤", "done": "", "jobs": ["aaaaaa"], "changes": {"aaaaaa": "2σ"}}
+            r = call(tok, "set_aim", **body)
+            self.assertFalse(r["isError"], r)
+            self.assertEqual(sent, [("/pp/jobboard/spirit/api/aims", body)], "as given, an emptied field too")
+            self.assertIn("a1", r["content"][0]["text"])
+            r = call(tok, "set_aim", title="x", jobs=["cccccc"])
+            self.assertTrue(r["isError"])
+            self.assertIn("cccccc", r["content"][0]["text"], "jobboard's own words")
+            n = len(sent)
+            self.assertTrue(call(scoped("jobboard/spirit", False), "set_aim", **body)["isError"], "a reading token")
+            self.assertTrue(call(scoped("note"), "set_aim", **body)["isError"], "another service's token")
+            self.assertEqual(len(sent), n)
+            r = call(tok, "get_record", service="jobboard", project="spirit", id="a1")
+            self.assertIn('aims', r["content"][0]["text"])
+            self.assertFalse(call(tok, "update_job", id="aaaaaa", change="cut 2σ")["isError"])
+            self.assertEqual(sent[-1][1]["fields"]["change"], "cut 2σ")
+        finally:
+            mcp._self = real
 
     def test_a_job_takes_its_parents_where_jobrun_named_none(self):
         jobs = [{"id": "jobrun-20261112-000000-aaaaaa", "tags": ["job/aaaaaa"]},
@@ -1591,6 +1653,12 @@ class Gates(unittest.TestCase):
         self.assertEqual(c.post("/api/services/solo/projects", headers=h, json={"name": "two"}).status_code, 400)
         self.assertEqual(c.post("/api/services/solo/projects/import", headers=h, files={"file": ("two.zip", z.getvalue())}).status_code, 400)
         self.assertEqual([x.name for x in (d / "projects").iterdir()], ["box"])
+        # set_whole (mail's further mailboxes): more projects may be made, a set still joins the main one
+        (d / "service.json").write_text(json.dumps({"kind": "generic", "entry_project": "box", "capabilities": {
+            "multi_project": True, "single_project": True, "set_whole": True}}))
+        self.assertEqual(c.post("/api/services/solo/projects", headers=h, json={"name": "a-second"}).status_code, 201)
+        from app import project_runtime
+        self.assertEqual(project_runtime.the_one("solo"), "box")            # not the first by name
         # registered before it had projects (a portal start adds the new capability alone): still joins as ""
         from app import project_runtime
         (registry.service_dir("analysis") / "service.json").write_text(json.dumps({"kind": "generic", "capabilities": {"multi_project": False, "single_project": True}}))
@@ -1715,6 +1783,189 @@ class Gates(unittest.TestCase):
             self.assertTrue(call(tok, "add_file", job="e8c5b8", file="pid.png", text="x")["isError"])
         finally:
             mcp._portal, mcp._note = real, real_note
+
+    def test_purchases_are_read_made_changed_and_given_photos(self):
+        import base64
+        from unittest import mock
+        doc = {"reports": [{"id": "trip", "kind": "trip_plan", "title": "t"}]}
+        up = []
+
+        async def fake(request, grant, svc, method, path, proj="", **kw):      # the rack store's four routes
+            self.assertEqual(svc, "paperwork")
+            j = kw.get("json") or {}
+            if path == "data":
+                return httpx.Response(200, json=doc)
+            if path == "records":
+                doc["reports"].insert(0, {**j["record"], "id": f"p{len(doc['reports'])}"})
+                return httpx.Response(200, json={"record": doc["reports"][0]})
+            if path == "records/update":
+                hit = next(r for r in doc["reports"] if r["id"] == j["id"])
+                hit.update(j["fields"])
+                return httpx.Response(200, json={"record": hit})
+            if path == "uploads":
+                if kw["content"].startswith(b"MZ"):
+                    return httpx.Response(415, json={"detail": "받지 않는 파일 형식입니다."})
+                up.append(kw["content"])
+                return httpx.Response(200, json={"id": f"f{len(up)}", "name": kw["params"]["name"], "type": "image/jpeg"})
+            return httpx.Response(200, content=up[int(path.split("/")[1][1:]) - 1])
+
+        b64 = lambda raw: base64.b64encode(raw).decode()
+        jpg = b"\xff\xd8\xff" + b"x" * 20
+        out = lambda r: json.loads(r["content"][0]["text"])
+        with mock.patch.object(mcp, "_portal", fake), mock.patch.object(mcp, "_main", lambda g, s: "paperwork"):
+            tok, read = self.issue(), self.issue(write=False)
+            made = out(call(tok, "add_purchase", goods=" cable ", vendor="V", price="1,350,000", bought="2020-01-02", lead=7))
+            self.assertEqual((made["goods"], made["price"], made["currency"], made["due"], made["state"]),
+                             ("cable", 1350000, "KRW", "2020-01-09", "late"))
+            pid = made["id"]
+            for bad in ({"goods": ""}, {"goods": "x", "price": "-1"}, {"goods": "x", "price": "many"}, {"goods": "x", "bought": "2026-2-3"},
+                        {"goods": "x", "currency": "BTC"}, {"goods": "x", "received": False, "received_on": "2026-01-01"},
+                        {"goods": "x", "lead": 1.5}):
+                self.assertTrue(call(tok, "add_purchase", **bad)["isError"], bad)
+            self.assertEqual(len(doc["reports"]), 2)
+            got = out(call(tok, "update_purchase", id=pid, qty="8", shipping="30000", extra="0"))
+            self.assertEqual((got["qty"], got["extra"], got["unit_price"]), (8, 0, 165000))
+            self.assertTrue(call(tok, "update_purchase", id=pid, qty="1.5")["isError"])
+            self.assertTrue(call(tok, "update_purchase", id=pid, links=["javascript:alert(1)"])["isError"])
+            call(tok, "update_purchase", id=pid, links=["https://a.kr/x ", "https://a.kr/x"])
+            self.assertEqual(out(call(tok, "list_purchases", id=pid))["links"], ["https://a.kr/x"])
+            # a day ticks, false takes the day away, what is not given stays
+            deal = {"bundle": "Boards", "how": "foreign", "contract": "2026-B0000", "contract_from": "2026-03-01", "contract_to": "2026-04-01",
+                    "paid_krw": "50,000,000", "duty_until": "2029-07-30"}
+            got = out(call(tok, "update_purchase", id=pid, **deal))
+            self.assertEqual({k: got[k] for k in deal}, {**deal, "paid_krw": 50000000})
+            for bad in ({"how": "cash"}, {"contract_to": "July"}, {"contract_from": "2026-04-02", "contract_to": "2026-04-01"}, {"paid_krw": "-1"}):
+                self.assertTrue(call(tok, "update_purchase", id=pid, **bad)["isError"], bad)
+            plan = out(call(tok, "add_purchase", goods="quote only", contract_to="2020-02-01"))
+            self.assertEqual((plan["state"], plan["due"]), ("planned", "2020-02-01"))
+            doc["reports"].remove(next(r for r in doc["reports"] if r["id"] == plan["id"]))
+            got = out(call(tok, "update_purchase", id=pid, received_on="2020-01-08"))
+            self.assertEqual((got["state"], got["received_on"], got["price"]), ("received", "2020-01-08", 1350000))
+            got = out(call(tok, "update_purchase", id=pid, received=False))
+            self.assertEqual((got["state"], doc["reports"][0]["receivedOn"]), ("late", ""))
+            for bad in ({"id": pid}, {"id": "trip", "memo": "x"}, {"id": "none", "memo": "x"}):
+                self.assertTrue(call(tok, "update_purchase", **bad)["isError"], bad)
+            self.assertNotIn("memo", doc["reports"][1])
+            # files go after those there; a photo must be one
+            self.assertEqual(len(out(call(tok, "add_purchase_files", **{"id": pid, "as": "goods", "name": "a.jpg", "data": b64(jpg)}))["added"]), 1)
+            call(tok, "add_purchase_files", **{"id": pid, "as": "goods", "name": "b.jpg", "data": b64(jpg)})
+            call(tok, "add_purchase_files", **{"id": pid, "as": "statement", "name": "s.pdf", "data": b64(b"%PDF-1")})
+            self.assertEqual([f["name"] for f in doc["reports"][0]["goodsPhotos"]], ["a.jpg", "b.jpg"])
+            for bad in ({"as": "goods", "name": "s.pdf", "data": b64(b"%PDF-1")}, {"as": "statement", "name": "x.exe", "data": b64(b"MZ")},
+                        {"as": "other", "name": "a.jpg", "data": b64(jpg)}, {"as": "goods"}, {"as": "goods", "name": "../a.jpg", "data": b64(jpg)},
+                        {"as": "goods", "path": "/etc/hosts"}, {"id": "trip", "as": "goods", "name": "a.jpg", "data": b64(jpg)}):
+                self.assertTrue(call(tok, "add_purchase_files", **{"id": pid, **bad})["isError"], bad)
+            self.assertEqual(len(up), 3)
+            # a trip takes the photos of its report and any papers, by the same tool; its words are not changed here
+            for as_, name in (("report", "r.jpg"), ("unsorted", "ticket.pdf")):
+                call(tok, "add_purchase_files", **{"id": "trip", "as": as_, "name": name, "data": b64(jpg)})
+            got = out(call(read, "list_purchases", id="trip"))
+            self.assertEqual({k: [f["name"] for f in v] for k, v in got["files"].items()}, {"report": ["r.jpg"], "unsorted": ["ticket.pdf"]})
+            self.assertEqual(call(read, "view_purchase_file", id="trip", file="f4")["content"][0]["type"], "image")
+            self.assertTrue(call(tok, "add_purchase_files", **{"id": pid, "as": "report", "name": "a.jpg", "data": b64(jpg)})["isError"])
+            self.assertTrue(call(tok, "add_purchase_files", **{"id": "trip", "as": "report", "name": "s.pdf", "data": b64(b"%PDF-1")})["isError"])
+            del up[3:]
+            # the fields a contract's papers fill, and a folder kept in its folders: once, however often it is asked
+            more = {"fund": "F", "vat": "1,000", "paid_on": "2020-02-03", "duty_free": True, "place": "R101"}
+            out(call(tok, "update_purchase", id=pid, **more))
+            whole = out(call(read, "list_purchases", id=pid))
+            self.assertEqual({k: whole[k] for k in more}, {**more, "vat": 1000})
+            self.assertTrue(call(tok, "update_purchase", id=pid, duty_free="yes")["isError"])
+            self.assertEqual(json.loads(call(tok, "update_purchase", id=pid, held="cancelled")["content"][0]["text"])["state"], "cancelled")
+            self.assertTrue(call(tok, "update_purchase", id=pid, held=True)["isError"])
+            call(tok, "update_purchase", id=pid, held="")
+            shelf = out(call(tok, "add_purchase", goods="manuals", shelf=True))
+            self.assertEqual((doc["reports"][0]["title"], doc["reports"][0]["kind"]), ("manuals", "shelf"))
+            for bad in ({"price": "1"}, {"received": True}):
+                self.assertTrue(call(tok, "update_purchase", id=shelf["id"], **bad)["isError"], bad)
+            with tempfile.TemporaryDirectory() as d, mock.patch.object(mcp, "_owner_is_manager", lambda g: True), \
+                    mock.patch("app.routers.reach.decide", lambda *a: {"allowed": True}):
+                root = Path(d).resolve() / "buy"
+                for name, raw in (("a.txt", b"1"), ("in/a.txt", b"2"), ("in/B.JPG", jpg), (".DS_Store", b"x"), ("private/id.png", b"p"), ("empty.txt", b"")):
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_bytes(raw)
+                sid, ask = shelf["id"], {"id": shelf["id"], "as": "unsorted", "folder": str(root), "skip": ["private"]}
+                call(tok, "add_purchase_files", **{"id": sid, "as": "unsorted", "name": "B.jpg", "data": b64(jpg)})
+                with mock.patch.object(mcp, "FOLDER_ONCE", 1):
+                    got = out(call(tok, "add_purchase_files", **ask))
+                self.assertEqual((got["added"], got["given_a_folder"], got["left"]), (1, 1, 1))
+                self.assertEqual(out(call(tok, "add_purchase_files", **ask))["added"], 1)
+                got = out(call(tok, "add_purchase_files", **ask))
+                self.assertEqual((got["added"], got["given_a_folder"], got["left"]), (0, 0, 0))
+                self.assertEqual([(f.get("dir", ""), f["name"]) for f in doc["reports"][0]["docs"]], [("in", "B.jpg"), ("", "a.txt"), ("in", "a.txt")])
+                self.assertTrue(call(tok, "add_purchase_files", **{**ask, "folder": str(root / "none")})["isError"])
+                with mock.patch("app.routers.reach.decide", lambda *a: {"allowed": False, "status": "waiting"}):
+                    self.assertTrue(call(tok, "add_purchase_files", **ask)["isError"])
+            doc["reports"].pop(0)
+            del up[3:]
+            # reading: a read token too; trips are left out
+            got = out(call(read, "list_purchases", query="cable", state="late", since="2020-01-01"))["purchases"]
+            self.assertEqual([(x["id"], x["files"]) for x in got], [(pid, {"goods": 2, "statement": 1})])
+            self.assertEqual(out(call(read, "list_purchases", state="inspected"))["purchases"], [])
+            self.assertEqual(out(call(read, "list_purchases", id=pid))["files"]["goods"][1]["id"], "f2")
+            pic = call(read, "view_purchase_file", id=pid, file="f2")["content"][0]
+            self.assertEqual((pic["type"], pic["mimeType"], base64.b64decode(pic["data"])), ("image", "image/jpeg", jpg))
+            for f in ("f3", "nope"):                                 # a PDF, one not of this purchase
+                self.assertTrue(call(read, "view_purchase_file", id=pid, file=f)["isError"], f)
+            for name, args in (("add_purchase", {"goods": "x"}), ("update_purchase", {"id": pid, "memo": "x"}),
+                               ("add_purchase_files", {"id": pid, "as": "goods", "name": "a.jpg", "data": b64(jpg)})):
+                self.assertTrue(call(read, name, **args)["isError"], name)
+
+    def test_a_purchase_is_proposed_from_its_photos_once(self):
+        from unittest import mock
+        jpg = lambda i: {"id": i, "name": f"{i}.jpg"}
+        doc = {"reports": [{"id": "p1", "kind": "purchase", "goods": "", "vendor": "V", "price": "", "currency": "KRW",
+                            "received": False, "receivedOn": "", "goodsPhotos": [jpg("a")], "papers": [{"id": "s", "name": "s.pdf"}]},
+                           {"id": "p2", "kind": "purchase", "goods": "no photo"}, {"id": "trip", "kind": "trip_plan", "goodsPhotos": [jpg("t")]}]}
+        left, cards = [], []
+
+        async def portal(request, grant, svc, method, path, proj="", **kw):
+            return httpx.Response(200, json=doc)
+
+        async def leave(request, grant, target, args, fields, dest="", home=None):
+            left.append((target, fields, dest))
+            cards.append({"id": f"c{len(cards)}", "status": "waiting", "purchase": {"id": fields["match"]["id"], "photos": fields["photos"]}})
+            return {"id": cards[-1]["id"], "status": "waiting"}
+
+        async def mine(request, grant, proj="", status=""):
+            for x in cards:
+                yield "inbox", x
+
+        out = lambda r: json.loads(r["content"][0]["text"])
+        with mock.patch.object(mcp, "_portal", portal), mock.patch.object(mcp, "_main", lambda g, s: "paperwork"), \
+                mock.patch.object(mcp, "_leave", leave), mock.patch.object(mcp, "_mine", mine):
+            tok = self.issue(write=False)                             # proposing writes nothing: a read token may
+            todo = lambda: [x["id"] for x in out(call(tok, "list_purchases", to_fill=True))["purchases"]]
+            self.assertEqual(todo(), ["p1"])
+            self.assertTrue(call(tok, "list_purchases", limit="abc")["isError"])
+            for bad in ({"vendor": "W"}, {}, {"currency": "USD"}, {"goods": "g", "photos": ["zz"]}, {"goods": "g", "id": "trip"},
+                        {"goods": "g", "photos": ["s"]}, {"received": False}, {"goods": {"a": 1}}, {"goods": "x" * 2001},
+                        {"price": "abc"}, {"qty": "-3"}, {"bought": ["x"]}, {"received": "yes"}):
+                self.assertTrue(call(tok, "propose_purchase", **{"id": "p1", "why": "w", **bad})["isError"], bad)
+            self.assertEqual(left, [])
+            call(tok, "propose_purchase", id="p1", why="w", goods="g", price="10", currency="USD", shipping="0", received_on="2026-12-23", photos=["a"])
+            target, fields, dest = left[0]
+            self.assertEqual((target, fields["fill"], fields["mode"], dest), ("purchase",
+                             {"goods": "g", "price": 10, "shipping": 0, "currency": "USD", "received": True, "receivedOn": "2026-12-23"}, "update", "paperwork"))
+            self.assertTrue(call(tok, "propose_purchase", id="p1", why="w", goods="g", photos=["a"])["isError"])   # one is waiting
+            self.assertEqual(todo(), [])
+            self.assertEqual(out(call(tok, "my_proposals"))["proposals"][0]["purchase"], {"id": "p1", "photos": ["a"]})   # what a revise needs
+            cards[0]["status"] = "discarded"                          # said no: the same photo is not read again,
+            self.assertEqual(todo(), [])
+            cards.clear()                                             # nor once the inbox has dropped the card
+            self.assertEqual(todo(), [])
+            doc["reports"][0]["inspectedPapers"] = [jpg("b")]         # a new one is, and only it is named
+            self.assertEqual([(x["id"], x["new"]) for x in out(call(tok, "list_purchases", to_fill=True))["purchases"]], [("p1", ["b"])])
+            self.assertEqual(out(call(tok, "propose_purchase", id="p1", why="nothing to read", photos=["b"]))["status"], "read")
+            self.assertEqual((todo(), len(left)), ([], 1))            # read, nothing in it: noted, not proposed
+
+    def test_purchase_tools_show_only_where_paperwork_is_reached(self):
+        from unittest import mock
+        names = lambda scope: {t["name"] for t in mcp._listed(True, scope) if "purchase" in t["name"]}
+        with mock.patch.object(mcp.registry, "manifest_path", lambda s: Path(__file__)):
+            self.assertEqual((len(names("")), len(names("paperwork/paperwork")), names("note/note")), (6, 6, set()))
+        with mock.patch.object(mcp.registry, "manifest_path", lambda s: Path("/nonexistent")):
+            self.assertEqual(names(""), set())
 
     def test_note_id_cannot_climb_out_of_the_path(self):
         for bad in ("../../x", "a/b", "a\\b", ".hidden"):

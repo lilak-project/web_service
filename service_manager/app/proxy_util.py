@@ -237,10 +237,12 @@ async def stream_proxy(
             await upstream.aclose()
         # Only here: this reads every manifest, and most responses are not a page.
         # `links`: where a link to each service points (its main project, or this
-        # project's share set's); `share`: the set itself, whose tags it reads.
+        # project's share set's); `share`: the set itself, whose tags it reads; `linkset`:
+        # share and the members that take links but no tags. A page of those gets it too.
         if service and service.get("project"):
             share = registry.share_for(service["name"], service["project"])
             links = {**registry.link_projects(), **share}
+            service = {**service, "linkset": registry.linkset_for(service["name"], service["project"])}
             if service["name"] in links:
                 service = {**service, "links": links, "share": share,
                            "shareName": registry.share_name_for(service["name"], service["project"])}

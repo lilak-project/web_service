@@ -7,6 +7,7 @@ import { Panel, Row, Pill, fieldInput, fieldMuted, fieldChip } from './Field'
 import { notify } from './settingsMsg'
 import { lookOf } from './RackView'
 import Tile from './ServiceTile'
+import CloseX from './CloseX'
 
 /**
  * GroupManagePanel — a service group's settings, in the same panels the account
@@ -116,8 +117,7 @@ export default function GroupManagePanel({ group, members = [], onChanged }) {
           : grants.map((g) => (
             <span key={g.user_id ?? g.id ?? g.username} style={fieldChip}>
               {g.username}{g.admin ? ' · admin' : ''}
-              <button type="button" className="set-plain set-x" title={tr("p_revoke")}
-                onClick={() => revoke(g.user_id ?? g.id)}>✕</button>
+              <CloseX title={tr("p_revoke")} onClick={() => revoke(g.user_id ?? g.id)} />
             </span>
           )),
         <>

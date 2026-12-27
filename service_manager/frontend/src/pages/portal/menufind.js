@@ -17,7 +17,7 @@ export const MENU_WORDS = {
   groups: ['p_groups', 'p_new_group_2'],
   invites: ['p_issued_codes', 'p_new_code', 'p_signup_title'],
   paths: ['p_paths_add', 'p_paths_all', 'p_paths_waiting'],
-  system: ['p_mcp_tokens', 'p_restart_all', 'p_service_port_pool', 'p_watch', 'p_autostart'],
+  system: ['p_mcp_tokens', 'p_restart_all', 'p_service_port_pool', 'p_watch', 'p_idle', 'p_autostart'],
   mcp: ['p_mcp_by_set', 'p_mcp_connections', 'p_mcp_tokens'],
   sync: ['p_sa_history', 'p_sa_link_all', 'p_sa_requests', 'p_sa_services_here', 'p_tunnels'],
   handshake: ['portal_hs_title', 'portal_admin_register_manual'],

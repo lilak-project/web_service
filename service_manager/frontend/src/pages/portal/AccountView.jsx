@@ -20,6 +20,7 @@ import AgentsView from './AgentsView'
 import GuideView from './GuideView'
 import ProfileEditor from './ProfileEditor'
 import GroupMark from './GroupMark'
+import CloseX from './CloseX'
 import ExpandBox from './ExpandBox'
 import PasskeysPanel from './PasskeysPanel'
 import HomePlace from './HomePlace'
@@ -527,7 +528,7 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
                   : (u.groups || []).map((g) => (
                       <span key={g.id} style={fieldChip}>
                         <GroupMark icon={g.icon} color={g.color} size={13} /> {g.name}
-                        <button type="button" className="set-plain set-x" onClick={() => removeFromGroup(u, g)} title={tr("p_remove")}>✕</button>
+                        <CloseX onClick={() => removeFromGroup(u, g)} title={tr("p_remove")} />
                       </span>
                     ))}
               </Field>
@@ -553,10 +554,10 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
                   : <>
                       {(u.permissions || []).filter((p) => p.admin).map((p, i) => (
                         <span key={'d' + i} style={{ ...fieldChip, fontFamily: 'var(--font-mono)' }}>{p.service}{p.project ? '/' + p.project : ' (' + tr("p_all") + ')'}
-                          <button type="button" className="set-plain set-x" onClick={() => revokeScopedAdmin(u, p)} title={tr("p_revoke")}>✕</button>
+                          <CloseX onClick={() => revokeScopedAdmin(u, p)} title={tr("p_revoke")} />
                         </span>
                       ))}
-                      {/* group-inherited admin: revoked from the group, not per-user — no ✕ here */}
+                      {/* group-inherited admin: revoked from the group, not per-user — no × here */}
                       {(u.inherited_permissions || []).filter((p) => p.admin).map((p, i) => (
                         <span key={'g' + i} style={{ ...fieldChip, fontFamily: 'var(--font-mono)' }} title={tr("p_inherited_from_group")}>
                           {p.service}{p.project ? '/' + p.project : ' (' + tr("p_all") + ')'} · {p.group}

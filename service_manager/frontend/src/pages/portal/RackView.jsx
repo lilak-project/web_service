@@ -10,6 +10,7 @@ import ServiceSingle from './ServiceSingle'
 import { copyText } from './copyText'
 import { notify } from './settingsMsg'
 import Tile from './ServiceTile'
+import { PortsLine, portsSay, usePorts } from './ports'
 import { cardKey, servicesTouched, setsRefused } from './groupcards'
 
 /**
@@ -127,7 +128,11 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     if (!name) return
     setAdding((a) => ({ ...a, busy: true, err: null }))
     launcher.post(`/services/${adding.svc}/projects`, { name })
-      .then(() => { loadProjects(adding.svc); setAdding(null) })
+      .then((r) => {
+        loadProjects(adding.svc); setAdding(null)
+        const short = portsSay(r.data.ports)
+        if (short) notify(short, 'warn')
+      })
       .catch((e) => setAdding((a) => ({ ...a, busy: false, err: errText(e) })))
   }
 
@@ -164,8 +169,10 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     try { await launcher.delete(`/share-sets/templates/${encodeURIComponent(t.name)}`); setMk((m) => ({ ...m, tpl: 0 })); loadTpls() }
     catch (e) { notify(errText(e), 'bad') }
   }
-  // The set just made: scrolled to, and its title bar blinks once. Scrolled to again whenever it moves
-  // while it blinks: it is drawn first after the others, then where its sidebar group stands once that reloads.
+  const [portsAt, setPortsAt] = useState(0)
+  const portsLeft = usePorts(portsAt)
+  // The set just made: scrolled to, and its title bar blinks once. Set only after the sidebar's groups are
+  // read again, so its panel already stands in its place; scrolled to again should it still move while it blinks.
   const [flash, setFlash] = useState('')
   useEffect(() => {
     if (!flash) return undefined
@@ -186,11 +193,14 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       // The new project cards start hidden in this account's own bar where ticked.
       const hide = t.services.filter((v) => hideSet.has(v)).map((v) => `${v}/${project}`)
       if (hide.length) onHideCards?.(hide)
-      setMsg({ tone: 'ok', text: tr('p_share_made', name, r.data.made.length, r.data.joined.length)
+      const short = portsSay(r.data.ports)
+      setPortsAt((n) => n + 1)
+      setMsg({ tone: short ? 'warn' : 'ok', text: tr('p_share_made', name, r.data.made.length, r.data.joined.length)
+        + (short ? `. ${short}` : '')
         + (r.data.skipped?.length ? ` ${tr('p_share_skipped', r.data.skipped.map(label).join(', '))}` : '') })
       setMk({ ...mk, name: '' })
+      await onChanged?.()      // its sidebar group first: until then its panel stands last, and the page would go there and back
       setFlash(name)
-      onChanged?.()
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
   }
 
@@ -243,6 +253,12 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   // A set holds one project per service: a link to that service needs one place.
   const twoOfOne = new Set(pickedCards.map((c) => c.svc)).size < pickedCards.length
   const pickedInSet = pickedCards.some((c) => setOf(c.svc, c.proj) >= 0)
+  // The button itself says it copied: a group's own page shows no ok message (only bad ones).
+  const copyTok = async (what, text) => {
+    const ok = await copyText(text)
+    setTok((t) => t && { ...t, copied: ok ? what : null })
+    if (!ok) setMsg({ tone: 'bad', text: tr('p_mcp_copy_failed') })
+  }
   const toggle = (k) => { if (readOnly) return; setMsg(null); setPicked((old) => { const n = new Set(old); if (n.has(k)) n.delete(k); else n.add(k); return n }) }
   const leave = (s, c) => { for (const t of s) if (t.members?.[c.svc] === c.proj) delete t.members[c.svc] }
   // Moving in a project of a service the set already holds pushes the old one out.
@@ -408,8 +424,9 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
       await launcher.put(`/admin/service-groups/${g.id}`, { share_set: name })
       try { take((await launcher.put('/share-sets', { sets: [...(sets || []), { name, members }] })).data) }
       catch (e) { await launcher.put(`/admin/service-groups/${g.id}`, { share_set: '' }).catch(() => {}); throw e }
-      loadShared(); onChanged?.(); setFlash(name)
+      loadShared()
       setMsg({ tone: 'ok', text: tr('p_sg_linked', name) })
+      await onChanged?.(); setFlash(name)      // as make: scrolled to where its group stands
     } catch (e) { setMsg({ tone: 'bad', text: errText(e) }) }
   }
   // ── One panel for every group, linked (a set) or not: 1 name, 2 project name, 3 cards, 4 MCP, 5 admins.
@@ -734,6 +751,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
             onChange={(e) => setMk({ ...mk, name: e.target.value })} />
           <button type="button" disabled={!tpls[mk.tpl] || dirty} title={dirty ? tr('p_share_tpl_save_first') : undefined} onClick={make}>{tr('p_share_tpl_make')}</button>
         </Row>
+        <PortsLine ports={portsLeft} need={tpls[mk.tpl]?.ports || 0} />
         {/* Named by the template but not on this portal: said, so a group made without it is not a surprise. */}
         {(tpls[mk.tpl]?.missing || []).length > 0 && (
           <Row className="sub" style={{ flexWrap: 'wrap', gap: 6, height: 'auto', paddingTop: 6, paddingBottom: 6 }}>
@@ -841,14 +859,12 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                   <span style={{ flex: '1 1 100%' }}>{tr('p_share_tok_once')}</span>
                   <input readOnly value={mcpLine(st, tok.made, tok.client)} onFocus={(e) => e.target.select()} aria-label={tr('p_share_tok')}
                     style={{ flex: '1 1 320px', fontFamily: 'var(--font-mono)' }} />
-                  <button type="button" onClick={() => copyText(mcpLine(st, tok.made, tok.client))
-                    .then((ok) => setMsg({ tone: ok ? 'ok' : 'bad', text: tr(ok ? 'p_mcp_copied' : 'p_mcp_copy_failed') }))}>
-                    {tr('p_mcp_copy')}</button>
+                  <button type="button" onClick={() => copyTok('line', mcpLine(st, tok.made, tok.client))}>
+                    {tr(tok.copied === 'line' ? 'p_mcp_copied' : 'p_mcp_copy')}</button>
                   {/* The token alone, for a client that takes it from an environment variable (Codex
                       --bearer-token-env-var): copied, never shown. */}
-                  <button type="button" title={tr('p_mcp_copy_token_hint')} onClick={() => copyText(tok.made)
-                    .then((ok) => setMsg({ tone: ok ? 'ok' : 'bad', text: tr(ok ? 'p_mcp_copied' : 'p_mcp_copy_failed') }))}>
-                    {tr('p_mcp_copy_token')}</button>
+                  <button type="button" title={tr('p_mcp_copy_token_hint')} onClick={() => copyTok('token', tok.made)}>
+                    {tr(tok.copied === 'token' ? 'p_mcp_copied' : 'p_mcp_copy_token')}</button>
                   <button type="button" onClick={() => setTok(null)}>{tr('p_mcp_done')}</button>
                 </> : <>
                   <span style={{ flex: '1 1 260px' }}>{tr('p_share_tok_explain', st.name)}</span>

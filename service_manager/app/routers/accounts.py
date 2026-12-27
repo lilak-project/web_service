@@ -424,6 +424,8 @@ class PrefsBody(BaseModel):
     chatRoom: Optional[str] = None
     # Where this account's own writes land: {set: <share set id or name>, over: {svc: proj}}.
     home: Optional[dict] = None
+    # Which record of authors this account is. See _clean_me.
+    me: Optional[dict] = None
 
 
 def _clean_layout(d: dict) -> dict:
@@ -507,6 +509,20 @@ def my_prefs(user: models.User = Depends(require_portal_user)):
     return {"prefs": prefs.get(user)}
 
 
+def _clean_me(me: Optional[dict]) -> Optional[dict]:
+    """{proj, id, names, emails} of the authors record that is this account; None takes it off."""
+    if me is None:
+        return None
+    text = lambda v, n: isinstance(v, str) and len(v) <= n                  # noqa: E731
+    out = {k: me.get(k) or "" for k in ("proj", "id")}
+    lists = {k: me.get(k) or [] for k in ("names", "emails")}
+    if not all(text(v, 100) for v in out.values()) or not out["id"].strip() or not all(
+            isinstance(v, list) and len(v) <= 20 and all(text(x, 200) for x in v) for v in lists.values()):
+        raise HTTPException(400, "'나'로 지정한 저자 기록이 올바르지 않습니다.")
+    return {**{k: v.strip() for k, v in out.items()},
+            **{k: [x.strip() for x in v if x.strip()] for k, v in lists.items()}}
+
+
 @router.put("/api/account/prefs")
 def update_prefs(body: PrefsBody, user: models.User = Depends(require_portal_user), db: Session = Depends(get_db)):
     """Save this account's own settings. Only the fields sent change."""
@@ -550,6 +566,8 @@ def update_prefs(body: PrefsBody, user: models.User = Depends(require_portal_use
         prefs.put(user, chatRoom=room or None)
     if "home" in data:
         prefs.put(user, home=_clean_home(data["home"]))
+    if "me" in data:
+        prefs.put(user, me=_clean_me(data["me"]))
     if "layout" in data:
         prefs.put(user, layout=_clean_layout(data["layout"]) if data["layout"] else None)
     if "zone" in data:

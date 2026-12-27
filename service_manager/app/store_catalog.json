@@ -258,7 +258,7 @@
       "repo": "https://github.com/lilak-project/lilak_paperwork.git",
       "label": "paperwork",
       "icon": "file-text",
-      "color": "#7c2d12",
+      "color": "#1f3d30",
       "needs_kit": true,
       "ko": "국외출장 계획안·보고서를 양식(hwpx)에 채워 만들기 — rack services를 먼저 설치",
       "en": "Trip plans and reports filled into the office's own hwpx forms — install rack services first"

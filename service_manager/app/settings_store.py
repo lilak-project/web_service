@@ -43,10 +43,19 @@ def _int(key: str, default: int) -> int:
 
 
 def port_range() -> tuple[int, int]:
-    """Effective (start, end) for the managed-service port pool. DB overrides win
-    over config defaults; a broken/absent value falls back to the config default."""
+    """Effective (start, end) for the managed-service port pool. The saved window (Settings →
+    System, or a request approved in the inbox) wins over SERVICE_PORT_START/END — as long as
+    those are what they were when it was saved. Changed since, the environment wins: an operator
+    who sets another window means it, and a test portal on a copied DB stays in its own ports."""
+    under = get("service_port_env")
+    if under is not None and under != _env_window():
+        return config.SERVICE_PORT_START, config.SERVICE_PORT_END
     return (_int("service_port_start", config.SERVICE_PORT_START),
             _int("service_port_end", config.SERVICE_PORT_END))
+
+
+def _env_window() -> str:
+    return f"{config.SERVICE_PORT_START}-{config.SERVICE_PORT_END}"
 
 
 def set_port_range(start: int, end: int) -> tuple[int, int]:
@@ -62,6 +71,7 @@ def set_port_range(start: int, end: int) -> tuple[int, int]:
         raise ValueError(f"포탈 포트({config.PORTAL_PORT})가 범위에 포함되면 안 됩니다.")
     set("service_port_start", str(start))
     set("service_port_end", str(end))
+    set("service_port_env", _env_window())
     return start, end
 
 

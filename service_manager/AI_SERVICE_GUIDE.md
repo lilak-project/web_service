@@ -233,7 +233,7 @@ Run the intake against elog so you can request the exact changes:
 
 | Q | Answer for elog | Consequence |
 |---|-----------------|-------------|
-| Q1 login | **Yes — SSO** | `accepts_portal_token: true`, link by `email`. elog already validates the token (shared `ELOG_SECRET_KEY`) and provisions by email (`auth._resolve_portal_user`). ✔ mostly done |
+| Q1 login | **Yes — SSO** | `accepts_portal_token: true`, link by `email`. elog has no accounts of its own: `lilak_portal_auth.identity` says who it is, and `auth._person` finds that person's row by email. ✔ done |
 | Q2 multi-project | **Multi → (A) portal-registered** | each elog **experiment** = one managed elog instance (`data/<name>/`, own DB/port). "New LILAK elog" already registers one. ✔ |
 | Q3 security | **Per experiment** | default tier 2; sensitive experiments → tier 1 (private) |
 | Q4 run | **managed** | `start.cmd: "uvicorn main:app"`, `health: "/api/projects"`. ✔ |

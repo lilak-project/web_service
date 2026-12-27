@@ -30,7 +30,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import config, models, registry
+from . import idle, config, models, registry
 from .db import SessionLocal
 from .deps import portal_token
 
@@ -128,7 +128,7 @@ async def sweep(app, dry_run: bool = False) -> list:
         return []
     found = []
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://portal", timeout=60,
-                                 headers={"Authorization": f"Bearer {jwt}", "Accept": "application/json"}) as c:
+                                 headers={"Authorization": f"Bearer {jwt}", "Accept": "application/json", idle.SWEEP: "1"}) as c:
         asked_in: dict = {}
         seen = _asked()
         for svc, proj, iproj, rule in _targets():

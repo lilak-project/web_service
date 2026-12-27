@@ -14,6 +14,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DATA="${PORTAL_DATA_ROOT:-$(cd "$HERE/.." && pwd)/data}"
 DEST="${1:?usage: backup.sh <dest-dir>}"
+# The content folder chosen in the portal (app/content.py) is kept in _content/ beside the data.
+CONTENT="${BACKUP_CONTENT-$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("path",""))' "$DATA/_portal/content.json" 2>/dev/null)}"
 
 [ -d "$DATA" ] || { echo "✗ data root not found: $DATA" >&2; exit 1; }
 mkdir -p "$DEST"
@@ -25,7 +27,7 @@ echo "▶ dest: $DEST"
 #    in step 2 are never removed.
 rsync -a --delete \
   --exclude='*.db' --exclude='*.db-wal' --exclude='*.db-shm' \
-  --exclude='.port' --exclude='.pid' \
+  --exclude='.port' --exclude='.pid' --exclude='/_content/' \
   "$DATA/" "$DEST/"
 
 # 2) Each SQLite DB → a consistent snapshot. `.backup` copies a transactionally
@@ -48,4 +50,7 @@ done < <(find "$DATA" -name '*.db' -type f)
 
 [ "$have_sqlite" = 1 ] || echo "⚠ sqlite3 not installed — DBs copied, not snapshotted" >&2
 if [ "$fail" = 0 ]; then echo "✓ backup complete → $DEST"; else echo "✗ backup finished with errors" >&2; fi
+if [ -n "$CONTENT" ]; then
+  PORTAL_DATA_ROOT="$CONTENT" BACKUP_CONTENT= "$HERE/backup.sh" "$DEST/_content" || fail=1
+fi
 exit $fail

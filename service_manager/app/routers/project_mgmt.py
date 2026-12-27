@@ -17,9 +17,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
 
 from .. import models, permissions, prefs, project_runtime as pr
-from .. import forget, registry, security
+from .. import forget, idle, ports, registry, security
+from ..adapters.base import NoFreePort
 from ..db import SessionLocal, get_db
 from ..deps import require_portal_admin, require_portal_user
 from ..proxy_util import cookie_bearer, login_redirect_or_401, on_wire, same_host, service_facts, stream_proxy
@@ -79,6 +81,7 @@ def list_projects(svc: str, user: models.User = Depends(require_portal_user),
         can_req = (not admin) and (not has_grant)
         out.append({
             **p,
+            "resting": not p["running"] and f"{svc}/{proj}" in idle.resting,    # stopped for want of use (idle.py)
             "can_enter": enter,
             "can_request": can_req,
             "requested": (can_req and _pending_proj(db, user.id, svc, proj)),
@@ -98,6 +101,11 @@ def _pending_proj(db: Session, user_id: int, svc: str, proj: str) -> bool:
     ).first() is not None
 
 
+def _needs_port(svc: str) -> int:
+    """1 where a project of it runs on a port here, 0 where nothing is started (webpages, a remote service)."""
+    return int(registry.read_manifest(svc).get("mode", "managed") == "managed")
+
+
 class NewProject(BaseModel):
     name: str
 
@@ -107,7 +115,8 @@ def create_project(svc: str, body: NewProject,
                   _: models.User = Depends(require_portal_admin)):
     _require_multi(svc)
     try:
-        return pr.create_project(svc, body.name.strip())
+        made = pr.create_project(svc, body.name.strip())
+        return {**made, "ports": ports.ask(_needs_port(svc), f"{svc}/{made['name']}")}
     except ValueError as e:
         raise HTTPException(400, str(e))
     except FileExistsError:
@@ -137,7 +146,7 @@ def rename_project(svc: str, proj: str, body: RenameProject,
 @router.get("/api/services/{svc}/projects/{proj}/log")
 def project_log(svc: str, proj: str, lines: int = 400,
                 _: models.User = Depends(require_portal_admin)):
-    """Tail one project's captured stdout/stderr (data/<svc>/projects/<proj>/
+    """Tail one project's captured stdout/stderr (data/<svc>/.run/<proj>/
     service.log, truncated each start). For a multi-project service this is the
     log that matters: each project is its own process, and the service-level
     file says nothing about any of them. Manager-only — it shows server paths
@@ -146,7 +155,7 @@ def project_log(svc: str, proj: str, lines: int = 400,
     # Only a project that exists: the name is a path segment.
     if proj not in {p["name"] for p in pr.list_projects(svc)}:
         raise HTTPException(404, f"'{proj}' 없음")
-    logp = pr.project_dir(svc, proj) / "service.log"
+    logp = pr.run_dir(svc, proj) / "service.log"
     try:
         text = pr.tail_text(logp, lines)
     except OSError as e:
@@ -464,7 +473,9 @@ def share_set_templates(_: models.User = Depends(_set_maker)):
     have = set(registry.list_service_names())
     ok = lambda x: x in have           # a one-project service (mail) joins whole, as PUT /api/share-sets has it
     return [{**t, "services": [x for x in t["services"] if ok(x)], "missing": [x for x in t["services"] if not ok(x)],
-             "hidden": [x for x in t["hidden"] if ok(x)]}
+             "hidden": [x for x in t["hidden"] if ok(x)],
+             # A project each; one that joins as it is (mail) brings nothing new to run.
+             "ports": sum(_needs_port(x) for x in t["services"] if ok(x) and _set_service(x) and not pr.the_one(x))}
             for t in all_templates()]
 
 
@@ -629,7 +640,8 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     _sync_groups()
     # A jobboard set's fresh note project starts with the guideline for the agents who will work in it.
     guide = _seed_guideline(proj, user) if f"note/{proj}" in made and "jobboard" in target["members"] else ""
-    return {"sets": sets, "stored": True, "made": made, "joined": todo, "skipped": skipped, "guideline": guide}
+    return {"sets": sets, "stored": True, "made": made, "joined": todo, "skipped": skipped, "guideline": guide,
+            "ports": ports.ask(sum(_needs_port(m.split("/")[0]) for m in made), name)}
 
 
 # ── A set's admins: every project of the set at once ─────────────────────────
@@ -757,6 +769,8 @@ def start_project(svc: str, proj: str, user: models.User = Depends(require_porta
         return {"name": proj, **pr.start_project(svc, proj)}
     except FileNotFoundError:
         raise HTTPException(404, f"'{proj}' 없음")
+    except NoFreePort:
+        raise                                    # main.py says it, as a 503
     except RuntimeError as e:
         raise HTTPException(500, str(e))
 
@@ -966,7 +980,7 @@ def _proxy_guard(request: Request, svc: str, proj: str):
         if not user:
             # Same service-to-service path as /p/ — this is the one a remote DAQ
             # actually needs, since a run boundary is pushed to a PROJECT.
-            if machine_caller(request, registry.read_manifest(svc)):
+            if machine_caller(request, registry.read_manifest(svc), svc):
                 return None
             raise login_redirect_or_401(request)
         if not permissions.can_enter_project(db, user, svc, proj):
@@ -997,6 +1011,11 @@ async def project_proxy(svc: str, proj: str, path: str, request: Request):
         # A webpages page: the portal serves it itself, sandboxed, under a ticket (routers/webpages.py).
         from .webpages import redirect_to_ticket
         return redirect_to_ticket(svc, proj, path, request.scope.get("query_string", b"").decode("latin-1"), user)
+    if request.method == "GET" and path == "api/badge":
+        if f"{svc}/{proj}" in idle.resting:      # a number for an icon is no reason to start it
+            return JSONResponse({})
+    elif idle.SWEEP not in request.headers:
+        idle.used(svc, proj)
     try:
         base = await run_in_threadpool(pr.target_base, svc, proj)
     except FileNotFoundError:

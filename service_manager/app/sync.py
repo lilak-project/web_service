@@ -15,6 +15,8 @@ Config lives next to the service's manifest: data/<svc>/sync.json for the
 service as a whole, and data/<svc>/sync/<project>.json for a project that is
 linked on its own (its own role, partner and token). A project with its own
 link is left out of the service's: each project travels by exactly one link.
+They belong to the content folder they were made in (content.links), and are off
+while that folder cannot be read: an absent disk must not look like "all deleted".
 """
 from __future__ import annotations
 
@@ -23,16 +25,18 @@ import secrets
 from pathlib import Path
 from typing import Optional
 
-from . import registry
+from . import content, registry
 
 FILE = "sync.json"
 
 
 def path(svc: str, proj: str = "") -> Path:
-    return registry.service_dir(svc) / ("sync" / Path(f"{proj}.json") if proj else Path(FILE))
+    return content.links(svc) / ("sync" / Path(f"{proj}.json") if proj else Path(FILE))
 
 
 def read(svc: str, proj: str = "") -> dict:
+    if content.fault(svc):
+        return {}
     try:
         d = json.loads(path(svc, proj).read_text(encoding="utf-8"))
         return d if isinstance(d, dict) else {}
@@ -41,6 +45,7 @@ def read(svc: str, proj: str = "") -> dict:
 
 
 def write(svc: str, cfg: dict, proj: str = "") -> dict:
+    content.check(svc)
     p = path(svc, proj)
     if proj and not cfg.get("role"):
         p.unlink(missing_ok=True)                # off: the service's link applies again
@@ -52,7 +57,7 @@ def write(svc: str, cfg: dict, proj: str = "") -> dict:
 
 def own_links(svc: str) -> list[str]:
     """Projects linked on their own."""
-    d = registry.service_dir(svc) / "sync"
+    d = content.links(svc) / "sync"
     return sorted(f.stem for f in d.glob("*.json") if read(svc, f.stem).get("role")) if d.is_dir() else []
 
 
@@ -129,7 +134,7 @@ REQ_MAX = 20
 
 
 def _jpath(svc: str, name: str) -> Path:
-    return registry.service_dir(svc) / name
+    return content.links(svc) / name
 
 
 def read_list(svc: str, name: str) -> list:

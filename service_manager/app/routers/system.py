@@ -10,10 +10,12 @@ import threading
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
-from .. import config, datasize, models, project_runtime, registry, settings_store
+from .. import config, datasize, idle, models, permissions, ports, project_runtime, registry, settings_store
 from ..adapters import base as adapter_base, get_adapter
-from ..deps import require_portal_admin
+from ..db import get_db
+from ..deps import require_portal_admin, require_portal_user
 
 router = APIRouter(tags=["portal-system"], prefix="/api/admin/system")
 
@@ -124,6 +126,14 @@ def get_ports(_: models.User = Depends(require_portal_admin)):
     return _port_status()
 
 
+@router.get("/ports/room")
+def port_room(user: models.User = Depends(require_portal_user), db: Session = Depends(get_db)):
+    """How many ports are left, for a page about to make something — whoever may make a group reads it."""
+    if not (permissions.is_admin(user) or permissions.has_any_admin(db, user.id)):
+        raise HTTPException(403, "관리자 권한이 필요합니다.")
+    return ports.room()
+
+
 class PortBody(BaseModel):
     start: int
     end: int
@@ -136,6 +146,30 @@ def set_ports(body: PortBody, _: models.User = Depends(require_portal_admin)):
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _port_status()
+
+
+def _idle() -> dict:
+    return {"hours": idle.hours(), "decided": idle.decided(), "default": idle.DEFAULT, "max": idle.MAX_HOURS,
+            "resting": [{"key": k, "at": t, "last": idle.last.get(k)} for k, t in sorted(idle.resting.items())]}
+
+
+@router.get("/idle")
+def get_idle(_: models.User = Depends(require_portal_admin)):
+    """After how many hours unused a project is stopped (0 = never), and those stopped so."""
+    return _idle()
+
+
+class IdleBody(BaseModel):
+    hours: int
+
+
+@router.put("/idle")
+def set_idle(body: IdleBody, _: models.User = Depends(require_portal_admin)):
+    try:
+        idle.set_hours(body.hours)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _idle()
 
 
 def _signup() -> dict:

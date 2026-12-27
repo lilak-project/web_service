@@ -26,6 +26,8 @@ so they follow the person to any browser:
             writes land when nothing names a place (chat /todo, the Daily note, an MCP
             proposal from a token bound to no set): `over`, else the set's project of
             that service, else the service's main project. See home_project.
+    me      {proj, id, names, emails} — the authors record that is this account, which pages
+            mark as "me"; absent means none is chosen
 """
 from __future__ import annotations
 

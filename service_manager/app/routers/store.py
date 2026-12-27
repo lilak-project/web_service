@@ -27,7 +27,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from .. import config, models, registry
+from .. import config, models, ports, registry
 from .. import project_runtime as pr
 from ..db import SessionLocal
 from ..deps import require_portal_admin
@@ -331,6 +331,12 @@ def _chain(entry: dict) -> list[dict]:
     return [entry] + [e for e in (_entry(n) for n in entry.get("with") or []) if e]
 
 
+def _new_ports(entry: dict) -> int:
+    """How many ports an install will want: one a service it brings, none for what the portal serves itself."""
+    return sum(1 for e in _chain(entry) if not e.get("builtin")
+               for n, _ in _members(e) if not registry.manifest_path(n).exists())
+
+
 def _run_install(job_id: str, entry: dict) -> None:
     """Install an entry and the ones it brings, in order; stop at the first failure."""
     for e in _chain(entry):
@@ -540,6 +546,7 @@ def store_list(_: models.User = Depends(require_portal_admin)):
             "registered": _registered(e),
             "bundle": e.get("bundle") or [],
             "with": e.get("with") or [], "part_of": e.get("part_of"), "builtin": bool(e.get("builtin")),
+            "ports": _new_ports(e),
         })
     return {"services": out, "stack_root": str(SERVICES_ROOT)}
 
@@ -557,8 +564,9 @@ def store_install(body: InstallBody, _: models.User = Depends(require_portal_adm
         entry = _entry(entry["part_of"]) or entry       # installed with its parent, as one
     if all(_registered(e) for e in _chain(entry)):
         raise HTTPException(409, f"'{entry['name']}' 이(가) 이미 등록되어 있습니다.")
+    room = ports.ask(_new_ports(entry), entry["name"])
     job_id = _spawn(_run_install, entry, name=entry["name"])
-    return {"job_id": job_id, "name": entry["name"]}
+    return {"job_id": job_id, "name": entry["name"], "ports": room}
 
 
 @router.post("/api/admin/store/update", status_code=202)

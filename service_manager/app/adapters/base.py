@@ -311,7 +311,7 @@ def reserved_ports() -> set[int]:
     out: set[int] = set()
     root = config.DATA_ROOT
     try:
-        files = list(root.glob("*/.port")) + list(root.glob("*/projects/*/.port"))
+        files = list(root.glob("*/.port")) + list(root.glob("*/.run/*/.port")) + list(root.glob("*/projects/*/.port"))
     except Exception:
         files = []
     for pf in files:
@@ -322,14 +322,20 @@ def reserved_ports() -> set[int]:
     return out
 
 
+class NoFreePort(RuntimeError):
+    """Every port of the window is taken. Its text is what the person is shown (main.py answers 503)."""
+
+
 def reserve_port(port_file: Path) -> int:
     """Pick a free service port and atomically claim it by writing `port_file`.
 
     The window is admin-editable at runtime (settings_store), falling back to the
     config defaults — a lazy import keeps this low-level module free of a DB
     dependency at import time."""
-    from .. import settings_store
+    from .. import ports, settings_store
     start, end = settings_store.port_range()
+    who = os.path.relpath(port_file.parent, config.DATA_ROOT).replace("/projects/", "/").replace("/.run/", "/")
+    got = None
     with _alloc_lock:
         taken = reserved_ports()
         for port in range(start, end + 1):
@@ -337,8 +343,15 @@ def reserve_port(port_file: Path) -> int:
                 continue
             port_file.parent.mkdir(parents=True, exist_ok=True)
             port_file.write_text(str(port))
-            return port
-    raise RuntimeError(f"No free service port ({start}-{end} all in use)")
+            got = port
+            break
+    if got is None:
+        raise NoFreePort(ports.full_message(who))
+    try:
+        ports.ask(0, who)                 # the last few: asked before a start has to fail
+    except Exception as e:                # noqa: BLE001 — a request that cannot be written stops no start
+        print(f"[ports] {type(e).__name__}: {e}", flush=True)
+    return got
 
 
 class Adapter:

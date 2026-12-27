@@ -21,6 +21,9 @@ step() {
 cd /tmp
 step "backend imports"            $PY -c "import sys; sys.path.insert(0, '$ROOT/service_manager'); from app import main"
 step "portal security tests"      $PY -W ignore $ROOT/service_manager/tests/test_security.py
+step "idle stop tests"            $PY -W ignore $ROOT/service_manager/tests/test_idle.py
+step "content folder tests"       $PY -W ignore $ROOT/service_manager/tests/test_content.py
+step "service port tests"         $PY -W ignore $ROOT/service_manager/tests/test_ports.py
 step "portal mcp tests"           $PY -W ignore $ROOT/service_manager/tests/test_mcp.py
 step "portal passkey tests"       $PY -W ignore $ROOT/service_manager/tests/test_passkeys.py
 step "portal layout tests"        $PY -W ignore $ROOT/service_manager/tests/test_layout.py
@@ -82,8 +85,10 @@ step "rack store tag tests"       $PY -W ignore $ROOT/lilak_rack/tests/test_stor
 step "rack store upload tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_uploads.py
 step "rack conference role tests" $PY -W ignore $ROOT/lilak_rack/tests/test_conference_roles.py
 step "inbox tests"               $PY -W ignore $ROOT/lilak_rack/inbox/backend/test_inbox.py
+step "inbox google syncs"        $PY -W ignore $ROOT/lilak_rack/inbox/backend/test_gcalheld.py
 step "server admin access tests" $PY -W ignore $ROOT/server_admin/backend/test_access.py
 step "server admin self-check"   $PY -W ignore $ROOT/server_admin/backend/sysread.py
+step "kubeboard tests"          $PY -W ignore $ROOT/lilak_pipeline/kubeboard/backend/test_kubeboard.py
 step "parlib tests"               $PY -W ignore $ROOT/lilak_log/parlib/tests/test_lilak_par.py
 step "parameters backend tests"   $PY -W ignore $ROOT/lilak_log/parameters/backend/test_parameters.py
 step "sync merge self-test"       $PY $ROOT/service_manager/app/sync_merge.py

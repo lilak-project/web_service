@@ -37,6 +37,18 @@
    and background from .pl-proj and .pl-reopen, both of which ARE buttons. */
 :where(.pl-root button) { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; text-align: left; }
 
+/* Every × is this one (CloseX.jsx), the look of rack's .rl-x: no edge, a little faint, red under the pointer.
+   Twice its own name, so no "button in here" rule of a chip, a pill or the chat dresses it. The margins
+   let it be hit at 22px without making the chip it stands in taller. */
+.pl-x.pl-x {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 22px; min-width: 0; height: 22px; min-height: 0; margin: -3px -2px -3px 0; padding: 0;
+  border: 0; background: none; color: inherit; cursor: pointer;
+}
+.pl-x:not(:hover) > svg { opacity: .8; }
+.pl-x.pl-x:hover { color: var(--dock-danger-text, #b91c1c); }
+.pl-x:focus-visible { outline: 2px solid var(--dock-border-focus); outline-offset: -2px; }
+
 /* ── sidebar ─────────────────────────────────────────────────────────────── */
 .pl-side {
   width: var(--b2w);      /* wide = the settings bar's width (214px), so the two read as a pair */
@@ -108,9 +120,8 @@
    service's colour being distinct. */
 .pl-av.round { border-radius: 50%; }
 .pl-root.mini .pl-card { background: transparent; border-color: transparent; box-shadow: none; }
-/* #45: folded, the card's 1px (invisible) border left 41px inside for a 43px row, and the card clips —
-   so the command mode's ring lost its right edge. No border there: the row fits whole. */
-.pl-root.mini .pl-card { border-width: 0; }
+/* The border stays, unseen: without it every card was 2px shorter folded than open, and the icons slid
+   as the bar opened. The row below is the 41px left inside it, so nothing of it is clipped (#45). */
 /* Folded, the rail is a margin rather than a control panel: the service colours
    stand down to grey, and come back when the pointer does. */
 .pl-root.mini .pl-side { filter: grayscale(1) opacity(.6); }
@@ -126,11 +137,11 @@
 }
 /* opacity, not visibility, so it can fade back in. */
 .pl-root.mini .pl-side:not(:hover):not(:focus-within) .pl-nav .pl-av svg { opacity: 0; }
-/* Collapsed, a card's hit area is a square INSIDE the bar (10..54) rather than a
+/* Collapsed, a card's hit area is a square INSIDE the bar (11..52) rather than a
    260px strip running off the right edge. */
 .pl-root.mini .pl-row {
-  flex: 0 0 43px;
-  width: 43px;
+  flex: 0 0 41px;
+  width: 41px;
   padding: 7px 6px;
   border-radius: var(--radius-lg, 5px);
 }
@@ -174,7 +185,7 @@
    loses on order, so a hover would draw a border box in a bar that has no cards
    to outline. */
 .pl-root:not(.mini) .pl-card:hover { border-color: var(--divider); background: var(--dock-surface-2); }
-/* Collapsed there is no card to fill, so the 43px hit square takes the plate. */
+/* Collapsed there is no card to fill, so the 41px hit square takes the plate. */
 .pl-root.mini .pl-card:hover .pl-row { background: var(--dock-surface-3); }
 .pl-card.on { border-color: var(--dock-border-focus); box-shadow: 0 0 0 2px rgba(59, 130, 246, .15); }
 
@@ -343,7 +354,7 @@
   background: var(--dock-surface-2);
   overflow: hidden;
 }
-.pl-panel > iframe { flex: 1; width: 100%; border: 0; display: block; }
+.pl-panel > iframe { flex: 1; width: var(--pl-fw, 100%); border: 0; display: block; }
 /* A service busy behind the panel (recording): a red dot on its icon. */
 .pl-busy { position: absolute; left: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%;
   background: #dc2626; border: 2px solid var(--dock-surface, #fff); }
@@ -443,21 +454,33 @@
 .pl-hrc .strip { align-self: stretch; height: 5px; margin-bottom: 8px; }
 .pl-hrc .name { padding: 0 12px; font-family: var(--font-mono); font-size: var(--fs-plate); }
 .pl-hrc .app { padding: 0 12px; color: var(--dock-text-secondary); }
-.pl-hrow.cols { grid-template-columns: minmax(140px, 1.2fr) minmax(120px, 1fr) minmax(80px, .7fr) 96px 64px; }
-.pl-hrow.nogrp { grid-template-columns: minmax(140px, 1.2fr) minmax(120px, 1fr) 96px 64px; }
+.pl-hrow.cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .7fr) 96px var(--acts); }   /* names give way, the buttons at the end never do */
+.pl-hrow.nogrp { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 96px var(--acts); }
 .pl-hrow.nogrp > :nth-child(3) { display: none; }
+/* Open, and for a manager the service's manage page beside it. A fixed width: every row is a grid of its own. */
+.pl-hrow { --acts: 64px; }
+.pl-hrow.mgr { --acts: 100px; }
+.pl-hrow > .pl-hacts { display: flex; gap: 6px; overflow: visible; }
+.pl-hacts > button { flex: 1; }
+.pl-hrow .pl-hacts > button.ico { flex: 0 0 30px; padding-left: 0 !important; padding-right: 0 !important; display: grid; place-items: center; }
 .pl-hrow.head { color: var(--dock-text-secondary); }
 .pl-hrow:not(.head):hover, .pl-hrow.at { background: var(--dock-surface-2); }
 .pl-hrow.at { box-shadow: inset 3px 0 0 var(--dock-border-focus); }
 .pl-hrow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-hrow .app { display: flex; align-items: center; gap: 8px; }
 .pl-hrow .app > svg { flex: 0 0 auto; }
+/* A narrow window with the menu open beside it: the state goes, so the names keep some room. */
+@media (max-width: 900px) {
+  .pl-hrow.cols { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, .7fr) var(--acts); }
+  .pl-hrow.nogrp { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) var(--acts); }
+  .pl-hrow > :nth-child(4) { display: none; }
+}
 @media (max-width: 640px) {
   .pl-home { padding-top: 16px; }
   .pl-hhead { padding: 0 16px; }
   .pl-hbody { padding-left: 16px; padding-right: 16px; }
   .pl-home .pl-hrecent .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pl-hrow.cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 64px; }
+  .pl-hrow.cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) var(--acts); }
   .pl-hrow > :nth-child(3), .pl-hrow > :nth-child(4) { display: none; }
 }
 
@@ -713,7 +736,7 @@
 .pl-root.cmd.mini .pl-side { filter: none; }
 .pl-side:focus { outline: none; }
 /* Folded, the key still works, so it is still shown — on the corner of the
-   43px square, since there is no room beside a name that is not there. */
+   41px square, since there is no room beside a name that is not there. */
 .pl-root.mini .pl-row { position: relative; }
 .pl-root.mini .pl-key {
   position: absolute;
@@ -759,19 +782,16 @@
 
 /* The account's "compact" service bar (data-portal-bar on <html>, set from its
    preferences): narrower, tighter cards, the host over the build in place of
-   the name. Open, a tile keeps one margin to the card on top, bottom and left
-   (6px); folded, it is centred in the 44px square, on x=32. */
+   the name. Its tile is centred on the folded rail
+   (x=32) and stays there when the bar opens. */
 :root[data-portal-bar="compact"] .pl-root:not(.mini) .pl-side { width: 174px; }
 :root[data-portal-bar="compact"] .pl-row { gap: 7px; padding: 5px 6px 5px 5px; }
-/* …and smaller tiles, the account's included: 22px with a 14px glyph, against 30 / 19.
-   The tile sits the same distance from the card's top, bottom and left edge. */
+/* …and smaller tiles, the account's included: 22px with a 14px glyph, against 30 / 19. */
 :root[data-portal-bar="compact"] .pl-side .pl-av { width: 22px; height: 22px; }
 :root[data-portal-bar="compact"] .pl-side .pl-av svg { width: 14px; height: 14px; }
 :root[data-portal-bar="compact"] .pl-user .pl-av > span { width: 22px !important; height: 22px !important; }
-/* Folded, the tile is centred on the rail (x=32) at the same height as open. */
-:root[data-portal-bar="compact"] .pl-root.mini .pl-row { padding: 5px 10px; }   /* same height as open: only the x moves */
-/* …and the move is eased, the icon sliding to the rail's middle and back. */
-:root[data-portal-bar="compact"] .pl-row { transition: padding var(--b2t, .2s) cubic-bezier(.2, .8, .2, 1); }
+:root[data-portal-bar="compact"] .pl-root .pl-side .pl-row { padding-left: 10px; }
+:root[data-portal-bar="compact"] .pl-root.mini .pl-row { padding: 5px 6px 5px 10px; }
 :root[data-portal-bar="compact"] .pl-nav { gap: 3px; }
 /* The closed grip eats the row's gap back (see .pl-grip): 7px here, not 10. */
 :root[data-portal-bar="compact"] .pl-grip:not(.on) { margin-right: -7px; }
@@ -1113,9 +1133,30 @@
 .pl-cap-thumb img, .pl-cap-wait { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: var(--dock-surface-3); display: block; }
 .pl-cap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .pl-cap-big { outline: none; position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: rgb(0 0 0 / 0.85); }
-.pl-cap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: var(--dock-surface); }
+.pl-cap-bar { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; background: var(--dock-surface); }
 .pl-cap-title { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-small); }
 .pl-cap-tools { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+/* Hung under the bar, over the picture: a message moves nothing. */
+.pl-cap-said { position: absolute; top: 100%; right: 12px; max-width: min(620px, calc(100% - 24px)); margin-top: 6px; padding: 6px 12px; overflow-wrap: anywhere;
+  background: var(--dock-surface); color: var(--dock-text-primary); border: 1px solid var(--dock-success-text); font-size: var(--fs-small); }
+.pl-cap-said.bad { border-color: var(--dock-danger-text); color: var(--dock-danger-text); }
+/* A button over a large picture (ToolButton): raised at rest, lit under the pointer, sunk while pressed,
+   and filled with the colour of what came of it. */
+.pl-tool { display: inline-flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 12px; cursor: pointer;
+  font: inherit; font-size: var(--fs-medium, 14px); white-space: nowrap; color: var(--dock-text-primary); background: var(--dock-surface-2);
+  border: 1px solid var(--dock-border-strong); box-shadow: 0 2px 0 var(--dock-border-strong); transition: background .1s, border-color .1s; }
+.pl-tool-says { display: grid; justify-items: center; }
+.pl-tool-says > span { grid-area: 1 / 1; visibility: hidden; }
+.pl-tool-says > .on { visibility: visible; }
+.pl-tool:hover { background: var(--dock-info-bg); border-color: var(--dock-info-text); color: var(--dock-info-text); }
+.pl-tool.del:hover, .pl-tool.bad { background: var(--dock-danger-bg); border-color: var(--dock-danger-text); color: var(--dock-danger-text); }
+.pl-tool.sure, .pl-tool.sure:hover { background: var(--dock-danger-text); border-color: var(--dock-danger-text); color: var(--dock-surface); }
+.pl-tool.ok, .pl-tool.ok:hover { background: var(--dock-success-text); border-color: var(--dock-success-text); color: var(--dock-surface); }
+.pl-tool.busy, .pl-tool.busy:hover { background: var(--dock-surface-3); border-color: var(--dock-border-strong); color: var(--dock-text-secondary); cursor: progress; }
+.pl-tool:active:not(:disabled), .pl-tool.busy, .pl-tool[aria-pressed="true"] { transform: translateY(2px); box-shadow: inset 0 2px 4px rgb(0 0 0 / .35); }
+.pl-tool:active:not(:disabled):not(.sure), .pl-tool[aria-pressed="true"] { background: var(--dock-info-text); border-color: var(--dock-info-text); color: var(--dock-surface); }
+.pl-tool:disabled { opacity: .4; cursor: not-allowed; }
+.pl-tool:focus-visible { outline: 2px solid var(--dock-border-focus); outline-offset: 2px; }
 .pl-cap-pager { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-small); color: var(--dock-text-secondary); font-variant-numeric: tabular-nums; }
 .pl-cap-stage { flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; padding: 8px; }
 .pl-cap-stage img { flex: 1; min-width: 0; max-height: 100%; object-fit: contain; }
@@ -1132,7 +1173,7 @@
 .pl-shot.ok { --shot-edge: var(--dock-success-text); }
 .pl-shot.bad { --shot-edge: var(--dock-danger-text); color: var(--dock-danger-text); }
 .pl-shot button { flex: none; min-height: 32px; padding: 0 10px; border: 1px solid var(--dock-border-default); border-radius: 8px; background: var(--dock-surface-2); color: var(--dock-text-link); font: inherit; cursor: pointer; }
-.pl-shot .pl-shot-x { width: 32px; padding: 0; display: grid; place-items: center; color: var(--dock-text-secondary); }
+.pl-shot .pl-shot-x { width: 32px; height: 32px; margin: 0; }
 
 /* A capture taken: one faint white blink over everything (SidebarPortal shotDone). */
 .pl-flash { position: fixed; inset: 0; z-index: 200; background: #fff; pointer-events: none; animation: pl-flash .35s ease-out forwards; }
