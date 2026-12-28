@@ -9,7 +9,9 @@ editing different records touch different files and never meet here. Only the
 same file changed on both sides is merged:
 
   *.json          field by field against the base; a field changed on both
-                  sides goes to the newer record (updatedAt), else to main
+                  sides goes to the newer record (updatedAt), else to main.
+                  A run's `pipe` ({task: state}, runboard) is merged task by
+                  task the same way: two servers run different tasks of one run
   _order.json     the two orders, each side's additions kept, deletions applied
   anything else   both kept: main's at the name, ours beside it as a copy
                   "name (충돌 2026-10-15).md" — a note is never half-merged
@@ -70,7 +72,8 @@ def _merge_order(b, m, t) -> list:
     return out
 
 
-def _merge_dict(b, m, t, mine_newer: bool) -> dict:
+def _merge_dict(b, m, t, mine_newer: bool, inside=()) -> dict:
+    """`inside`: the fields that are themselves merged entry by entry."""
     out = {}
     for k in list(m) + [k for k in t if k not in m]:
         bv, mv, tv = b.get(k, _GONE), m.get(k, _GONE), t.get(k, _GONE)
@@ -80,6 +83,8 @@ def _merge_dict(b, m, t, mine_newer: bool) -> dict:
             v = tv
         elif tv == bv:
             v = mv
+        elif k in inside and all(x is _GONE or isinstance(x, dict) for x in (mv, tv)):
+            v = _merge_dict(bv if isinstance(bv, dict) else {}, {} if mv is _GONE else mv, {} if tv is _GONE else tv, mine_newer)
         else:
             v = mv if mine_newer else tv
         if v is not _GONE:
@@ -98,7 +103,8 @@ def merge_json(rel: str, base: bytes | None, mine: bytes, theirs: bytes) -> byte
         return _dumps(_merge_order(b if isinstance(b, list) else [], m, t))
     if isinstance(m, dict) and isinstance(t, dict):
         newer = str(m.get("updatedAt") or "") > str(t.get("updatedAt") or "")
-        return _dumps(_merge_dict(b if isinstance(b, dict) else {}, m, t, newer))
+        inside = ("pipe",) if rel.startswith("data/runs/") else ()
+        return _dumps(_merge_dict(b if isinstance(b, dict) else {}, m, t, newer, inside))
     return None
 
 
@@ -153,6 +159,25 @@ if __name__ == "__main__":
     # A field deleted on one side, untouched on the other, goes.
     got = json.loads(merge_json("s.json", _dumps({"k": 1, "j": 1}), _dumps({"j": 1}), _dumps({"k": 1, "j": 2})))
     assert got == {"j": 2}, got
+    # A run's pipe, task by task: each side's own task kept, the same task → the newer record's.
+    def pipe(b, m, t, rel="data/runs/r.json", mine_at="3"):
+        rec = lambda p, at: None if p is None else _dumps({"id": "r", "updatedAt": at, **({} if p == "none" else {"pipe": p})})
+        both = json.loads(merge_json(rel, rec(b, "1"), rec(m, mine_at), rec(t, "2")))
+        turned = json.loads(merge_json(rel, rec(b, "1"), rec(t, "2"), rec(m, mine_at)))
+        assert both == turned, (both, turned)              # whichever server does the merging
+        return both.get("pipe", "none")
+    ok, bad, run = {"state": "ok"}, {"state": "failed"}, {"state": "running"}
+    assert pipe({"a": run, "b": run}, {"a": ok, "b": run}, {"a": run, "b": bad}) == {"a": ok, "b": bad}
+    assert pipe({"a": run}, {"a": ok, "m": ok}, {"a": bad, "t": bad}) == {"a": ok, "m": ok, "t": bad}       # mine newer
+    assert pipe({"a": run}, {"a": ok}, {"a": bad}, mine_at="1") == {"a": bad}                                # theirs newer
+    assert pipe({"a": ok, "b": run}, {"b": run}, {"a": ok, "b": ok}) == {"b": ok}                             # deleted here
+    assert pipe({"a": ok, "b": run}, {"a": ok, "b": ok}, {"b": run}) == {"b": ok}, "deleted there, b changed here"
+    assert pipe({"a": run}, {"m": ok}, {"a": ok}) == {"m": ok}                        # deleted here (newer), changed there
+    assert pipe({"a": run}, {"m": ok}, {"a": ok}, mine_at="1") == {"m": ok, "a": ok}  # …and there the newer
+    assert pipe({"a": ok, "b": ok}, "none", {"a": ok, "b": bad}, mine_at="1") == {"b": bad}   # emptied here, one changed there
+    assert pipe(None, {"a": ok, "m": ok}, {"a": bad, "t": ok}) == {"a": ok, "m": ok, "t": ok}               # no base
+    assert pipe("none", {"m": ok}, {"t": ok}) == {"m": ok, "t": ok}                                           # none in the base
+    assert pipe({"a": run}, {"a": ok}, {"a": run, "t": ok}, rel="data/jobs/r.json") == {"a": ok}  # other records: whole, as before
     # Orders: additions from both, a deletion from either.
     got = json.loads(merge_json("data/x/_order.json", _dumps(["a", "b", "c"]),
                                 _dumps(["a", "c", "m"]), _dumps(["t", "a", "b", "c"])))
