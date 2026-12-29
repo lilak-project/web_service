@@ -51,7 +51,8 @@ export function ServerMap({ map, setMap, hereNote }) {
   const direct = new Set(map.servers.map((x) => x.name))
   return (
     <section className="set-panel sm">
-      <header className="set-bar"><b>{tr('p_sm_title')}</b><span className="pl-dash-legend">{tr('p_sm_hint')}</span></header>
+      <header className="set-bar"><b>{tr('p_sm_title')}</b><span className="pl-dash-legend">{tr('p_sm_hint')}</span>
+        <Button variant="secondary" onClick={() => go('sync')}>{tr('p_sm_menu')}</Button></header>
       <div className="sm-map">
         {map.servers.map((x, i) => {
           const far = x.beyond.filter((b) => !direct.has(b.name))

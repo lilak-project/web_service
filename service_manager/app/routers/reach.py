@@ -12,8 +12,8 @@ shown its PORTAL_SERVICE_KEY). The answer comes from `data/_portal/reach.json`:
 a blocked one refuses everything below it, the longest entry that covers a path
 decides. A path nothing covers is refused and left `waiting`, for a manager to
 answer on the account menu's Outside paths page (or the cover's inbox) — if it is the
-home folder or inside it; a wider one is refused (`outside`) without a request, and
-only a manager adding it by hand allows it. `allow` / `block` skip the list.
+home folder, inside it, or a folder below a data disk's place (`DISKS`); any other is refused
+(`outside`) without a request, and only a manager adding it by hand allows it. `allow` / `block` skip the list.
 Approval is this portal's alone: the file is not part of any sync.
 """
 import hmac
@@ -31,6 +31,7 @@ from ..deps import require_portal_admin
 
 router = APIRouter(tags=["portal-reach"])
 MODES = ("list", "allow", "block")
+DISKS = ("/nas", "/data", "/mnt", "/media")     # what is below these may be asked for, not these themselves
 _lock = threading.Lock()
 
 
@@ -108,10 +109,10 @@ def decide(svc: str, path: str, why: str = "", again: bool = False) -> dict:
                   key=lambda e: len(e["path"]), default=None)
         if hit:
             return {"allowed": hit["status"] == "approved", "status": hit["status"]}
-        # A service may ASK only for the home folder or something inside it: a request for /Volumes
-        # or / is too wide to be answered with a yes. Nothing is left waiting; a manager who does want
-        # a path outside it (a data disk) adds it by hand on the Outside paths page.
-        if not _covers(str(Path.home()), path):
+        # A service may ASK only for the home folder, something inside it, or a folder on a data disk:
+        # a request for /nas, /etc or / is too wide to be answered with a yes. Nothing is left waiting;
+        # a manager who does want such a path adds it by hand on the Outside paths page.
+        if not _covers(str(Path.home()), path) and not any(path != disk and _covers(disk, path) for disk in DISKS):
             return {"allowed": False, "status": "outside"}
         mine = next((e for e in s["paths"] if e["path"] == path), None)
         if not mine and len(s["paths"]) < 500:

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Avatar, Button, Icon, MANAGER_COLOR, tr } from 'lilak-ui'
 import { launcher, errText, store } from '../../api'
 import { useLang } from '../../context/LangContext'
-import AccountView, { settingsMenu, MANAGER_PAGES } from './AccountView'
+import AccountView, { managerGroup, settingsMenu, MANAGER_PAGES } from './AccountView'
 import { findMenu } from './menufind'
 import { SettingsStatus, notify } from './settingsMsg'
 import LiveWall from './LiveWall'
@@ -36,7 +36,7 @@ import './sidebar.css'
  *  portal, not services it runs, and an admin should not have to file them. */
 const SYSTEM_KEYS = []
 // The account menu's first pages are Home's (HomeView), the rest are settings (AccountView).
-const HOME_TABS = ['home', 'map', 'sets', 'store']
+const HOME_TABS = ['home', 'map', 'sets', 'store', 'data']
 const SYSTEM_ID = '@system'
 const NOGROUP_ID = '@none'
 // The name a materialised System band is stored under. Until something is
@@ -2486,7 +2486,8 @@ export default function SidebarPortal({
             {shownMenu.map(([key, , label], i, arr) => (
               <div key={key} style={{ display: 'contents' }}>
                 {/* a rule where the personal half ends, instead of naming the halves */}
-                {i > 0 && (key === 'me' || arr[i - 1][0] === 'feedback') && <div className="pl-sep" />}
+                {i > 0 && (key === 'me' || arr[i - 1][0] === 'feedback'
+                  || (!menuQ.trim() && managerGroup(key) !== managerGroup(arr[i - 1][0]))) && <div className="pl-sep" />}
                 <button type="button" className={`pl-c2${settingsTab === key ? ' on' : ''}`}
                   onClick={() => { if (view !== 'settings') { setSel(null); setView('settings') } onSettingsTab?.(key) }}>
                   <span className="pl-txt">{label}</span>

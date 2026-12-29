@@ -437,13 +437,13 @@ def labels_follow(before: list[dict], after: list[dict]) -> None:
 # ponytail: three shapes named here; a manager's own templates can live in share_sets.json when wanted.
 # `hidden`: the services a set made from it keeps off the cover (saved in the set, changed on the set screen).
 SET_TEMPLATES = [
-    {"name": "jobboard", "services": ["jobboard", "project_manager", "inbox", "parameters", "reference_manager", "note"],
+    {"name": "jobboard", "services": ["jobboard", "runboard", "project_manager", "inbox", "parameters", "reference_manager", "note"],
      "hidden": ["project_manager", "inbox"]},
     {"name": "manage", "services": ["project_manager", "inbox", "activities", "authors", "reference_manager",
                                     "note", "paperwork", "mail"], "hidden": ["project_manager", "inbox"]},
     {"name": "lilak flow", "services": ["lilak_flow", "runboard", "note", "project_manager", "inbox"],
      "hidden": ["project_manager", "inbox"]},
-    {"name": "analysis", "services": ["lilak_flow", "nptool_runner", "note", "runboard", "scope", "project_manager", "inbox"],
+    {"name": "analysis", "services": ["lilak_flow", "si_mapping", "nptool_runner", "note", "runboard", "scope", "project_manager", "inbox"],
      "hidden": ["project_manager", "inbox"]},
     {"name": "conference", "services": ["conference", "authors", "activities", "note", "inbox", "project_manager"],
      "hidden": ["inbox", "project_manager"]},

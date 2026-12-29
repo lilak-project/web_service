@@ -827,6 +827,8 @@
   white-space: nowrap;
 }
 :is(.pl-panel.mgrpage, .rk-grp) .set-bar .hint, :is(.pl-panel.mgrpage, .rk-grp) .set-bar b { white-space: nowrap; }
+/* Too narrow for both: the hint is cut short, the buttons after it stay inside the strip. */
+:is(.pl-panel.mgrpage, .rk-grp) .set-bar .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :is(.pl-panel.mgrpage, .rk-grp) .set-bar button:not(.set-plain):hover:not(:disabled) { background: color-mix(in srgb, var(--plate-fg) 15%, transparent) !important; }
 :is(.pl-panel.mgrpage, .rk-grp) .set-bar button:not(.set-plain):disabled { opacity: .6; }
 

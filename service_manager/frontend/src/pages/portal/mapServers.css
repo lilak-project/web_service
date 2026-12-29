@@ -51,6 +51,9 @@
 .sm-sec { font-size: var(--fs-small); color: var(--dock-text-secondary); margin-bottom: -4px; }
 .sm-set { margin: 8px 0 0; border-color: var(--dock-info-text); }
 .sm-setbody { padding: 10px 12px; }
+/* A map's own header: in a narrow pane the hint takes more lines and the strip grows with it. */
+.sm > .set-bar { height: auto; min-height: var(--rack-row); padding-block: 3px; }
+.sm > .set-bar > button { flex: none; }
 /* Slower than a settings fold (.2s), the taller the more (user, 2026-12-23). Shutting must end before Reveal.jsx takes it away. */
 @media not (prefers-reduced-motion: reduce) {
   .sm > .sm-reveal { transition: grid-template-rows .45s cubic-bezier(.4, 0, .2, 1); }

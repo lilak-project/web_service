@@ -1,4 +1,4 @@
-"""How much the portal keeps on disk (Settings → Services → Data, issue #47).
+"""How much the portal keeps on disk (the admin menu's Data, issue #47).
 
 Two parts, sizes in bytes:
   web_service  -- the code tree itself, without the data folder: code, deps

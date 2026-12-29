@@ -25,8 +25,8 @@ function Meter({ title, value, p, note, warn }) {
   return (
     <div style={{ flex: '1 1 220px', minWidth: 0, padding: 12, borderRadius: 8, border: '1px solid var(--dock-border-default)', background: 'var(--dock-surface)', display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-small, 12px)' }}>
-        <span style={{ fontWeight: 600 }}>{title}</span>
-        <span style={{ fontFamily: 'var(--font-mono)' }}>{value} · {p}%</span>
+        <span style={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>{title}</span>
+        <span style={{ fontFamily: 'var(--font-mono)', flexShrink: 0 }}>{value} · {p}%</span>
       </div>
       <Line p={p} />
       <div style={muted}>{note}</div>

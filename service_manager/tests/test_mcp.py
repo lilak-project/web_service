@@ -1214,6 +1214,10 @@ class Gates(unittest.TestCase):
         cand = self.proposed[-1]
         self.assertEqual((cand["target"], cand["recipe"], cand["jobProject"], json.loads(cand["params"]), cand["remark"]),
                          ("job", "skim", "SpiRIT", {"run": 1241}, "needed"))
+        self.assertEqual(cand["name"], "skim run=1241")   # a recipe with no label: its name and values
+        spec = {"label": "B. filter, runs {runs}", "params": {"runs": {"default": "all"}}}
+        self.assertEqual(mcp._job_name(spec, "flow", {}), "B. filter, runs all")
+        self.assertEqual(mcp._job_name({"label": "x {gone}"}, "flow", {"a": 1}), "flow a=1")
         self.assertEqual(cand["server"], "local")         # the one server that has it, written down for the person
         self.assertTrue(call(tok, "submit_job", recipe="nope", project="SpiRIT", why="w")["isError"])
         self.assertTrue(call(tok, "submit_job", recipe="skim", project="SpiRIT", server="stark-zt", why="w")["isError"])

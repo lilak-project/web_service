@@ -8,7 +8,7 @@ import ExpandBox from './ExpandBox'
 import { opensMade } from './inboxmade.js'
 import { Field, Panel, Pill, Row } from './Field'
 import { notify } from './settingsMsg'
-import { bundleCards, bundleTitle } from './inboxBundle'
+import { bundleCards, bundleTitle, oldestFirst } from './inboxBundle'
 
 /**
  * The inboxes on the cover: what is waiting for a yes, from the inbox of every share
@@ -323,7 +323,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
   const [only, setOnly] = useState(null)                // one sender's candidates: { k, ids, name }
   const mineOf = (list) => (only ? list.filter((c) => only.ids.has(`${c.src.portal ? '' : c.src.svc}/${c.src.portal ? '' : c.src.proj}/${c.id}`)) : list)
   const { sources, ready } = all
-  const items = mineOf(all.items), done = mineOf(all.done)
+  const [byAge, setByAge] = useState(false)             // listed by when each was made, the oldest on top
+  const items = byAge ? oldestFirst(mineOf(all.items)) : mineOf(all.items), done = mineOf(all.done)
   const [open, setOpen] = useState(() => new Set())     // the cards open (several at once)
   const [detail, setDetail] = useState({})
   const [busy, setBusy] = useState(null)
@@ -331,7 +332,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
   const keyOf = (c) => `${c.src.svc}/${c.src.proj}/${c.id}`
   // A bundle of jobs counts as one line, also against `limit` (Home's few).
   const lines = bundleCards(items)
-  const shownLines = limit ? lines.slice(0, limit) : lines
+  const cut = (l) => (limit ? l.slice(0, limit) : l)
+  const shownLines = cut(lines)
   const shown = shownLines.flatMap((x) => x.items || [x])
   const many = sources.length > 1
 
@@ -349,10 +351,12 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
   // Every card open at once (or all shut): read the whole inbox without pressing each.
   const allOpen = shown.length > 0 && shown.every((c) => open.has(keyOf(c)))
   const openAll = () => {
-    if (allOpen) { setOpen(new Set()); return }
-    shown.forEach(load)
-    setOpen(new Set(shown.map(keyOf)))
+    if (allOpen) { setOpen(new Set()); setByAge(false); return }
+    openThese(shown)
   }
+  const openThese = (cards) => { cards.forEach((c) => load(c)); setOpen(new Set(cards.map(keyOf))) }
+  // The same, listed by when each was made (Home's few are then the oldest made); "close all" puts the usual order back.
+  const openOldest = () => { setByAge(true); openThese(cut(bundleCards(oldestFirst(items))).flatMap((x) => x.items || [x])) }
   const pickOf = (k) => {
     const rows = (detail[k] || []).find((s) => s.k === 'items' && s.pick)?.rows
     return rows && off[k]?.size ? rows.map((r) => r.i).filter((i) => !off[k].has(i)) : undefined
@@ -540,7 +544,8 @@ export default function InboxView({ limit, onAll, decided = false, isManager = f
     <div className="ib-page">
       <Panel bare title={only ? `${tr('p_inbox')} — ${only.name}` : tr('p_inbox')} hint={items.length ? `${items.length}` : undefined}
         right={(shown.length > 0 || onAll) ? (
-          <span style={{ display: 'inline-flex', gap: 6 }}>
+          <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+            {shown.length > 0 && <Button variant="secondary" aria-pressed={byAge} title={tr('p_ib_open_oldest_hint')} onClick={openOldest}>{tr('p_ib_open_oldest')}</Button>}
             {shown.length > 0 && <Button variant="secondary" style={{ minWidth: 96 }} onClick={openAll}>{tr(allOpen ? 'p_ib_close_all' : 'p_ib_open_all')}</Button>}
             {onAll && <Button variant="secondary" onClick={onAll}>{tr('p_inbox_all')}</Button>}
           </span>

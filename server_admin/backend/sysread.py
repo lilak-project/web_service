@@ -182,6 +182,25 @@ if __name__ == "__main__":       # self-check: parsers and that nothing typed re
         {"at": "2026-12-22T14:03:39", "cgroup": True, "pid": 7492, "comm": "root.exe", "rss": 2048}]
     assert probe.memory_cgroup("5:memory:/a\n0::/b\n") == ("/a", False) and probe.memory_cgroup("0::/b\n") == ("/b", True)
 
+    # Limits: people's, services' and Docker's stay; a pod's, at any depth of its path and by either cgroup driver, do not.
+    import tempfile
+    from pathlib import Path
+    keep = ["/user.slice/user-1001.slice", "/system.slice/lilak-portal.service", "/system.slice/containerd.service",
+            "/system.slice/docker-0123456789abcdef.scope"]
+    pods = ["/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod7a.slice/cri-containerd-9f.scope",
+            "/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod7a.slice", "/kubepods/besteffort/pod7a/9f",
+            "/system.slice/containerd.service/x:cri-containerd:9f"]
+    with tempfile.TemporaryDirectory() as tmp:
+        probe.CG, was = tmp, probe.CG
+        for path in keep + pods:
+            for d, name in ((tmp, "memory.max"), (tmp + "/memory", "memory.limit_in_bytes")):
+                Path(d + path).mkdir(parents=True, exist_ok=True)
+                Path(d + path, name).write_text("1000\n")
+        for v2 in (True, False):
+            assert [x for x in keep + pods if probe.limited(x, v2, 2000)] == keep
+        assert probe.limited(keep[0], True, 1000) is None           # no lower than the machine's
+        probe.CG = was
+
     def P(ppid, comm="x", place="portal", **env):
         return {"ppid": ppid, "comm": comm, "place": place, "env": env}
     ps = {1: P(0, place="system"), 10: P(1), 11: P(10, PORTAL_SERVICE="runboard", PORTAL_PROJECT="a"),

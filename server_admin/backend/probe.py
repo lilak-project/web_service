@@ -88,8 +88,13 @@ def memory_cgroup(text):
     return v2, True
 
 
+PODS = re.compile(r"kubepods|cri-containerd")               # Kubernetes' own: a pod's limit is its job's, not a person's
+
+
 def limited(path, v2, total):
-    """The cgroup's memory against its own limit, or None when it has none below the machine's."""
+    """The cgroup's memory against its own limit, or None when it has none below the machine's, or is a pod's."""
+    if PODS.search(path):
+        return None
     d = CG + ("" if v2 else "/memory") + path
     top = number(d + ("/memory.max" if v2 else "/memory.limit_in_bytes"))
     if not top or top >= total:

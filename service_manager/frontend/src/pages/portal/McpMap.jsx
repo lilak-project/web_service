@@ -17,7 +17,7 @@ function open(href) {
   window.dispatchEvent(new CustomEvent('portal:open-settings', { detail: tab }))
 }
 
-export function McpMap({ data }) {
+export function McpMap({ data, isManager }) {
   const { lang } = useLang()
   const [sel, setSel] = useState(null)
   const label = (svc) => data.services[svc]?.labels?.[lang] || data.services[svc]?.label || svc
@@ -29,7 +29,8 @@ export function McpMap({ data }) {
   const groups = data.mcps.reduce((out, m) => { if (same(out.at(-1)?.[0], m)) out.at(-1).push(m); else out.push([m]); return out }, [])
   return (
     <section className="set-panel sm">
-      <header className="set-bar"><b>{tr('p_mm_title')}</b><span className="pl-dash-legend">{tr('p_mm_hint')}</span></header>
+      <header className="set-bar"><b>{tr('p_mm_title')}</b><span className="pl-dash-legend">{tr('p_mm_hint')}</span>
+        {isManager && <Button variant="secondary" onClick={() => open('mcp')}>{tr('p_mm_menu')}</Button>}</header>
       <div className="sm-map">
         {data.mcps.length === 0 && <span className="sm-note">{tr('p_mm_empty')}</span>}
         {groups.map((g) => { const m = g[0], at = g.find((x) => x.id === sel); return (

@@ -65,8 +65,10 @@ function PwPrompt({ title, confirmLabel, cancelLabel, onSubmit, onCancel }) {
 }
 
 // The settings sub-menu, shared so the header can drive it on narrow screens.
-// Pages only a manager sees; the menu marks them.
-export const MANAGER_PAGES = new Set(['map', 'sets', 'store', 'accounts', 'groups', 'invites', 'paths', 'system', 'mcp', 'sync', 'handshake'])
+// Pages only a manager sees; the menu marks them, and draws a rule between two groups.
+const MANAGER_GROUPS = [['map', 'sets', 'store'], ['accounts', 'groups', 'invites'], ['data', 'paths', 'system', 'mcp'], ['sync', 'handshake']]
+export const MANAGER_PAGES = new Set(MANAGER_GROUPS.flat())
+export const managerGroup = (key) => MANAGER_GROUPS.findIndex((g) => g.includes(key))
 export function settingsMenu(isManager, lang, canSets = false) {
   return [
     // Home and its pages first: the account menu is where the cover starts.
@@ -89,6 +91,7 @@ export function settingsMenu(isManager, lang, canSets = false) {
       ['accounts', 'users', tr("p_accounts")],
       ['groups', 'tree', tr("p_groups")],
       ['invites', 'key', tr("p_invite_codes")],
+      ['data', 'stack', tr("p_data_mode")],          // what web_service keeps on disk, and cleaning it (DataView)
       ['paths', 'folder', tr("p_paths_title")],      // host paths each service may use (outside the portal's data)
       ['system', 'sliders', tr("p_system")],
       ['mcp', 'robot', 'MCP'],

@@ -5,7 +5,7 @@ import { Panel, Row } from './Field'
 import { notify } from './settingsMsg'
 
 /**
- * DataView — Settings → Services → Data (#47): how much web_service keeps on disk.
+ * DataView — the admin menu's Data (#47): how much web_service keeps on disk.
  * Summary first (the code tree, then every service's data by kind), then one row per
  * data folder with the same split. A service row opens to its projects and to cleaning
  * (backups → the portal trash, shown first; the trash can put a batch back or be emptied,
@@ -167,23 +167,25 @@ export default function DataView({ cards = [] }) {
   const max = Math.max(u?.web_service?.total || 0, u?.data?.total || 0)
 
   const refresh = (
-    <button type="button" disabled={busy} onClick={() => load(true)}>
-      <Icon name="refresh" size={13} /> {tr(busy ? 'p_data_measuring' : 'p_data_refresh')}
-    </button>
+    <Button variant="secondary" style={{ flex: 'none' }} disabled={busy} onClick={() => load(true)}>
+      <Icon name="refresh" size={13} /> {tr('p_data_refresh')}
+    </Button>
   )
   return (
     <>
       <Panel title={tr('p_data_summary')} right={refresh} bare
-        hint={u ? tr('p_data_at', new Date(u.at * 1000).toLocaleString()) : busy ? tr('p_data_measuring') : ''}>
+        hint={busy ? tr('p_data_measuring') : u ? tr('p_data_at', new Date(u.at * 1000).toLocaleString()) : ''}>
         {err && <Row className="empty">{err}</Row>}
         {u && <>
           <Line name="web_service" icon="terminal" parts={CODE} d={u.web_service} max={max} />
           <Line name={tr('p_data_all')} icon="stack" parts={KINDS} d={u.data} max={max} />
+          <Row><span style={{ width: 18, flex: 'none' }} /><b>{tr('p_data_total')}</b><span className="sp" />
+            <b className="mono">{size(u.web_service.total + u.data.total)}</b></Row>
           <Row className="sub" style={{ display: 'block' }}>{tr('p_data_scope', u.root)}</Row>
         </>}
       </Panel>
       {u && (
-        <Panel title={tr('p_data_services')} hint={tr('p_home_count', svcs.length)} bare>
+        <Panel fold open={false} title={tr('p_data_services')} hint={tr('p_home_count', svcs.length)} bare>
           {svcs.map((s) => (
             <Line key={s.name} name={<>{label(s.name)}{s.projects?.length ? <span className="sub"> · {tr('p_data_projects', s.projects.length)}</span> : null}</>}
               icon={card(s.name)?.icon} color={card(s.name)?.color} parts={KINDS} d={s} max={svcs[0]?.total}

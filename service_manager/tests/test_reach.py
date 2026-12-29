@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient   # noqa: E402
 from app import main, security               # noqa: E402
 
 c = TestClient(main.app)
-H = str(Path.home())          # a service may ask only for what is in the home folder
+H = str(Path.home())          # a service may ask for what is in the home folder (or on a data disk: test_1c)
 
 
 class Reach(unittest.TestCase):
@@ -64,6 +64,16 @@ class Reach(unittest.TestCase):
         self.assertTrue(self.ask("/acq/run").json()["allowed"])
         c.request("DELETE", "/api/admin/reach/paths", headers=self.mgr, json={"service": "flow", "path": H})
         c.request("DELETE", "/api/admin/reach/paths", headers=self.mgr, json={"service": "flow", "path": "/acq"})
+
+    def test_1c_a_folder_on_a_data_disk_may_be_asked_for(self):
+        for p in ("/nas", "/data/", "/mnt", "/media", "/nasty/x", "/nas/../etc/x", "/etc/x"):
+            self.assertEqual(self.ask(p, svc="disk").json()["status"], "outside", p)
+        self.assertEqual(self.ask("/nas/exp/raw", svc="disk").json()["status"], "waiting")
+        items = {x["title"]: x for x in c.get("/api/inbox/portal/pending", headers=self.mgr).json()["items"]}
+        self.assertEqual(c.post(f"/api/inbox/portal/inbox/{items['disk → /nas/exp/raw']['id']}/decide", headers=self.mgr,
+                                json={"action": "approve"}).status_code, 200)
+        self.assertEqual([self.ask(p, svc="disk").json()["allowed"] for p in ("/nas/exp/raw/a", "/nas/exp")], [True, False])
+        c.request("DELETE", "/api/admin/reach/paths", headers=self.mgr, json={"service": "disk", "path": "/nas/exp"})
 
     def test_2_allow_all_and_block_all(self):
         mode = lambda **b: c.put("/api/admin/reach/mode", headers=self.mgr, json=b)  # noqa: E731

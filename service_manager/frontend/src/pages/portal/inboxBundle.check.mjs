@@ -1,6 +1,6 @@
 // The inbox's job bundles, on made-up cards: node src/pages/portal/inboxBundle.check.mjs
 import assert from 'node:assert/strict'
-import { bundleCards, bundleTitle } from './inboxBundle.js'
+import { bundleCards, bundleTitle, oldestFirst } from './inboxBundle.js'
 
 const src = { svc: 'inbox', proj: 'research' }
 const t = (min) => new Date(Date.UTC(2026, 10, 29, 9, min)).toISOString()
@@ -24,4 +24,9 @@ assert.ok(other.every((x) => !x.items), 'another project is another bundle')
 assert.equal(bundleTitle([job('a', 0, { title: 'x' }), job('b', 0, { title: 'y' })]), 'dedx', 'nothing shared: the recipe')
 const same = bundleCards([1200, 1196, 1198].map((r) => job(`r${r}`, 0, { job: { recipe: 'dedx', project: 'SpiRIT', at: t(0), params: `{"run": ${r}, "first": 0}` } })))
 assert.deepEqual(same[0].items.map((c) => c.id), ['r1196', 'r1198', 'r1200'], 'sent in the same second: by the parameters, as numbers')
+// "Open oldest first": by when made; one second's by number; a day alone is that day's start; no day first.
+const at2 = '2026-12-28T17:10:00+09:00'
+assert.deepEqual(oldestFirst([{ id: 'p', createdAt: '2026-12-29T01:22:43+09:00' }, { id: 'x-n10', createdAt: at2 }, { id: 'x-n2', createdAt: at2 },
+  { id: 'old', createdAt: '2026-12-19T10:10:00+09:00', date: '2026-12-29' }, { id: 'day', date: '2026-12-20' }, { id: 'none', date: '' }]).map((c) => c.id),
+['none', 'old', 'day', 'x-n2', 'x-n10', 'p'])
 console.log('ok')

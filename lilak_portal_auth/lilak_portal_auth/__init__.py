@@ -285,8 +285,8 @@ def reach_info(path, why: str = "", again: bool = False) -> dict:
     asks anew after that (a changed reason, a narrower need), and a held request waits again.
 
     status: "approved", "waiting" (asked, no manager has answered), "held" (a manager answered with
-    an opinion instead of yes or no: read `comments`), "blocked", "outside" (not in the home
-    folder: no request is made for it, a manager adds such a path by hand), or "unreachable" (the
+    an opinion instead of yes or no: read `comments`), "blocked", "outside" (neither in the
+    home folder nor a folder on a data disk: no request is made for it, a manager adds such a path by hand), or "unreachable" (the
     portal did not answer: treated as a no) — for one host path this service wants to use.
 
     Anything under PORTAL_DATA_ROOT is the portal's own and always yes. For the rest the portal
@@ -342,7 +342,7 @@ REACH_TEXT = {      # what each reach_info status means, for a page to show (rea
     "waiting": ("포털 승인 대기", "waiting for the portal's approval"),
     "held": ("포털에서 보류 — 의견 확인", "on hold at the portal — read the opinion"),
     "blocked": ("포털에서 막음", "blocked by the portal"),
-    "outside": ("홈 폴더 밖 — 매니저가 직접 추가해야 함", "outside the home folder — a manager must add it"),
+    "outside": ("홈 폴더나 데이터 디스크 안이 아님 — 매니저가 직접 추가해야 함", "not in the home folder or on a data disk — a manager must add it"),
     "unreachable": ("포털이 답하지 않음", "the portal did not answer"),
 }
 

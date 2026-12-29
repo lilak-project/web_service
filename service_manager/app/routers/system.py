@@ -43,7 +43,7 @@ def _port_status() -> dict:
 
 @router.get("/data")
 def data_usage(refresh: bool = False, _: models.User = Depends(require_portal_admin)):
-    """Settings → Services → Data (#47): sizes of web_service and each service's data."""
+    """The admin menu's Data (#47): sizes of web_service and each service's data."""
     return datasize.usage(refresh)
 
 

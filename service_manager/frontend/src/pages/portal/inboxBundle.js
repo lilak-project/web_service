@@ -40,6 +40,13 @@ export function bundleCards(list, { gap = 30, least = 3 } = {}) {
   return out
 }
 
+/** The cards by when each was made, the oldest first (one that only says its day: at that day's start; no
+ *  day at all: first). Those a task made in one second go by their id, numbers as numbers (…-n2 before …-n10). */
+export function oldestFirst(list) {
+  const made = (c) => Date.parse(c.createdAt || (c.date ? `${String(c.date).slice(0, 10)}T00:00` : '')) || 0
+  return [...list].sort((a, b) => made(a) - made(b) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }))
+}
+
 /** A bundle's name: the words its candidates' titles start with alike, else the recipe. */
 export function bundleTitle(items) {
   const words = items.map((c) => String(c.title || '').split(/\s+/).filter(Boolean))

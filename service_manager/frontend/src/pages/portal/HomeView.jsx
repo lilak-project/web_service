@@ -22,9 +22,8 @@ import { cardKey, emptyOnHome, projectRowHidden } from './groupcards'
  */
 export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, isManager, onRefresh, iconFor, bands, onRackGo, view, onView, onManage, onRegroup, onCreateGroup, onRenameGroup, onSetMembers, onDeleteGroup, onManageService, onHideCards, tab: tabProp, onTab, canSets = false }) {
   // The account menu picks the tab now (tab/onTab); without them Home keeps its own tab row.
-  const [ownTab, setOwnTab] = useState('home')      // 'home' | 'map' | 'sets' | 'store'
+  const [ownTab, setOwnTab] = useState('home')      // 'home' | 'map' | 'sets' | 'store' | 'data'
   const tabWanted = tabProp ?? ownTab
-  const [mapView, setMapView] = useState('list')      // Services tab: 'list' | 'data' (#47)
   const setTab = onTab ?? setOwnTab
   // Only a manager has the other tabs; anyone else is always on Home, whatever was asked.
   const tab = isManager || (canSets && tabWanted === 'sets') ? tabWanted : 'home'
@@ -269,20 +268,11 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       {tab === 'home' && edit && <p className="pl-hedithint">{tr('p_home_edit_hint')}</p>}
 
       {tab === 'store' && <StoreView onChanged={onRefresh} cards={cards} />}
+      {tab === 'data' && <div className="pl-hrack"><DataView cards={cards} /></div>}
       {/* Every service on one page, a list per look (rack, dock, neon, and plain when there is one): a service unfolds
           into what Manage sidebar offers for it and its admins, a project into its admins.
           Making a new service is the MCP's create_service now, not a screen. */}
-      {tab === 'map' && (
-        <div className="pl-htool">
-          <div className="pl-hview">
-            {[['list', tr('p_home_tab_services')], ['data', tr('p_data_mode')]].map(([k, text]) => (
-              <button key={k} type="button" aria-pressed={mapView === k} className={mapView === k ? 'on' : ''} onClick={() => setMapView(k)}>{text}</button>
-            ))}
-          </div>
-        </div>
-      )}
-      {tab === 'map' && mapView === 'data' && <div className="pl-hrack"><DataView cards={cards} /></div>}
-      {tab === 'map' && mapView === 'list' && ['rack', 'dock', 'neon', 'plain'].filter((l) => l !== 'plain' || (cards || []).some((c) => !c.builtin && lookOf(c) === l)).map((look) => (
+      {tab === 'map' && ['rack', 'dock', 'neon', 'plain'].filter((l) => l !== 'plain' || (cards || []).some((c) => !c.builtin && lookOf(c) === l)).map((look) => (
         <div key={look} className="pl-hrack">
           <RackView tab="map" look={look} cards={cards}
             bands={bands} onChanged={onRefresh} onGo={onRackGo} onManage={onManageService} readOnly={!isManager} />
@@ -300,7 +290,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       {tab === 'home' && !words.length && <InboxView limit={5} onAll={onInboxAll} />}
 
       {/* #56: the dashboard instead of the card list (a search still answers in the list). */}
-      {tab === 'home' && view === 'dashboard' && !words.length && <DashboardView />}
+      {tab === 'home' && view === 'dashboard' && !words.length && <DashboardView isManager={isManager} />}
       {tab === 'home' && !(view === 'dashboard' && !words.length) && (grouped
         ? bandsOf.map(([g, list]) => table(bandTitle(g, g.label || g.name || ''), tr('p_home_count', list.length), list, g.id, g))
         : table(words.length ? tr('p_home_found', hits.length) : tr('p_home_all'),
