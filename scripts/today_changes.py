@@ -2,6 +2,7 @@
 """What changed on one day, for the daily Summary note. Reads data/ only.
 
     scripts/today_changes.py [YYYY-MM-DD]    # default: today, local time
+    scripts/today_changes.py YYYY-MM-DD spirit KO2520   # these projects' notes too, each with its `project`
     scripts/today_changes.py --check         # self-check on a throwaway folder
 
 A note wearing #agent/… is an agent's, any other the owner's. A rack record has
@@ -33,9 +34,9 @@ def local_day(stamp):
         return ""
 
 
-def notes(root, day):
+def notes(root, day, also=()):
     out = {"owner": [], "agent": []}
-    for p in sorted(root.glob("projects/note/notes/*.md")):
+    for p in [p for proj in ("note", *also) for p in sorted((root / "projects" / proj / "notes").glob("*.md"))]:
         if datetime.fromtimestamp(p.stat().st_mtime).date().isoformat() != day:
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
@@ -48,7 +49,8 @@ def notes(root, day):
         lines = [ln.strip() for ln in body.splitlines() if ln.strip() and not re.fullmatch(r"[%\s]*(#\S+\s*)+", ln.strip())]
         who = "agent" if re.search(r"(^|\s)#agent/\S", body) else "owner"
         out[who].append({"id": p.stem, "title": title.group(1).strip("'\"") if title else p.stem,
-                         "new": bool(made) and made.group(1) == day, "first": lines[0][:100] if lines else ""})
+                         "new": bool(made) and made.group(1) == day, "first": lines[0][:100] if lines else "",
+                         **({"project": p.parent.parent.name} if also else {})})
     return out
 
 
@@ -71,8 +73,8 @@ def records(root, day):
     return {k: {"count": len(v), "items": v[:CAP]} for k, v in out.items()}
 
 
-def collect(day, data=DATA):
-    return {"day": day, "notes": notes(data / "note", day),
+def collect(day, data=DATA, also=()):
+    return {"day": day, "notes": notes(data / "note", day, also),
             "services": {s: c for s in ITEMS if (c := records(data / s, day))}}
 
 
@@ -93,6 +95,10 @@ def check():
         assert [x["title"] for x in got["notes"]["agent"]] == ["에이전트"], got
         assert got["notes"]["agent"][0]["first"] == "본문", got
         assert [x["title"] for x in got["notes"]["owner"]] == ["내 것"], got
+        assert "project" not in got["notes"]["owner"][0], got
+        (t / "note/projects/p2/notes").mkdir(parents=True)
+        (t / "note/projects/p2/notes/d.md").write_text("셋째\n", encoding="utf-8")
+        assert [(x["id"], x["project"]) for x in collect(today, t, ["p2"])["notes"]["owner"]] == [("b", "note"), ("d", "p2")]
         got_p = got["services"]["project_manager"]["projects"]
         assert got_p["count"] == 1, got
         assert got_p["items"][0]["link"] == "/pp/project_manager/p/?solo=a%20b", got
@@ -104,4 +110,4 @@ if __name__ == "__main__":
         check()
     else:
         day = sys.argv[1] if len(sys.argv) > 1 else date.today().isoformat()
-        print(json.dumps(collect(day), ensure_ascii=False, indent=1))
+        print(json.dumps(collect(day, also=sys.argv[2:]), ensure_ascii=False, indent=1))

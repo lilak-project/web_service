@@ -47,7 +47,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import config, models, project_runtime as pr, registry, security, sync, sync_merge
+from .. import autotasks, config, models, project_runtime as pr, registry, security, sync, sync_merge
 from ..db import get_db
 from ..deps import require_portal_admin
 
@@ -1179,6 +1179,8 @@ def _scheduler() -> None:
     while True:
         time.sleep(LIVE_S)
         waited += LIVE_S
+        if not autotasks.go("portal/sync"):       # paused: "Sync now" still works
+            continue
         try:
             if waited >= TICK_S:
                 follow_sets()                     # names and members of the sets that follow a main's

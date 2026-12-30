@@ -69,6 +69,8 @@ def raw_service(name: str) -> dict:
         "tags": caps.get("tags") or False,
         # Has a number for its icon (GET /api/badge on `link_project`).
         "badge": caps.get("badge") or False,
+        # Where that number is asked: the link project, or the entry one of a service that links none (mail).
+        "badge_project": (registry.link_project(name, manifest) or manifest.get("entry_project") or "") if caps.get("badge") else "",
         # The one project the other services see of it (registry.link_project).
         "link_project": registry.link_project(name, manifest),
         # Which look its mark is framed in, and its list in the account menu: the manifest says

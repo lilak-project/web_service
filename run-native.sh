@@ -33,4 +33,5 @@ echo "  python   $PY"
 cd service_manager
 # No --reload: the portal SPAWNS service backends as children, and a reloader
 # restart orphans them (a second elog fighting for the same data dir).
-exec "$PY" -m uvicorn app.main:app --host "$BIND" --port "$PORT" --workers 1
+# 5 s to stop: a stream left open (the chat's Codex relay) would keep the portal from ever ending.
+exec "$PY" -m uvicorn app.main:app --host "$BIND" --port "$PORT" --workers 1 --timeout-graceful-shutdown 5

@@ -11,4 +11,5 @@ set -e
 
 mkdir -p "$PORTAL_DATA_ROOT"
 
-exec python3 -m uvicorn app.main:app --host 0.0.0.0 --port "${PORTAL_PORT:-8025}"
+# 5 s to stop: a stream left open (the chat's Codex relay) would keep the portal from ever ending.
+exec python3 -m uvicorn app.main:app --host 0.0.0.0 --port "${PORTAL_PORT:-8025}" --timeout-graceful-shutdown 5

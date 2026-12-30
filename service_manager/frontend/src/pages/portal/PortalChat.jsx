@@ -1,3 +1,4 @@
+import { copyText } from './copyText'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Avatar, Icon, MANAGER_COLOR, avatarFor, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
@@ -6,6 +7,10 @@ import { CMDS, OPTS, REF_RE, cmdOf, dueMark, parseReport, vimMessage } from './c
 import { useBlobs, CAPTURES_CHANGED } from './Captures'
 import ToolButton from './ToolButton'
 import CloseX from './CloseX'
+import { isNetworkError, oldNotice, pendingSince } from './codexWait'
+import ChatTable from './ChatTable'
+import { quickReplies } from './quickReplies'
+import { csvRows, tableBlocks } from './chatTables'
 import './chat.css'
 
 // An author's colour: their account icon's (a manager's is black).
@@ -32,11 +37,12 @@ const LAY_KEY = 'lilak-chat-layout'
 // The history runs to the screen's edge by default (2026-12-14). A layout saved before that (no `v`)
 // always carried height 'normal' whether chosen or not, so it moves to 'full' once; a choice made
 // after (v: 2) stays.
-const LAY0 = { pos: 'hj', size: 'm', height: 'full', v: 2 }
+const LAY0 = { pos: 'hj', size: 'm', width: 'auto', height: 'full', v: 3 }
 const readLay = () => {
   try {
     const s = JSON.parse(localStorage.getItem(LAY_KEY) || '{}')
-    return { ...LAY0, ...s, ...(s.v ? {} : { height: 'full', v: 2 }) }
+    return { ...LAY0, ...s, ...(!s.v ? { height: 'full' } : {}),
+      ...(s.v === 3 || s.width === 'normal' ? {} : { width: 'auto' }), v: 3 }
   } catch { return LAY0 }
 }
 const store = {
@@ -84,17 +90,64 @@ const timeOf = (iso) => { try { return new Date(iso).toLocaleTimeString([], { ho
 const sizeOf = (n) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 const isImg = (a) => /^image\//.test(a.type || '') || /\.(png|jpe?g|gif|webp|svg)$/i.test(a.name || '')
 
+// Keep the avatar column inside the scrolling list and put the handle in its gutter.
+function HistoryScroll({ list }) {
+  const bar = useRef(null)
+  const fade = useRef(null)
+  useEffect(() => () => clearTimeout(fade.current), [])
+  useLayoutEffect(() => {
+    const el = list.current, input = bar.current
+    if (!el || !el.closest('.pc-dock')) return
+    const reverse = getComputedStyle(el).flexDirection === 'column-reverse'
+    const sync = () => {
+      const h = el.clientHeight, max = el.scrollHeight - h
+      input.hidden = max <= 0
+      input.style.top = el.offsetTop + 'px'
+      input.style.height = h + 'px'
+      input.style.setProperty('--thumb', Math.max(24, h * h / el.scrollHeight) + 'px')
+      input.max = max
+      input.value = reverse ? max + el.scrollTop : el.scrollTop
+    }
+    const move = () => { el.scrollTop = Number(input.value) - (reverse ? Number(input.max) : 0) }
+    const wheel = e => {
+      if (e.ctrlKey) return
+      e.preventDefault()
+      el.scrollTop += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1)
+    }
+    const observer = new ResizeObserver(sync)
+    observer.observe(el)
+    for (const child of el.children) observer.observe(child)
+    const onScroll = () => {
+      sync()
+      input.classList.add('scrolling')
+      clearTimeout(fade.current)
+      fade.current = setTimeout(() => input.classList.remove('scrolling'), 650)
+    }
+    el.addEventListener('scroll', onScroll)
+    input.addEventListener('input', move)
+    input.addEventListener('wheel', wheel, { passive: false })
+    sync()
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('scroll', onScroll)
+      input.removeEventListener('input', move)
+      input.removeEventListener('wheel', wheel)
+    }
+  })
+  return <input hidden ref={bar} type="range" className="pc-history-scroll" aria-label={tr('pc_scroll')} />
+}
+
 /** Body text with @mentions marked — the names of the room's members (`re`), as the
  *  server resolves them. Plain text otherwise: no markup is trusted. */
-function Body({ text, re }) {
+function Body({ text, re, highlight = value => value, quoted = false }) {
   const parts = String(text || '').split(re)
-  return <>{parts.map((p, i) => (i % 2 ? <b key={i} className="pc-at">{p}</b> : <Refs key={i} text={p} />))}</>
+  return <>{parts.map((p, i) => (i % 2 ? <b key={i} className={p.toLowerCase() === '@codex' ? 'pc-at pc-codex-chip' : 'pc-at'}>{highlight(p)}</b> : quoted ? highlight(p) : <Refs key={i} text={p} highlight={highlight} />))}</>
 }
 /** `#12` as a link to issue #12 on the Issues page. */
-function Refs({ text }) {
+function Refs({ text, highlight = value => value }) {
   return String(text || '').split(REF_RE).map((p, i) => (i % 2
-    ? <a key={i} href={`#issue-${p}`} className="pc-ref" onClick={(e) => { e.preventDefault(); openIssue({ number: p }) }}>#{p}</a>
-    : p))
+    ? <a key={i} href={`#issue-${p}`} className="pc-ref" onClick={(e) => { e.preventDefault(); openIssue({ number: p }) }}>{highlight('#' + p)}</a>
+    : highlight(p)))
 }
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -112,8 +165,16 @@ export function Lightbox({ src, name, onClose, onSave }) {
 
 export function Att({ a, room }) {
   const [url, setUrl] = useState(null)
+  const [rows, setRows] = useState([])
   useEffect(() => {
     let u = null, alive = true
+    if (/\.(csv|tsv)$/i.test(a.name) && a.size <= 1048576) {
+      launcher.get(`/chat/files/${a.id}`, { params: { room }, responseType: 'blob' })
+        .then(({ data }) => data.size <= 1048576 ? data.text() : '')
+        .then(text => { if (alive) setRows(csvRows(text, /\.tsv$/i.test(a.name) ? '\t' : ',')) })
+        .catch(() => {})
+      return () => { alive = false }
+    }
     if (!isImg(a)) return undefined
     launcher.get(`/chat/files/${a.id}`, { params: { room }, responseType: 'blob' })
       .then((r) => { if (alive) { u = URL.createObjectURL(r.data); setUrl(u) } }).catch(() => {})
@@ -129,13 +190,48 @@ export function Att({ a, room }) {
       return true
     } catch { return false }                                  // gone: the button says so
   }
-  // A picture that arrives later makes its line taller: let the list re-fit (see fit()).
   // A click shows it large (a lightbox) instead of saving it; saving is the button there.
   if (url) return <>
-    <img className="pc-img" src={url} alt={a.name} onClick={() => setBig(true)} onLoad={() => window.dispatchEvent(new Event('resize'))} />
+    <img className="pc-img" src={url} alt={a.name} onClick={() => setBig(true)} />
     {big && <Lightbox src={url} name={a.name} onClose={() => setBig(false)} onSave={save} />}
   </>
-  return <button type="button" className="pc-file" onClick={save}><Icon name="attach" size={12} /> {a.name}</button>
+  const download = <button type="button" className="pc-file" onClick={save}><Icon name="attach" size={12} /> {a.name}</button>
+  return rows.length ? <div className="pc-table-file"><ChatTable rows={rows} name={a.name} />{download}</div> : download
+}
+
+function useElapsedSeconds(since) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return Math.max(0, Math.floor((now - since) / 1000))
+}
+
+function ReplyWait({ since, count, stop, stopping }) {
+  const seconds = useElapsedSeconds(since)
+  if (seconds < 3) return null
+  return <div className="pc-rl pc-pinned-wait">
+    <div className="pc-line pc-agent" role="timer">
+      <span className="pc-kind"><Icon name="robot" size={16} /></span>
+      <div className="pc-main">{tr('pc_codex_wait', seconds, count)}
+        {stop && <button type="button" className="pc-stop" disabled={stopping}
+          title={tr('pc_stop_hint')} onClick={stop}>{tr(stopping ? 'pc_stopping' : 'pc_stop')}</button>}
+      </div>
+    </div>
+    <div className="pc-acts" />
+  </div>
+}
+
+function NetworkStatus({ since }) {
+  const seconds = useElapsedSeconds(since)
+  return <div className="pc-line pc-agent failed pc-network">
+    <span className="pc-kind"><Icon name="robot" size={16} /></span>
+    <div className="pc-main">
+      <span role="status">{tr('pc_network_retry')}</span>
+      <span role="timer">{tr('pc_network_elapsed', seconds)}</span>
+    </div>
+  </div>
 }
 
 export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim, onGo, onShoot }) {
@@ -144,7 +240,24 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   })
   const [rooms, setRooms] = useState([])
   // What stands in the history's place: '' the messages, 'atts' the files to send, 'rooms' the rooms to pick.
+  const [steering, setSteering] = useState(null)
+  const [steered, setSteered] = useState(new Set())
+  async function steer(id) {
+    if (steering !== null) return
+    setSteering(id); setNotice('')
+    try {
+      await launcher.post('/chat/messages/' + id + '/steer', {})
+      setSteered(prev => new Set([...prev, id]))
+      setNotice(tr('pc_steer_done', id))
+    } catch (e) {
+      setNotice(e.response?.data?.detail || tr('pc_steer_unknown'))
+    } finally { setSteering(null) }
+  }
+  const [find, setFind] = useState(null)
+  const [findError, setFindError] = useState(false)
   const [panel, setPanel] = useState('')
+  useEffect(() => { setFind(null); setFindError(false) }, [room, open])
+  useEffect(() => { if (panel) setFind(null) }, [panel])
   const picking = panel === 'rooms'
   const [msgs, setMsgs] = useState([])
   const [me, setMe] = useState(null)
@@ -170,27 +283,48 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const [cleared, setCleared] = useState(0)
   const [atts, setAtts] = useState([])
   const [err, setErr] = useState('')
+  const [networkSince, setNetworkSince] = useState(null)
+  const disconnected = useCallback(() => {
+    setNetworkSince((since) => since ?? Date.now())
+    setErr('')
+  }, [])
+  const reportError = useCallback((e) => {
+    if (isNetworkError(e)) disconnected()
+    else setErr(errText(e, tr('p_failed')))
+  }, [disconnected])
   const [busy, setBusy] = useState(false)
   const [adding, setAdding] = useState(null)                  // projects with no room yet, while opening one
   const [notice, setNotice] = useState('')                   // a /command's answer (not a message)
   const [members, setMembers] = useState([])                 // who can be @mentioned in this room
   const [at, setAt] = useState(null)                         // the @name being typed: { from, q, i }
   const [counts, setCounts] = useState({ rooms: {}, unread: 0, mentions: 0 })   // unread, kept on the account
-  const [skip, setSkip] = useState(0)                        // newest messages paged past (0 = at the newest)
-  const skipRef = useRef(0); skipRef.current = skip
-  const shown = useRef(0)                                    // how many lines fit() last drew
-  const noMore = useRef(false)                               // the room's first message is loaded
-  const [more, setMore] = useState(false)                    // something older than what is drawn
-  const pages = useRef([])                                   // the skips paged through, to step forward again
+  const [jump, setJump] = useState(null)
+  const noMore = useRef(false)
+  const fetchingOlder = useRef(null)
   const readTop = useRef({})
   const lastId = useRef(0)
   const listRef = useRef(null)
   const inputRef = useRef(null)
+  // Measure after wrapping or a width change. Only the text area grows.
+  useLayoutEffect(() => {
+    const input = inputRef.current
+    if (!open || !input || !input.closest('.pc-dock')) return
+    const resize = () => {
+      input.style.height = 'auto'
+      input.style.height = input.scrollHeight + 'px'
+    }
+    resize()
+    let width = input.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (width !== input.clientWidth) { width = input.clientWidth; resize() }
+    })
+    observer.observe(input)
+    return () => observer.disconnect()
+  }, [open, text, find, lay.size, lay.width])
   const fileRef = useRef(null)
   const tInputRef = useRef(null)
   const tListRef = useRef(null)
   useEffect(() => { store.set(LAY_KEY, lay) }, [lay])
-  useEffect(() => { window.dispatchEvent(new Event('resize')) }, [lay])     // re-fit to the new size
   useEffect(() => { setLocals(store.get('lilak-chat-local:' + room, [])); setCleared(store.get('lilak-chat-cleared:' + room, 0)) }, [room])
   const addLocal = (text, more = {}) => {
     const top = msgs.length ? msgs[msgs.length - 1].id : 0
@@ -209,16 +343,13 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const load = useCallback(async (fresh) => {
     try {
       const { data } = await launcher.get('/chat/messages', { params: { room, after: fresh ? 0 : lastId.current } })
+      setNetworkSince(null)
       setMe(data.me)
       const up = new Map((data.updates || []).map((m) => [m.id, m]))
       setMsgs((old) => {
         const base = (fresh ? [] : old).map((m) => up.get(m.id) || m)
         const seen = new Set(base.map((m) => m.id))
         const add = data.messages.filter((m) => !seen.has(m.id))
-        if (!fresh && add.length && skipRef.current) {       // paged back: stay on the same lines
-          pages.current = pages.current.map((n) => (n ? n + add.length : 0))
-          setSkip((n) => n + add.length)
-        }
         return [...base, ...add]
       })
       const top = data.messages.length ? data.messages[data.messages.length - 1].id : null
@@ -231,18 +362,30 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       // A project room this account can no longer enter: back to the portal room.
       // …or one nobody has opened (404).
       if ([403, 404].includes(e?.response?.status) && room !== 'portal') setRoom('portal')
-      else setErr(errText(e, tr('p_failed')))
+      else reportError(e)
       return null
     }
-  }, [room])
+  }, [room, reportError])
 
-  useEffect(() => { lastId.current = 0; noMore.current = false; pages.current = []; setSkip(0); setAt(null); setMsgs([]); load(true) }, [room]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!open) return
+    const retry = () => load(false)
+    if (!navigator.onLine) disconnected()
+    window.addEventListener('offline', disconnected)
+    window.addEventListener('online', retry)
+    return () => {
+      window.removeEventListener('offline', disconnected)
+      window.removeEventListener('online', retry)
+    }
+  }, [open, load, disconnected])
+
+  useEffect(() => { lastId.current = 0; noMore.current = false; fetchingOlder.current = null; setAt(null); setMsgs([]); load(true) }, [room]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open) return
     launcher.get('/chat/members', { params: { room } }).then((r) => setMembers(r.data)).catch(() => setMembers([]))
   }, [open, room])
   const atRe = useMemo(() => {
-    const names = [...new Set([...members.flatMap((u) => [u.username, u.name]), 'agent', 'all'].filter(Boolean))]
+    const names = [...new Set([...members.flatMap((u) => [u.username, u.name]), 'agent', 'all', 'codex'].filter(Boolean))]
     return new RegExp('(@(?:' + names.sort((a, b) => b.length - a.length).map(escRe).join('|') + ')(?![A-Za-z0-9_]))', 'gi')
   }, [members])
   useEffect(() => {
@@ -260,9 +403,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const askUnread = useCallback(() => launcher.get('/chat/unread').then((r) => setCounts(r.data)).catch(() => {}), [])
   useEffect(() => {
     askUnread()
-    const t = setInterval(askUnread, POLL_SHUT)
+    const t = setInterval(askUnread, open ? POLL_SHUT : 5000)
     return () => clearInterval(t)
-  }, [askUnread])
+  }, [askUnread, open])
   useEffect(() => {
     const top = msgs.length ? msgs[msgs.length - 1].id : 0
     if (!open || !top || (readTop.current[room] || 0) >= top) return
@@ -271,30 +414,14 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   }, [msgs, open, room, askUnread])
   useEffect(() => { onUnread?.(counts.unread || 0, counts.mentions || 0) }, [counts]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Only whole messages: from the newest up, as many as fit under the list's
-  // height; the first that would be cut, and everything older, is not drawn.
-  // (A scrolling list sliced the top message in half.)
-  const fit = useCallback(() => {
-    const el = listRef.current
-    if (!el) return
-    const room = parseFloat(getComputedStyle(el).maxHeight) || window.innerHeight * 0.62
-    const gap = parseFloat(getComputedStyle(el).rowGap) || 0
-    let used = 0, full = false, past = skipRef.current, n = 0
-    for (const g of [...el.children].reverse()) {
-      g.style.display = ''
-      if (past > 0 || full) { past -= 1; g.style.display = 'none'; continue }   // paged past, or no room left
-      const h = g.getBoundingClientRect().height + (used ? gap : 0)
-      if (used + h > room) { full = true; g.style.display = 'none'; continue }
-      used += h; n += 1
-    }
-    shown.current = n
-    setMore(full || !noMore.current)
-  }, [])
   // Threads, worked out from what is loaded: a reply belongs to the first message up its
   // reply chain (a deleted one, or one not loaded, ends the chain there). The room shows
-  // the roots, each with how many replies it has; a thread shows its root and replies.
+  // all messages in order. Thread counts and the side panel still use the root.
   // Deleted messages are not drawn at all.
-  const live = useMemo(() => msgs.filter((m) => !m.deleted && m.id > cleared), [msgs, cleared])
+  const live = useMemo(() => msgs.filter((m) => !m.deleted && m.id > cleared &&
+    !(room === 'system' && oldNotice(m))), [msgs, cleared, room])
+  const waits = useMemo(() => room === 'system' && me?.codex === 'connected' && open
+    ? pendingSince(live) : new Map(), [live, room, me?.codex, open])
   const rootOf = useMemo(() => {
     const by = new Map(live.map((m) => [m.id, m]))
     const memo = new Map()
@@ -312,55 +439,50 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     for (const m of live) { const r = rootOf(m); if (r !== m.id) n[r] = (n[r] || 0) + 1 }
     return n
   }, [live, rootOf])
-  const roots = live.filter((m) => rootOf(m) === m.id)
   // The viewer's own lines go in after the message that was newest when they were made.
   const view = useMemo(() => {
     const out = [], ls = [...locals].sort((x, y) => x.after - y.after)
     let i = 0
-    for (const m of roots) {
+    for (const m of live) {
       while (i < ls.length && ls[i].after < m.id) out.push({ ...ls[i++], local: true })
       out.push(m)
     }
     while (i < ls.length) out.push({ ...ls[i++], local: true })
     return out
-  }, [roots, locals]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, locals])
   const threadLines = thread ? live.filter((m) => m.id === thread || rootOf(m) === thread) : []
   const openThread = (m) => { setThread(rootOf(m)); setReply(null); setTimeout(() => tInputRef.current?.focus(), 0) }
   useEffect(() => { setThread(null) }, [room])
-  useLayoutEffect(() => { const el = tListRef.current; if (el) el.scrollTop = el.scrollHeight }, [thread, threadLines.length])
+  useLayoutEffect(() => { const el = tListRef.current; if (el) el.scrollTop = el.scrollHeight }, [thread, threadLines.length, networkSince])
 
-  useLayoutEffect(() => { fit() }, [msgs, open, fit, skip, locals, cleared, panel])
-
-  // The list does not scroll (see fit): older messages are a page back, fetched as needed.
-  async function older() {
-    const next = skip + Math.max(1, shown.current)
-    let total = msgs.length
-    if (total && total - next < 20 && !noMore.current) {
-      try {
-        const { data } = await launcher.get('/chat/messages', { params: { room, before: msgs[0].id } })
-        if (!data.messages.length) noMore.current = true
-        total += data.messages.length
-        setMsgs((old) => [...data.messages.filter((m) => !old.some((o) => o.id === m.id)), ...old])
-      } catch { /* stay where we are */ }
+  // Render newest first, with the flex direction pointing away from the input.
+  // Both positions start at scrollTop 0. Older pages extend the far end.
+  const newest = () => { if (listRef.current) listRef.current.scrollTop = 0 }
+  useLayoutEffect(newest, [room, lay.pos])
+  const loadOlder = useCallback(async (el, force = false) => {
+    const before = msgs[0]?.id
+    if (!before || noMore.current || fetchingOlder.current || before <= cleared ||
+        (!force && el.scrollHeight - el.clientHeight - Math.abs(el.scrollTop) > 160)) return
+    const request = { room, before }
+    fetchingOlder.current = request
+    try {
+      const { data } = await launcher.get('/chat/messages', { params: request })
+      if (fetchingOlder.current !== request) return
+      noMore.current = data.messages.length < 80
+      setMsgs((old) => {
+        const seen = new Set(old.map((m) => m.id))
+        return [...data.messages.filter((m) => !seen.has(m.id)), ...old]
+      })
+    } catch (e) {
+      if (fetchingOlder.current === request) {
+        if (force) setFindError(true)
+        setJump(null)
+        if (!isNetworkError(e)) setNotice(tr('pc_history_error'))
+      }
+      if (isNetworkError(e)) disconnected()
     }
-    if (next >= total) { setMore(false); return }             // already at the room's first message
-    pages.current.push(skip)
-    setSkip(next)
-  }
-  const newer = () => setSkip(pages.current.pop() || 0)
-  const wheelAt = useRef(0)
-  const wheel = (e) => {
-    const now = Date.now()
-    if (Math.abs(e.deltaY) < 4 || now - wheelAt.current < 350) return   // one page per flick, not one per wheel tick
-    wheelAt.current = now
-    if (e.deltaY < 0 && more) older()
-    else if (e.deltaY > 0 && skip > 0) newer()
-  }
-  const newest = () => { pages.current = []; setSkip(0) }
-  useEffect(() => {
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [fit])
+    finally { if (fetchingOlder.current === request) fetchingOlder.current = null }
+  }, [room, msgs, cleared, disconnected])
 
   // Sent here by a page (`lilak:chat`): that room, the input started for it.
   useEffect(() => {
@@ -383,7 +505,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       setRooms((all) => (all.some((x) => x.key === data.key) ? all : [...all, data]))
       setAdding(null)
       pickRoom(data.key)
-    } catch (e) { setErr(errText(e, tr('p_failed'))) }
+    } catch (e) { reportError(e) }
   }
 
   // The system room reads `/commands` before anything is sent: they work the
@@ -476,6 +598,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
 
   async function send() {
     if (busy || (!line.trim() && !atts.length)) return
+    if (room === "system" && /^[#-] /.test(text.trim()) && !me?.system_notes) {
+      setErr(tr("pc_note_unavailable")); return
+    }
     // A /command, in any room: worked here, never sent as a message.
     if (line.trim().startsWith('/')) {
       const l = line.trim()
@@ -486,12 +611,22 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     setNotice('')
     setBusy(true)
     try {
-      const { data } = await launcher.post('/chat/messages', { room, body: text, reply_to_id: reply?.id || null, attachments: sendable(atts) })
+      const body = room === 'system' && me?.codex && atts.length && !text.trim() ? '@codex' : text
+      const { data } = await launcher.post('/chat/messages', { room, body, reply_to_id: reply?.id || null, attachments: sendable(atts) })
       atts.forEach((a) => a.url && URL.revokeObjectURL(a.url))
       setText(''); setAtts([]); setPanel(''); setReply(null); setErr(''); setAt(null); newest()
       lastId.current = Math.max(lastId.current, data.id - 1)
       await load(false)
-    } catch (e) { setErr(errText(e, tr('p_failed'))) } finally { setBusy(false) }
+    } catch (e) { reportError(e) } finally { setBusy(false) }
+  }
+  async function sendChoice(id, label) {
+    if (busy || room !== 'system') return
+    setBusy(true)
+    try {
+      await launcher.post('/chat/messages', { room, body: label, reply_to_id: id, attachments: [] })
+      newest()
+      await load(false)
+    } catch (e) { reportError(e) } finally { setBusy(false) }
   }
   async function sendThread() {
     if (busy || !tText.trim() || !thread) return
@@ -500,14 +635,14 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       await launcher.post('/chat/messages', { room, body: tText, reply_to_id: thread, attachments: [] })
       setTText(''); setErr('')
       await load(false)
-    } catch (e) { setErr(errText(e, tr('p_failed'))) } finally { setBusy(false) }
+    } catch (e) { reportError(e) } finally { setBusy(false) }
   }
   async function addFiles(files) {
     for (const f of files) {
       const fd = new FormData(); fd.append('file', f)
       // A picture keeps a local address for its preview (never sent; let go when it leaves the list).
       try { const { data } = await launcher.post('/chat/upload', fd); setAtts((a) => [...a, { ...data, url: isImg(data) ? URL.createObjectURL(f) : null }]) }
-      catch (e) { setErr(errText(e, tr('p_failed'))) }
+      catch (e) { reportError(e) }
     }
   }
   // The + menu's captures: a shot of the page behind the chat (the chat is hidden while it is taken,
@@ -533,6 +668,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       setAtts((a) => [...a, { ...data, url: pic }])
     } catch (e) {
       // 404/405: the portal runs code from before this menu (it needs a restart), not a missing picture.
+      if (isNetworkError(e)) return disconnected()
       const st = e?.response?.status
       setErr(st === 405 || (st === 404 && !e?.response?.data?.detail?.includes?.('캡처')) ? tr('pc_att_old_server') : errText(e, tr('p_failed')))
     }
@@ -558,7 +694,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const sendable = (list) => list.map(({ url, ...a }) => a)               // eslint-disable-line no-unused-vars
   async function del(m) {
     try { await launcher.delete(`/chat/messages/${m.id}`); setMsgs((all) => all.map((x) => (x.id === m.id ? { ...x, deleted: true, body: '', attachments: [] } : x))) }
-    catch (e) { setErr(errText(e, tr('p_failed'))) }
+    catch (e) { reportError(e) }
   }
 
   // @ completion: the room's members (and agent / all where they mean something).
@@ -570,6 +706,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     setAt(m ? { from: e.target.selectionStart - m[2].length - 1, q: m[2].toLowerCase(), i: 0 } : null)
   }
   const picks = !at ? [] : [
+    ...(room === 'system' && me?.codex && at.from === 0 ? [{ key: 'codex', label: 'Codex' }] : []),
     ...members.filter((u) => u.id !== me?.id).map((u) => ({ key: u.username, label: u.name, u })),
     ...(room !== 'portal' && room !== 'system' ? [{ key: 'agent', label: tr('pc_at_agent') }] : []),
     ...(me?.admin ? [{ key: 'all', label: tr('pc_at_all') }] : []),
@@ -600,12 +737,82 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   useEffect(() => { setCmdI(0) }, [cmdPicks.length])
   // A /command or @name list stands in the history's place — unless a tile's panel was opened over it
   // (the clip in /issue: its options gave way to nothing and the files could not be reached, 2026-12-16).
-  const typing = !panel && (cmdPicks.length > 0 || picks.length > 0)
-  useLayoutEffect(() => { if (!typing) fit() }, [typing, fit])      // back from a list: the history is measured again
+  const query = (find || '').trim().normalize().toLowerCase()
+  const match = useMemo(() => query ? new RegExp('(' + escRe(query) + ')', 'giu') : null, [query])
+  const highlight = value => !match || !value ? value : value.normalize().split(match).map((part, i) =>
+    i % 2 ? <mark key={i}>{part}</mark> : part)
+  const startFind = useCallback(() => {
+    setThread(null); setPanel(''); setAt(null); setFindError(false)
+    setFind(value => value ?? '')
+    requestAnimationFrame(() => inputRef.current?.select())
+  }, [])
+  const endFind = () => { setFind(null); inputRef.current?.focus() }
+  useEffect(() => {
+    if (!open || hiding) return
+    const shortcut = e => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyF' && e.key.toLowerCase() !== 'f') return
+      e.preventDefault(); e.stopPropagation()
+      startFind()
+    }
+    window.addEventListener('keydown', shortcut, true)
+    return () => window.removeEventListener('keydown', shortcut, true)
+  }, [open, hiding, startFind])
+  const results = query ? view.filter(m => /^#\d+$/.test(query)
+    ? '#' + m.id === query
+    : [m.body, m.text, m.author_name, m.via, ...(m.attachments || []).map(a => a.name)]
+      .some(v => v && v.normalize().toLowerCase().includes(query))) : view
+  const older = msgs[0]?.id
+  const searching = open && query && older > cleared && !noMore.current && !findError
+  useEffect(() => {
+    if (!searching) return
+    const timer = setTimeout(() => loadOlder(null, true), 250)
+    return () => clearTimeout(timer)
+  }, [searching, older, query, loadOlder])
+  useLayoutEffect(newest, [query])
+  const goToOriginal = id => {
+    setFind(null); setThread(null); setPanel(''); setNotice('')
+    setJump({ room, id })
+  }
+  useEffect(() => {
+    if (!jump) return
+    if (!open || jump.room !== room || find !== null || panel) { setJump(null); return }
+    const list = listRef.current
+    const target = list?.querySelector('[data-chat-id="' + jump.id + '"] .pc-line')
+    if (target) {
+      target.focus({ preventScroll: true })
+      target.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+      // An inset shadow is covered by the avatar's opaque background.
+      target.animate([
+        { outlineColor: '#2563eb', offset: 0 },
+        { outlineColor: '#2563eb', offset: .65 },
+        { outlineColor: 'transparent' },
+      ].map(frame => ({ ...frame, outlineStyle: 'solid', outlineWidth: '3px', outlineOffset: '-3px' })), 2000)
+      setJump(null)
+    } else if (jump.id <= cleared || !older || jump.id >= older || noMore.current) {
+      setNotice(tr('pc_original_missing'))
+      setJump(null)
+    } else {
+      loadOlder(null, true)
+    }
+  }, [jump, open, room, find, panel, older, cleared, loadOlder])
+  const typing = !jump && find === null && !panel && (cmdPicks.length > 0 || picks.length > 0)
+  useEffect(() => {
+    const el = listRef.current
+    if (el && el.scrollHeight <= el.clientHeight) loadOlder(el)
+  }, [open, panel, typing, loadOlder])
   const reportPreview = tag === 'issue' && text.trim() ? parseReport(line) : null
   const fill = (p) => { setLine(p.fill); setTimeout(() => { const el = inputRef.current; const n = el?.value.length || 0; el?.focus(); el?.setSelectionRange(n, n) }, 0) }
 
   const onKey = (e) => {
+    if (find !== null && e.target === inputRef.current) {
+      e.stopPropagation()
+      if (!e.nativeEvent.isComposing) {
+        if (e.key === 'Escape') { e.preventDefault(); endFind() }
+        if (e.key === 'Enter') e.preventDefault()
+      }
+      return
+    }
+    if (e.key === 'Enter' && e.target.closest('button')) return
     if (cmdPicks.length && !e.nativeEvent.isComposing) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault(); setCmdI((i) => (i + (e.key === 'ArrowDown' ? 1 : cmdPicks.length - 1)) % cmdPicks.length); return
@@ -627,8 +834,15 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     }
     // Backspace at the start of an empty input takes the label off, back to the typed command.
     if (e.key === 'Backspace' && tag && !text && e.target === inputRef.current) { e.preventDefault(); setLine('/' + tag); return }
-    if (e.key === 'PageUp') { e.preventDefault(); older(); return }
-    if (e.key === 'PageDown') { e.preventDefault(); newer(); return }
+    if (e.key === 'PageUp' || e.key === 'PageDown') {
+      const el = e.target === tInputRef.current ? tListRef.current : listRef.current
+      if (!el) return
+      e.preventDefault()
+      const direction = e.key === 'PageUp' ? -1 : 1
+      el.scrollBy({ top: direction * el.clientHeight * 0.85,
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+      return
+    }
     if (e.key === 'Escape') {
       // Ours first: each press peels one layer (a label, a pick, a reply, a thread); with none left the
       // chat closes and the portal goes into command mode, as Esc does everywhere else.
@@ -650,7 +864,6 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   // Which messages run past four lines (measured as drawn), and the one shown whole.
   const [long, setLong] = useState({})
   const [wide, setWide] = useState(null)                     // the message opened whole, in its own place
-  useLayoutEffect(() => { fit() }, [wide, fit])                  // it grows upward: older ones make room
   const measure = (el, id) => {
     if (!el) return
     const over = el.scrollHeight > el.clientHeight + 1
@@ -659,21 +872,54 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const strip = (m, inThread) => {
     // A line written by a program for its owner (an MCP token, e.g. Claude answering
     // @claude) is drawn as that program, not as the person.
+    const note = room === 'system' && !m.via && /^[#-] /.test(m.body)
+    const isCodex = room === 'system' && m.via === 'mcp-analysis'
+    const { body, choices } = isCodex
+      ? quickReplies(m.body) : { body: m.body, choices: [] }
+    const displayBody = note ? body.slice(2) : body
+    const blocks = tableBlocks(displayBody)
     const col = m.via ? '#7f77dd' : colourOf(m)
     return (
-      <div key={m.id} className="pc-group">
+      <div key={m.id} className="pc-group" data-chat-id={m.id}>
         {row(
-        <div className={`pc-line${!inThread && wide === m.id ? ' pc-whole' : ''}${m.user_id === me?.id ? ' mine' : ''}${m.user_id !== me?.id && (m.mentions || []).some((x) => x === 0 || x === me?.id) ? ' at-me' : ''}`} style={{ '--pc-col': col }}
+        <div tabIndex={-1} className={`pc-line${note ? ' pc-note' : ''}${!inThread && wide === m.id ? ' pc-whole' : ''}${!m.via && m.user_id === me?.id ? ' mine' : ' pc-incoming'}${m.user_id !== me?.id && (m.mentions || []).some((x) => x === 0 || x === me?.id) ? ' at-me' : ''}`} style={{ '--pc-col': col }}
           title={`${m.via ? tr('pc_via', m.via, m.author_name) : m.author_name} · ${timeOf(m.created_at)}`}>
-          {/* The kind cell: a square as tall as one box, the sender's icon (a program's robot) in its middle. */}
           <span className="pc-kind">{m.via
             ? <span className="pc-dot"><Icon name="robot" size={16} color="#fff" /></span>
-            : <Avatar icon={m.author_shape} color={col} seed={m.author_username || m.author_name} size={28} />}</span>
+            : <Avatar icon={m.author_shape} color={col} seed={m.author_username || m.author_name} size={28} />}
+            {!inThread && <button type="button" className="pc-message-id" title={tr('pc_copy_id')}
+              onClick={async e => {
+                e.stopPropagation()
+                const button = e.currentTarget
+                const ok = await copyText('#' + m.id)
+                button.animate([{ color: ok ? '#16804b' : '#bf3333' }, { color: 'inherit' }], 800)
+              }}>{highlight('#' + m.id)}</button>}
+          </span>
           <div className="pc-main">
           <div className="pc-body">
-            {m.reply_to_id && !inThread && rootOf(m) === m.id && <span className="pc-quote">↳ {m.reply_to_author}: {m.reply_to_body || '…'}</span>}
+            {query && [m.author_name, m.via, ...(m.attachments || []).map(a => a.name)].filter(v =>
+              v && v.normalize().toLowerCase().includes(query)).map((v, i) => <small key={i}>{highlight(v)} </small>)}
+            {!inThread && me?.steer && waits.has(m.id) && m.user_id === me?.id &&
+              <button type="button" className="pc-steer" title={tr('pc_steer_hint')}
+                disabled={steering !== null || steered.has(m.id)} onClick={() => steer(m.id)}>
+                {steered.has(m.id) ? tr('pc_steered') : steering === m.id ? '…' : 'Steer'}
+              </button>}
+            {note && <small className="pc-note-label">{tr('pc_note_label')}</small>}
+            {m.reply_to_id && <button type="button" className="pc-quote pc-original"
+              title={tr('pc_original') + ' #' + m.reply_to_id} onClick={() => goToOriginal(m.reply_to_id)}>
+              ↳ {m.reply_to_author}: <Body quoted text={m.reply_to_body || '…'} re={atRe} highlight={highlight} />
+            </button>}
             {/* Four lines at most here; past that a "more" tile opens the whole text (see long). */}
-            <span className={`pc-text${inThread || wide === m.id ? '' : ' pc-clamp'}`} ref={inThread || wide === m.id ? undefined : (el) => measure(el, m.id)}><Body text={m.body} re={atRe} /></span>
+            {blocks ? blocks.map((block, i) => typeof block === 'string'
+              ? <div key={i} className="pc-text"><Body text={block} re={atRe} highlight={highlight} /></div>
+              : <ChatTable key={i} rows={block} renderCell={highlight} />) :
+            <span className={`pc-text${query || inThread || wide === m.id ? '' : ' pc-clamp'}`} ref={query || inThread || wide === m.id ? undefined : (el) => measure(el, m.id)}><Body text={displayBody} re={atRe} highlight={highlight} /></span>}
+            {choices.length > 0 && <div className="pc-choices">
+              {choices.map((label, index) => <button key={index} type="button" disabled={busy}
+                title={tr('pc_send')} onClick={() => sendChoice(m.id, label)}>
+                {highlight(label)}<Icon name="send" size={14} />
+              </button>)}
+            </div>}
             {(m.attachments || []).length > 0 && <div className="pc-atts">{m.attachments.map((a) => <Att key={a.id} a={a} room={room} />)}</div>}
           </div>
           </div>
@@ -681,7 +927,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         <>
           {/* The thread's tile stays while it has replies (its count on it); reply and delete show on hover. */}
           {/* Past four lines: ⋯ opens it whole right where it is (a step smaller); × in the same place folds it. */}
-          {!inThread && long[m.id] && (wide === m.id
+          {!query && !inThread && long[m.id] && (wide === m.id
             ? tile('x', tr('pc_more_close'), () => setWide(null), { on: true })
             : tile('more', tr('pc_more'), () => setWide(m.id)))}
           {!inThread && replies[m.id] > 0 && tile('chats', tr('pc_replies', replies[m.id]), () => (thread === m.id ? setThread(null) : openThread(m)), { on: thread === m.id, n: replies[m.id] })}
@@ -732,11 +978,40 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     return () => { document.removeEventListener('focusin', away); window.removeEventListener('blur', blur) }
   }, [open, onClose])
 
+  // Keep one timer outside the scrollable history, next to the composer.
+  const firstPending = waits.keys().next().value
+  const threadPending = threadLines.filter(m => waits.has(m.id))
+  const [stopping, setStopping] = useState(false)
+  const stopTask = useCallback(async (ids) => {
+    if (stopping || !ids.length) return
+    setStopping(true); setNotice('')
+    try {
+      await launcher.post('/chat/interrupt', ids)
+      await load(false)
+    } catch (e) {
+      const detail = e.response?.data?.detail
+      setNotice(typeof detail === 'string' ? detail : tr('pc_stop_unknown'))
+    } finally { setStopping(false) }
+  }, [stopping, load])
+  const canStop = me?.interrupt && waits.size > 0 && networkSince == null
+  useEffect(() => {
+    if (!canStop) return
+    const shortcut = e => {
+      if (e.key !== 'Escape' || !(e.ctrlKey || e.metaKey) || e.isComposing) return
+      e.preventDefault(); e.stopPropagation()
+      if (!e.repeat) stopTask([...waits.keys()])
+    }
+    window.addEventListener('keydown', shortcut, true)
+    return () => window.removeEventListener('keydown', shortcut, true)
+  }, [canStop, waits, stopTask])
   if (!open) return null
+  const networkRow = networkSince != null && (
+    <div className="pc-group">{row(<NetworkStatus since={networkSince} />)}</div>
+  )
   return (<>
     {/* The page behind is dimmed while the chat is up (#41); a press on it closes the chat (#42). */}
     <div className={`pc-dim${hiding ? ' pc-hidden' : ''}`} onPointerDown={() => onClose?.()} />
-    <div ref={wrapRef} className={`pc-wrap pc-at-${lay.pos} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}${hiding ? ' pc-hidden' : ''}`} onKeyDown={onKey} {...dropProps}>
+    <div ref={wrapRef} className={`pc-wrap ${lay.pos.endsWith("k") ? "pc-top" : "pc-bottom"} pc-at-${lay.pos} pc-width-${lay.width} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}${hiding ? ' pc-hidden' : ''}`} onKeyDown={onKey} {...dropProps}>
     <div className="pc-root">
       {/* What is being typed picks from a list in the history's place too: /commands, then @names. */}
       {typing && cmdPicks.length > 0 && (
@@ -792,9 +1067,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       )}
       {!typing && panel === 'lay' && (
         <div className="pc-list pc-panel">
-          {/* The chat always stands against the sidebar: where is only top or bottom. */}
+          {/* Position controls the vertical edge independently of width. */}
           {[['pc_lay_pos', 'squares-four', [['hk', tr('pc_lay_top')], ['hj', tr('pc_lay_bottom')]], lay.pos.endsWith('k') ? 'hk' : 'hj', 'pos'],
             ['pc_lay_size', 'square-half', OPTS.size.map((o) => [o, tr('pc_opt_size_' + o)]), lay.size, 'size'],
+            ['pc_lay_width', 'square-half', [['auto', tr('pc_width_auto')], ['normal', tr('pc_width_normal')], ['full', tr('pc_width_full')]], lay.width, 'width'],
             ['pc_lay_height', 'rows', OPTS.height.map((o) => [o, tr('pc_opt_height_' + o)]), lay.height, 'height'],
           ].map(([k, icon, opts, cur, field]) => <div key={k}>{row(
             <div className="pc-line">
@@ -829,18 +1105,18 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
           ))}
           {adding?.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span><div className="pc-main">{tr('pc_room_none')}</div></div>}
           {!adding && (
-            <button type="button" className="pc-line pc-pick" onClick={() => launcher.get('/chat/rooms/new').then((r) => setAdding(r.data)).catch((e) => setErr(errText(e, tr('p_failed'))))}>
+            <button type="button" className="pc-line pc-pick" onClick={() => launcher.get('/chat/rooms/new').then((r) => setAdding(r.data)).catch((e) => reportError(e))}>
               <span className="pc-kind"><Icon name="plus" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_room_open')}</span></div>
             </button>
           )}
         </div>
       )}
       {!typing && !panel && (<>
-      {/* No older / newest buttons: the wheel over the list pages back and forward (PageUp too). */}
-      <div className="pc-list" ref={listRef} onWheel={wheel}>
-        {view.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span>
+      <div className="pc-list pc-history" ref={listRef} onScroll={(e) => loadOlder(e.currentTarget)}>
+        {!thread && networkRow}
+        {networkSince == null && !query && view.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span>
           <div className="pc-main">{tr('pc_empty', roomLabel(room))}</div></div>}
-        {view.map((m) => (m.local
+        {results.slice().reverse().map((m) => (m.local
           // A line of the viewer's own (a /report sent): an issue's mark, or a note's.
           // An issue's box wears its kind's mark from the issue list (ask → the inquiry's; older lines had no kind: inquiry).
           ? <div key={m.id} className="pc-group">{row(<div className={`pc-line pc-local${m.issue != null ? ' pc-issue' : ''}`}
@@ -850,16 +1126,28 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             <span className="pc-kind">{m.issue != null
               ? <Icon name={(ISSUE[m.kind] || ISSUE.inquiry).icon} size={20} color={(ISSUE[m.kind] || ISSUE.inquiry).color} />
               : <Icon name="info" size={20} />}</span>
-            <div className="pc-main"><span className="pc-text"><Refs text={m.text} /></span></div></div>)}</div>
+            <div className="pc-main"><span className="pc-text"><Refs text={m.text} highlight={highlight} /></span></div></div>)}</div>
           : strip(m, false)))}
       </div>
+      <HistoryScroll list={listRef} />
       </>)}
+      {!thread && (typing || panel) && networkRow}
+      {find === null && networkSince == null && firstPending != null &&
+        <ReplyWait key={firstPending} since={waits.get(firstPending)} count={waits.size} stopping={stopping}
+          stop={canStop ? () => stopTask([...waits.keys()]) : undefined} />}
       <div className="pc-input">
         {reportPreview && (
           <div className="pc-preview">
             {reportPreview.body
               ? tr('pc_report_preview', tr('pc_kind_' + reportPreview.kind), reportPreview.subject, atts.length)
               : tr('pc_cmd_report_usage')}
+          </div>
+        )}
+        {networkSince == null && room === 'system' && ['offline', 'daemon'].includes(me?.codex) && (
+          <div className="pc-notice pc-codex-offline" role="status">
+            <strong>{tr(me.codex === 'daemon' ? 'pc_codex_daemon' : 'pc_codex_offline')}</strong>
+            <div>{tr('pc_codex_restart')}</div>
+            <code>~/.local/bin/codex app-server daemon start &amp;&amp; systemctl --user restart lilak-codex-chat</code>
           </div>
         )}
         {notice && <div className="pc-notice">{notice}</div>}
@@ -877,21 +1165,31 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
           </div>
         )}
         {reply && <div className="pc-quote">{tr('pc_replying', reply.author_name)}: {reply.body.slice(0, 80)} <CloseX onClick={() => setReply(null)} title={tr('p_cancel')} /></div>}
-        {/* Like Spotlight: one long writing bar, and beside it, apart, tiles as tall as it — room, attach,
-            settings, grip. No send button: Enter sends, Shift+Enter starts a new line. */}
         <div className="pc-compose">
           <div className="pc-row">
             {/* My own icon in front, in a square like a message box's. */}
             <span className="pc-kind"><Avatar icon={user?.profile_shape} color={me?.admin ? MANAGER_COLOR : user?.profile_color}
-              seed={user?.username} size={28} /></span>
-            {tag && (
+              seed={user?.username} size={30} /></span>
+            {find === null && tag && (
               <span className="pc-cmdtag" title={tr('pc_cmd_d_' + tag)}>/{tag}
                 <CloseX onClick={() => { setTag(''); setText(''); inputRef.current?.focus() }} title="Esc" />
               </span>
             )}
-            <textarea ref={inputRef} rows={1} value={text} onChange={onText} aria-label={tr('pc_input')}
-              onPaste={(e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f) } }}
-              placeholder={tag ? tr('pc_cmd_d_' + tag) : room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr('pc_ph_system') : tr('pc_ph_project')} />
+            <textarea ref={inputRef} rows={1} value={find ?? text}
+              onChange={find === null ? onText : e => { setFind(e.target.value); setFindError(false) }}
+              aria-label={find === null ? tr('pc_input') : tr('pc_find')}
+              onPaste={find !== null ? undefined : (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f) } }}
+              placeholder={find !== null ? tr('pc_find_ph') : tag ? tr('pc_cmd_d_' + tag) : room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr(me?.system_notes ? (me.codex ? 'pc_note_codex' : 'pc_note') : 'pc_ph_system') : tr('pc_ph_project')} />
+            {find !== null ? <>
+              <small className="pc-find-count" role="status">{query && (tr('pc_find_count', results.length) + (searching ? '…' : ''))}</small>
+              {findError && <button type="button" onClick={() => setFindError(false)}>{tr('pc_find_retry')}</button>}
+              <CloseX onClick={endFind} title={tr('pc_find_close')} />
+            </> : (
+            <button type="button" className="pc-send" disabled={busy || (!line.trim() && !atts.length)}
+              title={tr('pc_send')} aria-label={tr('pc_send')} onClick={() => { inputRef.current?.focus(); send() }}>
+              <Icon name="send" size={18} />
+            </button>
+            )}
           </div>
           <div className="pc-tools">
             <button type="button" className={`pc-icon pc-room${picking ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'rooms' ? '' : 'rooms'))}
@@ -902,6 +1200,8 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             <button type="button" className={`pc-icon pc-room${panel === 'atts' ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'atts' ? '' : 'atts'))}
               title={tr('pc_attach')} aria-label={tr('pc_attach')}><Icon name="attach" size={18} />
               {atts.length > 0 && <b className="pc-badge">{atts.length}</b>}</button>
+            <button type="button" className="pc-icon pc-find-toggle" aria-pressed={find !== null}
+              aria-label="Find" title={`${tr('pc_find')} (Ctrl+F / ⌘F)`} onClick={find === null ? startFind : endFind}><Icon name="search" size={18} /></button>
             <button type="button" className={`pc-icon${panel === 'lay' ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'lay' ? '' : 'lay'))} title={tr('pc_lay')} aria-label={tr('pc_lay')}><Icon name="sliders" size={17} /></button>
           </div>
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = '' }} />
@@ -915,7 +1215,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
           <b className="pc-tt"><Icon name="chats" size={12} /> {tr('pc_thread')}</b>
           {tile('x', `${tr('pc_thread_close')} (Esc)`, () => setThread(null))}
         </div>
-        <div className="pc-tlist" ref={tListRef}>{threadLines.map((m) => strip(m, true))}</div>
+        <div className="pc-tlist" ref={tListRef}>{threadLines.map((m) => strip(m, true))}{networkRow}</div>
+        {networkSince == null && threadPending.length > 0 &&
+          <ReplyWait key={threadPending[0].id} since={waits.get(threadPending[0].id)} count={threadPending.length} stopping={stopping}
+            stop={canStop ? () => stopTask(threadPending.map(m => m.id)) : undefined} />}
         <div className="pc-row">
           <textarea ref={tInputRef} rows={1} value={tText} onChange={(e) => setTText(e.target.value)} placeholder={tr('pc_thread_ph')}
             onKeyDown={(e) => {

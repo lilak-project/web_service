@@ -46,7 +46,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func
 
-from .. import config, models, registry, security, sync
+from .. import autotasks, config, models, registry, security, sync
 from ..db import SessionLocal
 from ..deps import require_portal_admin
 from . import reports as rp
@@ -370,7 +370,8 @@ def start_scheduler() -> None:
             _wake.wait(60)
             _wake.clear()
             try:
-                sweep()
+                if autotasks.go("portal/issues"):
+                    sweep()
             except Exception:                      # noqa: BLE001 — a bad round must not stop the next
                 log.exception("issues: sweep failed")
     threading.Thread(target=loop, name="issues-sync", daemon=True).start()

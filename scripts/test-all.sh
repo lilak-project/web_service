@@ -65,10 +65,14 @@ step "store pip tests"            $PY -W ignore $ROOT/service_manager/tests/test
 step "admin new account tests"    $PY -W ignore $ROOT/service_manager/tests/test_admin_create_user.py
 step "serve python tests"         $PY -W ignore $ROOT/service_manager/tests/test_serve_python.py
 step "account home place tests"    $PY -W ignore $ROOT/service_manager/tests/test_home_place.py
+step "chat codex events tests"    $PY -W ignore $ROOT/service_manager/tests/test_codex_events.py
+step "chat codex queue tests"     $PY -W ignore $ROOT/service_manager/tests/test_codex_steer.py
+step "chat screen checks"         zsh -c "cd $ROOT/service_manager/tests && node test_chat_choices.mjs && node test_chat_replies.mjs && node test_chat_tables.mjs"
 step "chat relay selftest"        $PY $ROOT/service_manager/scripts/chat_relay.py --selftest
 step "portal agent tests"         $PY -W ignore $ROOT/service_manager/tests/test_agent.py
 step "portal delegate tests"         $PY -W ignore $ROOT/service_manager/tests/test_delegate.py
 step "portal set-admin tests"         $PY -W ignore $ROOT/service_manager/tests/test_set_admins.py
+step "tasks that run by themselves" $PY -W ignore $ROOT/service_manager/tests/test_autotasks.py
 step "portal outside-path tests"      $PY -W ignore $ROOT/service_manager/tests/test_reach.py
 step "portal inbox sender tests"      $PY -W ignore $ROOT/service_manager/tests/test_senders.py
 step "portal store neon tests"    $PY -W ignore $ROOT/service_manager/tests/test_store_neon.py
@@ -82,6 +86,7 @@ step "server map tests"           $PY -W ignore $ROOT/service_manager/tests/test
 step "server map screen"          node $ROOT/service_manager/tests/test_server_map.mjs
 step "sync groups (two portals)"  $PY -W ignore $ROOT/service_manager/tests/test_sync_group.py
 step "rack store tag tests"       $PY -W ignore $ROOT/lilak_rack/tests/test_store_tags.py
+step "note picture sizes"         $PY -W ignore $ROOT/lilak_rack/tests/test_note_pixels.py
 step "rack store upload tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_uploads.py
 step "rack conference role tests" $PY -W ignore $ROOT/lilak_rack/tests/test_conference_roles.py
 step "inbox tests"               $PY -W ignore $ROOT/lilak_rack/inbox/backend/test_inbox.py

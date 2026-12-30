@@ -22,7 +22,7 @@ from . import config, content, project_runtime, registry
 from . import autostart, idle
 from .adapters.base import NoFreePort
 from .routers import service_groups  # noqa: E402
-from .routers import accounts, agent, auth, captures, chat, dashboard, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, syncmap, system, webpages
+from .routers import accounts, agent, auth, autotasks as auto_router, captures, chat, dashboard, passkeys, help as help_router, home, iconlab, inbox, issues, links, mcp, project_mgmt, projects, proxy, reach, reports, scaffold, services, store, sync as sync_router, syncmap, system, webpages
 
 config.ensure_dirs()
 
@@ -130,6 +130,7 @@ app.include_router(issues.router)          # /api/github/webhook + /api/issues/*
 app.include_router(inbox.router)           # /api/inbox/sources (the caller's inbox projects, for the cover)
 app.include_router(captures.router)        # /api/captures (screen captures, each its sender's alone)
 app.include_router(reach.router)           # /api/reach/check + /api/admin/reach (host paths a service may use)
+app.include_router(auto_router.router)     # /api/admin/auto + /api/auto/check (what runs by itself: pause it)
 app.include_router(system.router)          # /api/admin/system/ports (managed-service port window)
 app.include_router(project_mgmt.router)   # /api/services/{svc}/projects… + /pp/…
 app.include_router(webpages.router)       # /pg/<ticket>/… (a static page, sandboxed) + its uploads

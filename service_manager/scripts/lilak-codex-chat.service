@@ -1,0 +1,11 @@
+[Unit]
+Description=Forward private LILAK System messages to the selected local Codex thread
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Research
+EnvironmentFile=%h/.config/lilak/codex-chat.env
+ExecStart=%h/Research/web_service/.venv-portal/bin/python %h/Research/web_service/service_manager/scripts/codex_session_relay.py ${LILAK_CODEX_THREAD}
+Restart=on-failure
+RestartSec=5

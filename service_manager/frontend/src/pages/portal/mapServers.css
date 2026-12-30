@@ -67,10 +67,23 @@
 .sm-legend span { display: flex; align-items: center; gap: 6px; }
 .sm-key { width: 24px; height: 0; border-top: 2px solid var(--dock-success-text); }
 .sm-key.thick { border-top-width: 5px; } .sm-key.wait { border-top: 2px dashed var(--dock-warning-text); } .sm-key.bad { border-color: var(--dock-danger-text); }
+/* what runs by itself (AutoTasks.jsx): the middle holds a name, so it is wider */
+.sm-auto { --sm-mid: 168px; }
+.set-panel.sm .sm-auto .sm-line b { max-width: calc(100% - 28px); overflow: hidden; text-overflow: ellipsis; }
+.set-panel.sm .sm-line.none { --c: var(--dock-text-secondary); background-image: repeating-linear-gradient(90deg, var(--c) 0 2px, transparent 2px 7px); }
+.sm-task { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.6; }
+.sm-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 12px; margin-top: 8px; }
+.sm-one { padding: 6px 0; }
+.sm-one + .sm-one { border-top: 1px solid var(--dock-border-default); }
+.sm-what { flex: 1; min-width: 200px; }
+.sm-goes { flex-wrap: wrap; }
+.sm-key.none { border-top: 2px dotted var(--dock-text-secondary); }
 /* Narrow by its own width: beside the sidebar it is small in a wide window. */
 @container (max-width: 560px) {
   .sm-pair, .sm-map { --sm-mid: 58px; padding: 8px; }
+  .sm-auto { --sm-mid: 100%; }
   .sm-svc, .sm-when, .sm-strip { display: none; }
+  .sm-auto .sm-svc { display: inline; }
   .sm-loose .sm-svc { display: inline; }   /* a list, not a pair: there is room, and the name is the point */
   .sm-card, .set-panel.sm .sm-card { padding: 0 5px; gap: 5px; }
   .set-panel.sm .sm-line b { padding: 3px 4px; }

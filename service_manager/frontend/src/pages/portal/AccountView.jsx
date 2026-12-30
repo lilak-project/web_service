@@ -66,7 +66,7 @@ function PwPrompt({ title, confirmLabel, cancelLabel, onSubmit, onCancel }) {
 
 // The settings sub-menu, shared so the header can drive it on narrow screens.
 // Pages only a manager sees; the menu marks them, and draws a rule between two groups.
-const MANAGER_GROUPS = [['map', 'sets', 'store'], ['accounts', 'groups', 'invites'], ['data', 'paths', 'system', 'mcp'], ['sync', 'handshake']]
+const MANAGER_GROUPS = [['map', 'sets', 'store'], ['accounts', 'groups', 'invites'], ['data', 'paths', 'system', 'mcp', 'auto'], ['sync', 'handshake']]
 export const MANAGER_PAGES = new Set(MANAGER_GROUPS.flat())
 export const managerGroup = (key) => MANAGER_GROUPS.findIndex((g) => g.includes(key))
 export function settingsMenu(isManager, lang, canSets = false) {
@@ -95,6 +95,7 @@ export function settingsMenu(isManager, lang, canSets = false) {
       ['paths', 'folder', tr("p_paths_title")],      // host paths each service may use (outside the portal's data)
       ['system', 'sliders', tr("p_system")],
       ['mcp', 'robot', 'MCP'],
+      ['auto', 'refresh', tr("p_at_menu_name")],     // what runs by itself: pause it, take it off (AutoTasks)
       ['sync', 'link', tr("p_sa_tab")],
       ['handshake', 'plug', tr("p_handshake")],
     ] : []),

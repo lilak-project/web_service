@@ -12,7 +12,7 @@ const input = { ...fieldInput, width: 100 }
 
 // A token's reach, one entry at a time: picked from the list (typing narrows it) or typed
 // and Entered; × takes one out. Empty is the whole portal.
-function ScopePick({ id, opts, value, onChange }) {
+export function ScopePick({ id, opts, value, onChange }) {
   const [pick, setPick] = useState('')
   const parts = value ? value.split(',') : []
   const add = (v) => { v = v.trim(); if (v && !parts.includes(v)) onChange([...parts, v].join(',')); setPick('') }
@@ -32,6 +32,23 @@ function ScopePick({ id, opts, value, onChange }) {
   )
 }
 
+export function useScopeOpts() {
+  // What a scope may name: a share set, a whole service, or one project of a set.
+  const [opts, setOpts] = useState([])
+  useEffect(() => {
+    Promise.all([launcher.get('/share-sets').catch(() => ({ data: {} })), launcher.get('/services').catch(() => ({ data: [] }))])
+      .then(([ss, sv]) => {
+        const sets = ss.data.sets || []
+        setOpts([...new Map([
+          ...sets.map((x) => [`set:${x.name}`, tr('p_mcp_scope_set', x.name)]),
+          ...(sv.data || []).filter((x) => x.name && !x.builtin).map((x) => [x.name, x.service_label || x.label || x.name]),
+          ...sets.flatMap((x) => Object.entries(x.members || {}).map(([svc, proj]) => [`${svc}/${proj}`, x.name])),
+        ]).entries()])
+      })
+  }, [])
+  return opts
+}
+
 // Manager-only: the tokens Claude and Codex use at /mcp. A new one is shown once,
 // here, and cannot be read back; only its hash is kept.
 export function McpTokens({ onChanged }) {
@@ -46,19 +63,7 @@ export function McpTokens({ onChanged }) {
   const fail = (e) => notify(e?.response?.data?.detail || String(e), 'bad')
   const load = () => { onChanged?.(); return launcher.get('/admin/mcp-tokens').then((r) => setRows(r.data)).catch(fail) }
   useEffect(() => { load() }, [])
-  // What a scope may name: a share set, a whole service, or one project of a set.
-  const [opts, setOpts] = useState([])
-  useEffect(() => {
-    Promise.all([launcher.get('/share-sets').catch(() => ({ data: {} })), launcher.get('/services').catch(() => ({ data: [] }))])
-      .then(([ss, sv]) => {
-        const sets = ss.data.sets || []
-        setOpts([...new Map([
-          ...sets.map((x) => [`set:${x.name}`, tr('p_mcp_scope_set', x.name)]),
-          ...(sv.data || []).filter((x) => x.name && !x.builtin).map((x) => [x.name, x.service_label || x.label || x.name]),
-          ...sets.flatMap((x) => Object.entries(x.members || {}).map(([svc, proj]) => [`${svc}/${proj}`, x.name])),
-        ]).entries()])
-      })
-  }, [])
+  const opts = useScopeOpts()
   const [edit, setEdit] = useState(null)          // { id, scope } of the token whose reach is being changed
   const rescope = async () => {
     try { await launcher.put(`/admin/mcp-tokens/${edit.id}`, { scope: edit.scope }); setEdit(null); load() } catch (e) { fail(e) }

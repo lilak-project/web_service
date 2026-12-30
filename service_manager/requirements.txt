@@ -1,6 +1,7 @@
 fastapi
 webauthn>=2.2
 uvicorn[standard]
+websockets>=11        # websockets.sync: the chat's Steer and Stop
 sqlalchemy>=2.0
 python-jose
 pydantic>=2

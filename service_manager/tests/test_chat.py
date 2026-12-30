@@ -99,6 +99,22 @@ class Chat(unittest.TestCase):
         older = c.get("/api/chat/messages", headers=lee, params={"room": "portal", "before": top["id"]}).json()["messages"]
         self.assertTrue(older and all(m["id"] < top["id"] for m in older))
 
+    def test_system_unread_counts_replies_not_own_posts(self):
+        with SessionLocal() as db:
+            rows = [models.ChatMessage(room="system:1", user_id=1, author_name="admin", body="text", via=via)
+                    for via in ("", "capture", "mcp-analysis", "mcp-analysis")]
+            db.add_all(rows)
+            db.commit()
+            first, last = rows[0].id, rows[-1].id
+        def mark(mid):
+            c.post("/api/chat/read", headers=self.admin, json={"room":"system", "id":mid})
+        def counts():
+            return c.get("/api/chat/unread", headers=self.admin).json()["rooms"]
+        mark(first)
+        self.assertEqual(counts()["system"]["unread"], 2)
+        mark(last)
+        self.assertNotIn("system", counts())
+
     def test_zz_flooding_is_slowed(self):
         with SessionLocal() as db:
             u = models.User(username="flood", email="flood@x.org", password_hash="x", role="user", is_active=True, email_verified=True)
@@ -138,13 +154,38 @@ class Chat(unittest.TestCase):
         self.assertEqual(c.get("/api/chat/messages", headers=self.admin, params={"room": "elog/exp2"}).status_code, 404)
         self.assertEqual(c.post("/api/chat/rooms", headers=self.user, json={"service": "elog", "project": "exp2"}).status_code, 403)
 
+    def test_private_codex_default(self):
+        owner = TMP / "data" / "_portal" / "codex-session-user"
+        owner.write_text("1")
+        self.addCleanup(owner.unlink)
+        for text in ("안녕", "@codex안녕", "@codex 안녕"):
+            res = c.post("/api/chat/messages", headers=self.admin, json={"room": "system", "body": text})
+            self.assertEqual(res.status_code, 200, res.text)
+            self.assertEqual(res.json()["body"], "@codex 안녕")
+            self.assertIsNone(res.json()["run"])
+        for text, expected in (("- 메모", "- 메모"), ("-5", "@codex -5"), ("# 메모", "# 메모"), ("# @codex test", "# @codex test"), ("#161", "@codex #161")):
+            res = c.post("/api/chat/messages", headers=self.admin, json={"room":"system", "body":text})
+            self.assertEqual(res.json()["body"], expected)
+            self.assertIsNone(res.json()["run"])
+        owner.write_text("2")
+        self.assertEqual(c.post("/api/chat/messages", headers=self.admin,
+                                json={"room": "system", "body": "hi"}).status_code, 400)
+
+    def test_private_codex_skips_platform_agent(self):
+        body = {"room": "system", "body": "@Codex explain @agent"}
+        self.assertEqual(c.post("/api/chat/messages", headers=self.user, json=body).status_code, 403)
+        res = c.post("/api/chat/messages", headers=self.admin, json=body)
+        self.assertEqual(res.status_code, 200, res.text)
+        self.assertIsNone(res.json()["run"])
+        self.assertEqual(res.json()["via"], "")
+
     def test_system_room_is_each_accounts_own(self):
         with SessionLocal() as db:
             db.add(models.ChatMessage(room="system:1", user_id=1, author_name="admin", body="mine"))
             db.commit()
         self.assertEqual(c.get("/api/chat/messages", headers=self.user, params={"room": "system"}).json()["messages"], [])
         self.assertIn("mine", [m["body"] for m in c.get("/api/chat/messages", headers=self.admin, params={"room": "system"}).json()["messages"]])
-        # What an account says there goes to the agent — a manager's for now.
+        self.assertEqual(c.post('/api/chat/messages', headers=self.user, json={'room':'system','body':'# note'}).status_code, 200)
         self.assertEqual(c.post("/api/chat/messages", headers=self.user, json={"room": "system", "body": "hi"}).status_code, 403)
         self.assertEqual(c.put("/api/account/prefs", headers=self.user, json={"chatRoom": "system"}).status_code, 200)
 
@@ -170,6 +211,28 @@ class Chat(unittest.TestCase):
         self.assertEqual(r["via"], "")
         # A program's line in the system room is not a task for the agent (no key here would 400).
         self.assertFalse(call(t, "chat_send", room="system", text="note to self")[0])
+        import base64
+        from app.routers import chat
+        files = [{"name": "test.png", "data": base64.b64encode(b"PNG").decode()},
+                 {"name": "table.csv", "text": "항목,값"}]
+        err, photo = call(t, "chat_send", room="system", text="", attachments=files)
+        self.assertFalse(err, photo)
+        messages = c.get("/api/chat/messages", headers=self.admin, params={"room": "system"}).json()["messages"]
+        row = next(m for m in messages if m["id"] == photo["id"])
+        self.assertEqual(row["via"], "claude")
+        for att, expected in zip(row["attachments"], [b"PNG", "항목,값".encode()]):
+            url = "/api/chat/files/" + att["id"]
+            self.assertEqual(c.get(url, headers=self.admin, params={"room": "system"}).content, expected)
+            self.assertEqual(c.get(url, headers=self.user, params={"room": "system"}).status_code, 404)
+            self.assertEqual(c.get(url, headers=self.admin, params={"room": "portal"}).status_code, 404)
+        _, got = call(t, "chat_read", room="system", after=photo["id"]-1)
+        self.assertEqual([a["type"] for a in got["messages"][0]["attachments"]], ["image/png", "text/csv"])
+        saved = set(chat._uploads().iterdir())
+        for invalid in ([{"name":"x","data":"!!!"}], [{"name":"../x","text":"hi"}],
+                        [{"name":"a","id":"f"*32}], files*6):
+            self.assertTrue(call(t, "chat_send", room="system", text="", attachments=invalid)[0])
+        self.assertTrue(call(t, "chat_send", room="portal", text="", attachments=files, reply_to=photo["id"])[0])
+        self.assertEqual(set(chat._uploads().iterdir()), saved)
         # A token kept to note cannot use a project room outside it.
         self.assertTrue(call(tok("note"), "chat_read", room="elog/exp1")[0])
         self.assertTrue(call(t, "chat_read", room="../x")[0])

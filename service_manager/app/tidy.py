@@ -30,7 +30,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import idle, config, models, registry
+from . import autotasks, idle, config, models, registry
 from .db import SessionLocal
 from .deps import portal_token
 
@@ -268,7 +268,8 @@ def start_scheduler(app) -> None:
             if now.hour in HOURS and now.minute >= MINUTE and (now.date(), now.hour) != last:
                 last = (now.date(), now.hour)
                 try:
-                    log.info("tidy: %d candidates", len(await sweep(app)))
+                    if autotasks.go("portal/tidy"):
+                        log.info("tidy: %d candidates", len(await sweep(app)))
                 except Exception:   # noqa: BLE001 — a bad sweep must not stop the next one
                     log.exception("tidy: sweep failed")
             await asyncio.sleep(60)

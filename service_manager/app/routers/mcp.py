@@ -33,7 +33,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import config, content, gitinfo, mcp_tokens, models, senders, permissions, registry, security
+from .. import autotasks, config, content, gitinfo, mcp_tokens, models, senders, permissions, registry, security
 from ..db import SessionLocal, get_db
 from ..deps import portal_token, require_portal_admin, require_portal_user
 
@@ -527,8 +527,12 @@ TOOLS = [
     {"name": "chat_send", "write": True,
      "description": "Write in a portal chat room as yourself, marked as written by this token (shown with the "
                     "token's name, not as typed by the person). reply_to: the id of the message answered — "
-                    "the line then sits in that message's thread.",
-     "inputSchema": _schema(["room", "text"], room=_STR, text=_STR, reply_to={"type": "integer"})},
+                    "the line then sits in that message's thread. Attach up to 10 files (20 MiB total). "
+                    "Give each a name and either data (base64, e.g. a JPEG or PNG) or text (UTF-8, e.g. CSV). "
+                    "Use an empty message text for files alone.",
+     "inputSchema": _schema(["room", "text"], room=_STR, text=_STR, reply_to={"type": "integer"},
+                            attachments={"type": "array", "maxItems": 10,
+                                         "items": _schema(["name"], name=_STR, text=_STR, data=_STR)})},
     {"name": "agent_run", "write": False,
      "description": "How a delegated run went: status (queued, running, done, failed), its result and the tokens it "
                     "spent. Give id; without it, your last runs.",
@@ -1186,7 +1190,10 @@ async def _list_purchases(request, grant, args):
         return {"project": proj, **_buy_whole(r)}
     if args.get("to_fill"):
         proj, rows = await _buys(request, grant, args)
-        read, open_ = {k: set(v) for k, v in _photos_read().get(str(grant.tid), {}).items()}, set()
+        read, open_ = {}, set()                # whichever token read it: the task may be given a new one
+        for one in _photos_read().values():
+            for k, v in one.items():
+                read.setdefault(k, set()).update(v)
         async for _, x in _mine(request, grant):
             b = x.get("purchase") or {}
             read.setdefault(b.get("id"), set()).update(map(str, b.get("photos") or []))
@@ -2257,26 +2264,69 @@ async def _chat_read(request, grant, args):
     data = _ok(await _self(request, grant, "GET", "/api/chat/messages", params=params))
     lines = [{"id": m["id"], "who": m["author_name"], "via": m.get("via") or "", "text": m["body"],
               "reply_to": m.get("reply_to_id"), "time": m.get("created_at"),
+              **({"attachments": [{k: a.get(k) for k in ("name", "type", "size")} for a in m["attachments"]]}
+                 if m.get("attachments") else {}),
               **({"agent": {"status": m["run"]["status"], "result": m["run"]["result"]}} if m.get("run") else {})}
              for m in data["messages"] if not m.get("deleted")]
     return {"room": room, "me": data["me"]["name"], "messages": lines[-max(1, min(int(args.get("limit") or 30), 200)):]}
 
 
+def _chat_files(items, limit):
+    """Accept bytes supplied by the sender, never server paths or existing file IDs."""
+    import base64
+    import mimetypes
+
+    if not isinstance(items, list) or len(items) > 10:
+        raise ToolError("첨부파일은 최대 10개입니다.")
+    files = []
+    for item in items:
+        if not isinstance(item, dict) or set(item) not in ({"name", "text"}, {"name", "data"}):
+            raise ToolError("첨부파일마다 name과 text 또는 data가 필요합니다.")
+        name = item["name"]
+        if (not isinstance(name, str) or not name.strip() or len(name) > 200 or name in (".", "..")
+                or re.search(r"[/\\\x00-\x1f]", name)):
+            raise ToolError("경로 없이 파일 이름만 입력하세요.")
+        value = item.get("text", item.get("data"))
+        if not isinstance(value, str):
+            raise ToolError("첨부파일 내용은 문자열이어야 합니다.")
+        if len(value) > 4 * ((limit + 2) // 3):
+            raise ToolError("첨부파일 합계는 20MB까지입니다.")
+        try:
+            raw = value.encode("utf-8") if "text" in item else base64.b64decode(value, validate=True)
+        except ValueError:
+            raise ToolError("첨부파일 인코딩을 확인하세요. data는 base64입니다.")
+        limit -= len(raw)
+        if limit < 0:
+            raise ToolError("첨부파일 합계는 20MB까지입니다.")
+        files.append((name, mimetypes.guess_type(name)[0] or "application/octet-stream", raw))
+    return files
+
+
 async def _chat_send(request, grant, args):
-    from ..db import SessionLocal
+    from io import BytesIO
+    from starlette.datastructures import Headers, UploadFile
     from . import chat
     room = _room_ok(grant, args.get("room"))
-    if not (args.get("text") or "").strip():
+    files = await run_in_threadpool(_chat_files, args.get("attachments", []), chat.MAX_FILE)
+    if not args["text"].strip() and not files:
         raise ToolError("보낼 글이 없습니다.")
     with SessionLocal() as db:
         user = permissions.user_from_request(db, grant.jwt)
         if not user:
             raise ToolError("토큰 주인을 찾을 수 없습니다.")
+        uploads = []
         try:
-            m = chat.post(chat.SendBody(room=room, body=args["text"], reply_to_id=args.get("reply_to")), db, user,
-                          via=grant.who or "mcp")
-        except HTTPException as e:
-            raise ToolError(str(e.detail))
+            chat._check_room(db, user, room)
+            for name, mime, raw in files:
+                with BytesIO(raw) as stream:
+                    upload = UploadFile(stream, filename=name, headers=Headers({"content-type": mime}))
+                    uploads.append(await chat.upload(upload, user))
+            body = chat.SendBody(room=room, body=args["text"], reply_to_id=args.get("reply_to"), attachments=uploads)
+            m = chat.post(body, db, user, via=grant.who or "mcp")
+        except (HTTPException, ValueError) as e:
+            for file in uploads:
+                (chat._uploads() / file["id"]).unlink(missing_ok=True)
+            raise ToolError(str(e.detail) if isinstance(e, HTTPException) else "메시지 형식을 확인하세요.")
     return {"id": m["id"], "room": room}
 
 
@@ -2731,9 +2781,32 @@ def _authorize(token: str):
 RENAMED = {"list_reports": "list_issues", "reply_report": "reply_issue"}   # old names, for sessions listed before
 
 
+def _task_tokens() -> dict:
+    """of_tokens for what is only shown; a call itself is judged by _task_stop."""
+    try:
+        return autotasks.of_tokens()
+    except HTTPException:
+        return {}
+
+
+def _task_stop(grant: Grant, tool: str) -> str:
+    """Why this call of a scheduled task's own token is not answered; "" when it is, or when the token is no task's."""
+    try:
+        task = autotasks.of_tokens().get(grant.tid)
+    except HTTPException as e:                 # whose token this is cannot be told: no token gets through
+        return str(e.detail)
+    if not task:
+        return ""
+    if not autotasks.go(f"mcp:{grant.tid}"):
+        return f"포털에서 멈춘 작업입니다({task.get('name')}). 다른 연결이나 파일로 대신하지 말고, 아무것도 하지 않은 채 여기서 끝내세요."
+    return "" if tool in (task.get("tools") or []) else f"이 연결은 예약 작업 '{task.get('name')}' 전용이라 {tool} 도구를 쓰지 않습니다."
+
+
 async def _call(request: Request, grant: Grant, params: dict) -> dict:
     name, args = params.get("name"), params.get("arguments") or {}
     name = RENAMED.get(name, name)
+    if no := _task_stop(grant, name):
+        return _text(no, True)
     if not isinstance(args, dict):
         return _text("arguments 는 객체여야 합니다.", True)
     tool = next((t for t in TOOLS if t["name"] == name and (grant.can_write or not t["write"])), None)
@@ -2775,13 +2848,14 @@ def _text(text: str, is_error: bool) -> dict:
     return {"content": [{"type": "text", "text": text}], "isError": is_error}
 
 
-def _listed(can_write: bool, scope: str = "") -> list:
+def _listed(can_write: bool, scope: str = "", only: Optional[list] = None) -> list:
+    """`only`: a scheduled task's own tools (app/autotasks.py)."""
     mail = "mail" in mcp_tokens.expand(scope)        # the mail tools are shown only to a token that names mail
     buys = registry.manifest_path("paperwork").exists() and mcp_tokens.allowed(scope, "paperwork")   # likewise the purchases'
     return [{"name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"],
              "annotations": {"readOnlyHint": not (t["write"] or t.get("proposes")), "destructiveHint": False}}
             for t in TOOLS if (can_write or not t["write"]) and (mail or not t["name"].startswith("mail_"))
-            and (buys or "purchase" not in t["name"])]
+            and (buys or "purchase" not in t["name"]) and (only is None or t["name"] in only)]
 
 
 # Who is connected: one row per MCP session (the Mcp-Session-Id we hand out at initialize), else per
@@ -2834,10 +2908,10 @@ def _reach_words(scope: str) -> str:
 def routes_to(db: Session, svc: str, proj: str = "") -> list:
     """The named connections (a client set) that reach svc (/proj), the most specific first, writers before
     readers. An unnamed token (an agent run's, a one-off) is no place to send anyone."""
-    out = []
+    out, tasks = [], _task_tokens()        # a scheduled task's own token is no place either
     for t in _live_tokens(db):
         owner = db.get(models.User, t.user_id)
-        if not t.client or not owner or not mcp_tokens.allowed(t.scope, svc, proj) \
+        if t.id in tasks or not t.client or not owner or not mcp_tokens.allowed(t.scope, svc, proj) \
                 or (proj and not permissions.can_enter_project(db, owner, svc, proj)):
             continue
         parts = mcp_tokens.expand(t.scope)
@@ -2858,7 +2932,10 @@ def _instructions(grant: Grant) -> str:
              f"which service/project they reach."]
     if me:
         lines.append(f"This connection: {name(me)} ({'write' if me.can_write else 'read'}) reaches: {_reach_words(me.scope)}.")
-    others = [t for t in rows if t.client and me and t.id != me.id and t.user_id == me.user_id]   # its owner's own
+    tasks = _task_tokens()
+    if grant.tid in tasks:
+        lines.append(f"It belongs to one scheduled task ({tasks[grant.tid].get('name')}); any other session uses another connection.")
+    others = [t for t in rows if t.client and me and t.id != me.id and t.user_id == me.user_id and t.id not in tasks]   # its owner's own
     if others:
         lines.append("Other connections on this portal (use their tools, mcp__<name>__..., for what only they reach):")
         lines += [f"- {t.client} ({'write' if t.can_write else 'read'}): {_reach_words(t.scope)}" for t in others]
@@ -2916,7 +2993,7 @@ async def mcp(request: Request, authorization: str = Header(default="")):
     if method == "ping":
         return reply(rid, {})
     if method == "tools/list":
-        return reply(rid, {"tools": _listed(grant.can_write, grant.scope)})
+        return reply(rid, {"tools": _listed(grant.can_write, grant.scope, (_task_tokens().get(grant.tid) or {}).get("tools"))})
     if method == "tools/call":
         return reply(rid, await _call(request, grant, params))
     return reply(rid, error={"code": -32601, "message": f"unknown method: {method}"})

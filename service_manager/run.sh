@@ -21,4 +21,5 @@ echo "→ Service Manager on http://localhost:$PORT"
 # change then waits for `launchctl kickstart -k gui/$UID/com.lilak.portal`.
 RELOAD="--reload --reload-dir app"
 [ "${PORTAL_RELOAD:-1}" = 0 ] && RELOAD=""
-exec "$PY" -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" $RELOAD
+# 5 s to stop: a stream left open (the chat's Codex relay) would keep the portal from ever ending.
+exec "$PY" -m uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --timeout-graceful-shutdown 5 $RELOAD

@@ -328,6 +328,33 @@ def reach_info(path, why: str = "", again: bool = False) -> dict:
     return ok
 
 
+_auto_cache: dict = {}                          # task id -> (expiry_monotonic, run)
+
+
+def auto_run(task: str) -> bool:
+    """May the thing this service does by itself run now? Asked before each round of a timer; a manager
+    pauses it on the portal's Home. The task is declared in the manifest (capabilities.auto). A portal
+    that does not answer changes nothing: the last answer stands, yes when there was none."""
+    if not (_PORTAL_PORT and os.environ.get("PORTAL_SERVICE_KEY")):
+        return True
+    now = time.monotonic()
+    until, run = _auto_cache.get(task, (0, True))
+    if until > now:
+        return run
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{_PORTAL_PORT}/api/auto/check", method="POST", data=json.dumps({"id": task}).encode(),
+        headers={"Content-Type": "application/json",
+                 "X-Portal-Service": os.environ.get("PORTAL_SERVICE", ""),
+                 "X-Portal-Service-Key": os.environ.get("PORTAL_SERVICE_KEY", "")})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            run = json.loads(r.read()).get("run") is not False
+    except Exception:                          # noqa: BLE001 — an old portal, or one restarting
+        pass
+    _auto_cache[task] = (now + _REACH_TTL, run)
+    return run
+
+
 def require_reach(path, why: str = "", lang: Optional[str] = None) -> None:
     """reach(), refusing with what to do about it."""
     if not reach(path, why):
@@ -383,5 +410,5 @@ def list_accounts() -> list[dict]:
 __all__ = [
     "SECRET_KEY", "ALGORITHM", "MANAGER_COLOR",
     "decode_token", "bearer_from_request", "introspect", "fresh_payload",
-    "identity", "is_admin_here", "list_accounts", "delegate", "reach", "reach_status", "reach_info", "require_reach",
+    "identity", "is_admin_here", "list_accounts", "delegate", "reach", "reach_status", "reach_info", "require_reach", "auto_run",
 ]

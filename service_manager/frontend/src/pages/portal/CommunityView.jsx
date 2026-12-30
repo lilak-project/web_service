@@ -4,6 +4,14 @@ import { launcher, errText } from '../../api'
 import { Panel, Pill, Row } from './Field'
 import { openIssue } from './FeedbackView'
 import { Att } from './PortalChat'
+import ChatTable from './ChatTable'
+import { tableBlocks } from './chatTables'
+
+function MessageBody({ text }) {
+  return (tableBlocks(text) || [text]).map((block, i) => typeof block === 'string'
+    ? <div key={i} className="cm-text">{block}</div>
+    : <ChatTable key={i} rows={block} />)
+}
 
 /**
  * Community (대화방, #49): every chat room this account may use, its whole history and the
@@ -71,7 +79,7 @@ export default function CommunityView() {
               <div className="cm-body">
                 <div className="cm-head"><b>{m.author_name}</b>{m.via && <span> · {m.via}</span>}<span className="cm-time">{when(m.created_at)}</span></div>
                 {m.reply_to_author && <div className="cm-quote">↳ {m.reply_to_author}: {m.reply_to_body}</div>}
-                <div className="cm-text">{m.deleted ? '—' : m.body}</div>
+                <MessageBody text={m.deleted ? '—' : m.body} />
                 {(m.attachments || []).map((a) => <Att key={a.id} a={a} room={room} />)}
               </div>
             </div>

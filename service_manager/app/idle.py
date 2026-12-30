@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config, project_runtime as pr, registry, settings_store
+from . import autotasks, config, project_runtime as pr, registry, settings_store
 
 KEY = "idle_stop_hours"
 EVERY = 600                       # seconds between looks
@@ -104,7 +104,8 @@ def _loop() -> None:
     while True:
         time.sleep(EVERY)
         try:
-            check_once()
+            if autotasks.go("portal/idle"):
+                check_once()
             f = _file()
             tmp = f.with_suffix(".tmp")
             tmp.write_text(json.dumps(last))

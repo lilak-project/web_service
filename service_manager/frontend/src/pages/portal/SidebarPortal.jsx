@@ -36,7 +36,7 @@ import './sidebar.css'
  *  portal, not services it runs, and an admin should not have to file them. */
 const SYSTEM_KEYS = []
 // The account menu's first pages are Home's (HomeView), the rest are settings (AccountView).
-const HOME_TABS = ['home', 'map', 'sets', 'store', 'data']
+const HOME_TABS = ['home', 'map', 'sets', 'store', 'data', 'auto']
 const SYSTEM_ID = '@system'
 const NOGROUP_ID = '@none'
 // The name a materialised System band is stored under. Until something is
@@ -199,8 +199,8 @@ export function useBadges(cards) {
   // Per card: a service's card asks its main project, a project card (a service split
   // one card per project) asks its own project — the jobboard set's projects-job inbox
   // counts on its own card, not on the manage set's. Counts are keyed `svc/proj`.
-  const asked = [...new Set(cards.filter((c) => c.badge && (c.project_card || c.link_project))
-    .map((c) => `${c.name}/${c.project_card || c.link_project}`))].join(' ')
+  const asked = [...new Set(cards.filter((c) => c.badge && (c.project_card || c.badge_project))
+    .map((c) => `${c.name}/${c.project_card || c.badge_project}`))].join(' ')
   useEffect(() => {
     if (!asked) return undefined
     let live = true
@@ -673,6 +673,25 @@ export default function SidebarPortal({
     return () => { ro.disconnect(); window.removeEventListener('resize', at) }
   }, [chatOpen])
   const sideRef = useRef(null)
+  const chatHost = useRef(null)
+  useLayoutEffect(() => {
+    const side = sideRef.current, host = chatHost.current
+    const account = side?.querySelector('.pl-user .pl-av')
+    const brand = side?.querySelector('.pl-brand')
+    if (!chatOpen || !host || !account || !brand) return
+    const foot = account.closest('.pl-user')
+    const measure = () => {
+      const icon = account.getBoundingClientRect()
+      host.style.setProperty('--pc-rail', side.getBoundingClientRect().right + 'px')
+      host.style.setProperty('--pc-axis', (icon.left + icon.width / 2) + 'px')
+      host.style.setProperty('--pc-foot', (foot.clientHeight) + 'px')
+      host.style.setProperty('--pc-head', brand.getBoundingClientRect().height + 'px')
+    }
+    const ro = new ResizeObserver(measure)
+    for (const el of [side, account, foot, brand]) ro.observe(el)
+    measure()
+    return () => ro.disconnect()
+  }, [chatOpen, manage, signedOut])
   // While a bar folds or opens, the framed service keeps one width (--pl-fw) instead of being laid out at
   // every step of the way; it follows the panel again when nothing moves.
   const panelRef = useRef(null)
@@ -1962,7 +1981,7 @@ export default function SidebarPortal({
             </span>
             <Tile icon={back?.icon || (iconFor ? iconFor(s.name, s.icon) : (s.icon || 'circle'))}
               color={s.color} look={lookOf(s)} on={on} busy={busyCard(s)}
-              badge={s.builtin === 'inbox' ? inbox.items.length : badges[`${s.name}/${s.project_card || s.link_project}`]} />
+              badge={s.builtin === 'inbox' ? inbox.items.length : badges[`${s.name}/${s.project_card || s.badge_project}`]} />
             <span className="pl-txt">
               {s.label || s.name}
               {back && <small className="pl-sub">{back.k ? back.name : tr('p_card_prev_none')}</small>}
@@ -2293,7 +2312,7 @@ export default function SidebarPortal({
                 <Avatar icon={user?.profile_shape}
                   color={isManager ? MANAGER_COLOR : user?.profile_color}
                   seed={user?.username} size={30} />
-                {(unread > 0 || atMe > 0) && !chatOpen && <b className={`pc-unread${atMe > 0 ? ' at' : ''}`}>{atMe > 0 ? `@${atMe}` : unread > 99 ? '99+' : unread}</b>}
+                {(unread > 0 || atMe > 0) && !chatOpen && <b title={tr("pc_chat_badge", unread, atMe)} className={`pc-unread pc-chat-count${atMe > 0 ? ' at' : ''}`}>{Math.max(unread, atMe) > 99 ? '99+' : Math.max(unread, atMe)}</b>}
                 {/* What waits for this person's yes: access requests, and inbox candidates — the
                     inbox has no card of its own on the bar (hidden), so its count shows here. */}
                 {/* The inbox holds what waits for this account (requests and paths included); beside it only the answers to its own requests. */}
@@ -2690,7 +2709,7 @@ export default function SidebarPortal({
       )}
       {shot?.view && <ShotView name={shot.name} onClose={() => setShot(null)} />}
       {!signedOut && user && (
-        <div style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
+        <div ref={chatHost} className={manage ? '' : 'pc-dock'} style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
           <PortalChat open={chatOpen} onClose={(why) => { setChatOpen(false); if (why === 'esc') enterCmd() }} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
             cards={cards || []} onVim={sendVim} onGo={chatGoTo} onShoot={() => takeShot(true)} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
         </div>

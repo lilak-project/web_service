@@ -1,7 +1,7 @@
 """Portal chat — `/api/chat/*`: the speech bubbles over the cover.
 
-Rooms: "portal" (everyone signed in) and "system" (each account's own: what it
-says there goes to the platform agent, and the cover reads `/commands` there
+Rooms: "portal" (everyone signed in) and "system" (each account's own: '# ' prefixes private notes,
+other messages go to the configured agent, and the cover reads `/commands` there
 before anything is sent) always exist. A project's room "svc/proj" exists once
 someone who may enter the project opens it (POST /api/chat/rooms); only those
 who may enter it read or write it. Messages are plain text with @mentions, an
@@ -25,13 +25,15 @@ from sqlalchemy.orm import Session
 from .. import config, models, permissions, prefs, project_runtime, registry
 from ..db import get_db
 from ..deps import require_portal_user
-from . import agent
+from . import agent, codex_events, codex_steer
 
 router = APIRouter(tags=["portal-chat"])
+router.include_router(codex_events.router)
 
 PORTAL_ROOM = "portal"
 SYSTEM_ROOM = "system"           # each account's own; stored as "system:<user id>"
 MAX_FILE = 20 * 1024 * 1024
+CODEX_RE = re.compile(r"^@codex(?:\s|$)", re.I)
 AGENT_RE = re.compile(r"(^|\s)@agent\b", re.I)
 
 
@@ -141,7 +143,10 @@ def unread(db: Session = Depends(get_db), user: models.User = Depends(require_po
     # entry (once each), not every project of every service as rooms() lists them.
     # ponytail: the newest 500 candidates, counted here; a GROUP BY when rooms get busy.
     rows = db.query(models.ChatMessage).filter(
-        models.ChatMessage.deleted == False, models.ChatMessage.user_id != user.id,  # noqa: E712
+        models.ChatMessage.deleted == False,  # noqa: E712
+        # Private assistant replies use the reader's account, unlike human messages.
+        or_(models.ChatMessage.user_id != user.id,
+            (models.ChatMessage.room == f"system:{user.id}") & models.ChatMessage.via.startswith("mcp-")),
         or_(models.ChatMessage.room.in_(list(seen)), models.ChatMessage.mentions_json != "[]"),
     ).order_by(models.ChatMessage.id.desc()).limit(500).all()
     may: dict = {}
@@ -158,7 +163,7 @@ def unread(db: Session = Depends(get_db), user: models.User = Depends(require_po
         if m.id <= int(seen.get(m.room) or 0) or not enters(m.room):
             continue
         at = json.loads(m.mentions_json or "[]")
-        c = out.setdefault(m.room, {"unread": 0, "mentions": 0})
+        c = out.setdefault(SYSTEM_ROOM if m.room == f"system:{user.id}" else m.room, {"unread": 0, "mentions": 0})
         c["unread"] += m.room in seen
         c["mentions"] += (user.id in at or 0 in at)
     out = {k: v for k, v in out.items() if v["unread"] or v["mentions"]}
@@ -286,7 +291,14 @@ def messages(room: str, after: int = 0, before: int = 0, db: Session = Depends(g
     by_id = {m.id: m for m in db.query(models.ChatMessage).filter(models.ChatMessage.id.in_(reply_ids)).all()} if reply_ids else {}
     uids = {m.user_id for m in rows + waiting if m.user_id}
     users = {u.id: u for u in db.query(models.User).filter(models.User.id.in_(uids)).all()} if uids else {}
-    return {"me": {"id": user.id, "name": user.display_name or user.username, "admin": _room_admin(db, user, room)},
+    me = {"id": user.id, "name": user.display_name or user.username, "admin": _room_admin(db, user, room)}
+    if room == f"system:{user.id}":
+        me["system_notes"] = True
+    if room == f"system:{user.id}" and permissions.is_admin(user) and codex_events.configured(user.id):
+        me["codex"] = codex_events.status(user.id)
+        me["steer"] = True
+        me["interrupt"] = True
+    return {"me": me,
             "messages": [_out(m, runs, by_id, users) for m in rows],
             "updates": [_out(m, runs, by_id, users) for m in waiting]}
 
@@ -296,6 +308,36 @@ class SendBody(BaseModel):
     body: str = ""
     reply_to_id: Optional[int] = None
     attachments: list[dict] = []
+
+
+@router.post("/api/chat/interrupt")
+def interrupt_chat(ids: list[int], db: Session = Depends(get_db), user: models.User = Depends(require_portal_user)):
+    if not permissions.is_admin(user) or not codex_events.configured(user.id):
+        raise HTTPException(403, "Codex 연결 계정만 사용할 수 있어요.")
+    room = f"system:{user.id}"
+    rows = db.query(models.ChatMessage).filter_by(room=room, user_id=user.id, deleted=False, via="").filter(
+        models.ChatMessage.id.in_(ids[-200:])).all()
+    requests = [m for m in rows if CODEX_RE.match(m.body)]
+    if not requests:
+        raise HTTPException(404, "중지할 요청을 찾을 수 없어요.")
+    stopped = codex_steer.interrupt(requests)
+    for mid in stopped:
+        db.add(models.ChatMessage(room=room, user_id=user.id, author_name="Codex", via="codex-control",
+                                  reply_to_id=mid, body="작업 중지 요청을 전달했어요."))
+    db.commit()
+    return {"ids": stopped}
+
+
+@router.post("/api/chat/messages/{mid}/steer")
+def steer_message(mid: int, db: Session = Depends(get_db), user: models.User = Depends(require_portal_user)):
+    if not permissions.is_admin(user) or not codex_events.configured(user.id):
+        raise HTTPException(403, "Codex 연결 계정만 사용할 수 있어요.")
+    m = db.get(models.ChatMessage, mid)
+    if (not m or m.room != f"system:{user.id}" or m.user_id != user.id or m.deleted or m.via
+            or not CODEX_RE.match(m.body)):
+        raise HTTPException(404, "전달할 메시지를 찾을 수 없어요.")
+    codex_steer.steer(m)
+    return {"ok": True}
 
 
 @router.post("/api/chat/messages")
@@ -312,6 +354,11 @@ def post(b: SendBody, db: Session, user: models.User, via: str = "") -> dict:
             models.ChatMessage.created_at > datetime.utcnow() - timedelta(minutes=1)).count() >= 30:
         raise HTTPException(429, "메시지를 너무 빨리 보내고 있습니다. 잠시 뒤에 다시 보내세요.")
     body = (b.body or "").strip()[:8000]
+    note = b.room == SYSTEM_ROOM and not via and body.startswith(("# ", "- "))
+    if (b.room == SYSTEM_ROOM and body and not note and not via and permissions.is_admin(user)
+            and not CODEX_RE.match(body) and not re.match(r"^@claude(?:\s|$)", body, re.I)):
+        if codex_events.configured(user.id):
+            body = "@codex " + re.sub(r"^@codex", "", body, flags=re.I).lstrip()
     atts = [{k: str(a.get(k, ""))[:200] for k in ("id", "name", "type")} | {"size": int(a.get("size") or 0)}
             for a in (b.attachments or [])[:10] if isinstance(a, dict) and re.fullmatch(r"[0-9a-f]{32}(\.\w{1,8})?", str(a.get("id", "")))]
     if not body and not atts:
@@ -324,9 +371,11 @@ def post(b: SendBody, db: Session, user: models.User, via: str = "") -> dict:
     m = models.ChatMessage(room=room, user_id=user.id, author_name=user.display_name or user.username,
                            body=body, reply_to_id=b.reply_to_id, attachments_json=json.dumps(atts, ensure_ascii=False),
                            mentions_json=json.dumps(_mentions(db, user, room, body)), via=(via or "")[:64])
-    if room.startswith(SYSTEM_ROOM + ":") and body and not via:
-        # The system room is the account talking to the platform agent: every line
-        # is a task for it, under the portal's own key (llm_keys "portal").
+    if room.startswith(SYSTEM_ROOM + ":") and CODEX_RE.match(body) and not via:
+        # The local relay reads only its token owner's private room.
+        if not permissions.is_admin(user):
+            raise HTTPException(403, "System 방의 Codex는 관리자만 사용할 수 있습니다.")
+    elif room.startswith(SYSTEM_ROOM + ":") and body and not via and not note:
         try:
             r = agent.add_run(agent.RunBody(service="portal", project="", task=body), db=db, user=user)
         except HTTPException as e:
@@ -334,7 +383,7 @@ def post(b: SendBody, db: Session, user: models.User, via: str = "") -> dict:
                 raise HTTPException(403, "System 방의 agent는 지금은 매니저만 부를 수 있습니다.")
             raise
         m.run_id = r["id"]
-    elif AGENT_RE.search(body):
+    elif room != SYSTEM_ROOM and not room.startswith(SYSTEM_ROOM + ":") and AGENT_RE.search(body):
         if room == PORTAL_ROOM:
             raise HTTPException(400, "@agent는 프로젝트 방에서 부를 수 있습니다.")
         svc, _, proj = room.partition("/")
@@ -344,6 +393,8 @@ def post(b: SendBody, db: Session, user: models.User, via: str = "") -> dict:
         m.run_id = r["id"]
     db.add(m)
     db.commit()
+    if b.room == SYSTEM_ROOM and not via and CODEX_RE.match(body):
+        codex_events.notify(user.id)
     return _out(m, {}, {}, {user.id: user})
 
 

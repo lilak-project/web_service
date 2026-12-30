@@ -7,6 +7,7 @@ import StoreView from './StoreView'
 import RackView, { lookOf } from './RackView'
 import Tile from './ServiceTile'
 import DataView from './DataView'
+import AutoTasks from './AutoTasks'
 import DashboardView from './DashboardView'
 import { cardKey, emptyOnHome, projectRowHidden } from './groupcards'
 
@@ -22,7 +23,7 @@ import { cardKey, emptyOnHome, projectRowHidden } from './groupcards'
  */
 export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, isManager, onRefresh, iconFor, bands, onRackGo, view, onView, onManage, onRegroup, onCreateGroup, onRenameGroup, onSetMembers, onDeleteGroup, onManageService, onHideCards, tab: tabProp, onTab, canSets = false }) {
   // The account menu picks the tab now (tab/onTab); without them Home keeps its own tab row.
-  const [ownTab, setOwnTab] = useState('home')      // 'home' | 'map' | 'sets' | 'store' | 'data'
+  const [ownTab, setOwnTab] = useState('home')      // 'home' | 'map' | 'sets' | 'store' | 'data' | 'auto'
   const tabWanted = tabProp ?? ownTab
   const setTab = onTab ?? setOwnTab
   // Only a manager has the other tabs; anyone else is always on Home, whatever was asked.
@@ -269,6 +270,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
 
       {tab === 'store' && <StoreView onChanged={onRefresh} cards={cards} />}
       {tab === 'data' && <div className="pl-hrack"><DataView cards={cards} /></div>}
+      {tab === 'auto' && <div className="pl-hrack"><AutoTasks /></div>}
       {/* Every service on one page, a list per look (rack, dock, neon, and plain when there is one): a service unfolds
           into what Manage sidebar offers for it and its admins, a project into its admins.
           Making a new service is the MCP's create_service now, not a screen. */}
