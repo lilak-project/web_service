@@ -1756,7 +1756,7 @@ def _real_date(v: str) -> bool:
 def _name_of(rec: dict) -> str:
     name = next((str(rec[k]) for k in ("name", "title", "label", "text", "goods") if rec.get(k)), "")
     # An author is named by parts: the Korean and English names together, so either finds them.
-    parts = [rec.get(k) for k in ("korFamily", "korGiven", "engFirst", "engMiddle", "engLast")]
+    parts = [rec.get(k) for k in ("korFamily", "korGiven", "engFirst", "engMiddle", "engLast", "hanja")]
     return name or " ".join(str(p) for p in parts if isinstance(p, str) and p)
 
 

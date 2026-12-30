@@ -41,7 +41,7 @@ UNTITLED = re.compile(r"^(untitled|제목\s*없음)(\s*[-_ ]?\d+)?$", re.I)
 TAG_LINE = re.compile(r"^(\s*[#+][^\s#+]+)+\s*$")   # `#report +STARK`: tags only, no words
 FRESH = 3600                          # seconds: what was saved this recently may still be being written
 NAME_FIELDS = ("name", "title", "fullName", "shortName", "bibName", "citeKey",
-               "korFamily", "korGiven", "engFirst", "engLast", "nick", "abvName")
+               "korFamily", "korGiven", "engFirst", "engLast", "nick", "abvName", "hanja")
 SKIP_LISTS = ("settings", "inbox", "prefs", "pins", "approval", "proposals")
 SKIP_SERVICES = ("jobboard",)         # its jobs are jobrun's, rewritten every 30 s
 
