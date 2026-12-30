@@ -1757,6 +1757,7 @@ export default {
   p_my_reports: "My issues",
   p_nothing_yet: "Nothing yet.",
   p_this_service_does_not_support: "This service does not support tab layout editing.",
+  p_sm_unread: 'The server map could not be loaded',
   p_failed_to_load: "Failed to load",
   p_reset_failed: "Reset failed",
   p_move_to_the_archive_its: (a0) => `Move '${a0}' to the archive? Its data is deleted; the service definition is kept so you can restore it later.`,

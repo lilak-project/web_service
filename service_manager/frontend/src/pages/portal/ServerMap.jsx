@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, Icon, tr } from 'lilak-ui'
-import { launcher } from '../../api'
+import { launcher, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { fieldInput, Pill } from './Field'
 import { IssueSync } from './FeedbackView'
@@ -181,13 +181,14 @@ function Pair({ s, map, setMap, onBack, lang }) {
   )
 }
 
-/** The map's data: what this portal knows at once, then again after the main portal answered. null = not a manager, or an older portal. */
+/** The map's data: what this portal knows at once, then again after the main portal answered. null = not a manager, or it could not be read (said). */
 export function useServerMap() {
   const [map, setMap] = useState(null)
   useEffect(() => {
     let gone = false
     const take = (r) => { if (!gone && Array.isArray(r.data?.servers)) setMap(r.data) }
-    launcher.get('/admin/sync-map').then((r) => { take(r); if (r.data?.servers?.some((s) => s.issue === 'out')) return launcher.post('/admin/sync-map/ask').then(take) }).catch(() => {})
+    launcher.get('/admin/sync-map').then((r) => { take(r); if (r.data?.servers?.some((s) => s.issue === 'out')) return launcher.post('/admin/sync-map/ask').then(take).catch(() => {}) })
+      .catch((e) => { if (!gone && ![401, 403].includes(e?.response?.status)) notify(`${tr('p_sm_unread')}: ${errText(e)}`, 'bad') })
     return () => { gone = true }
   }, [])
   return [map, setMap]

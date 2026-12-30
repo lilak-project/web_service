@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Button, tr } from 'lilak-ui'
-import { launcher } from '../../api'
+import { launcher, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
 import { Panel, Field, FieldActions, Pill, fieldInput, fieldMuted } from './Field'
 import { notify } from './settingsMsg'
@@ -188,19 +188,28 @@ const linkPill = (m) => (m.role === 'main' ? <Pill tone="ok">main{m.accept_push 
   : m.role === 'sub' ? <Pill tone={m.last_error ? 'bad' : 'ok'}>sub{m.two_way ? ' ⇄' : ' ←'}</Pill>
     : <Pill>{tr('p_off')}</Pill>)
 
+/** A list that could not be read says so in its panel's place: gone without a word, it looked like there was none. */
+const Unread = ({ title, why, again }) => (
+  <Panel title={title} right={<Button variant="secondary" onClick={again}>{tr('p_refresh')}</Button>}>
+    <Field label={tr('p_failed_to_load')}><span style={{ color: 'var(--dock-danger-text)' }}>{why}</span></Field>
+  </Panel>
+)
+
 /** Sidebar groups: each one a bundle of its members' links — how many are linked,
  *  sync them all now, ask one main for the members not linked yet (one pin). */
 function Groups() {
   const [groups, setGroups] = useState(null)
+  const [why, setWhy] = useState('')
   const [open, setOpen] = useState('')        // the group shown member by member
   const [asking, setAsking] = useState('')    // the group whose address box is out
   const [url, setUrl] = useState('')
   const [pin, setPin] = useState({})          // gid → pin of the last request
   const [found, setFound] = useState(null)    // { gid, sets, error }: main's groups this one could follow
-  const load = () => launcher.get('/admin/sync-all/groups').then((r) => setGroups(r.data)).catch(() => setGroups([]))
+  const load = () => launcher.get('/admin/sync-all/groups').then((r) => { setGroups(r.data); setWhy('') }).catch((e) => setWhy(errText(e)))
   useEffect(() => { load() }, [])
   const moving = (groups || []).some((g) => g.members.some((m) => m.busy))
   useEffect(() => { const t = moving ? setInterval(load, 4000) : null; return () => clearInterval(t) }, [moving])
+  if (why) return <Unread title={tr('p_syg_title')} why={why} again={load} />
   if (!groups) return null
   const shown = groups.filter((g) => g.members.length)
   if (!shown.length) return null
@@ -391,7 +400,8 @@ function Others() {
   const { lang } = useLang()
   const L = (ko, en) => (lang === 'ko' ? ko : en)
   const [gcal, setGcal] = useState(null)
-  useEffect(() => { launcher.get('/admin/sync-all/gcal').then((r) => setGcal(r.data)).catch(() => setGcal([])) }, [])
+  const [why, setWhy] = useState('')
+  useEffect(() => { launcher.get('/admin/sync-all/gcal').then((r) => setGcal(r.data)).catch((e) => setWhy(errText(e))) }, [])
   const at = (t) => (t ? (typeof t === 'number' ? new Date(t * 1000).toLocaleString() : new Date(t).toLocaleString()) : '—')
   return (
     <>
@@ -413,6 +423,7 @@ function Others() {
             ))}
           </Fragment>
         ))}
+        {why && <Field label="Google Calendar"><span style={{ color: 'var(--dock-danger-text)' }}>{tr('p_failed_to_load')}: {why}</span></Field>}
         {gcal && !gcal.some((g) => g.here) && (
           <Field label="Google Calendar"><span style={fieldMuted}>{tr('p_so_gcal_hint')}</span></Field>)}
       </Panel>
@@ -423,7 +434,10 @@ function Others() {
 /** Link requests sent and received, kept folded: what was asked, of whom, how it went. */
 function History() {
   const [rows, setRows] = useState(null)
-  useEffect(() => { launcher.get('/admin/sync-all/history').then((r) => setRows(r.data)).catch(() => setRows([])) }, [])
+  const [why, setWhy] = useState('')
+  const load = () => launcher.get('/admin/sync-all/history').then((r) => { setRows(r.data); setWhy('') }).catch((e) => setWhy(errText(e)))
+  useEffect(() => { load() }, [])
+  if (why) return <Unread title={tr('p_sa_history')} why={why} again={load} />
   if (!rows) return null
   const when = (t) => (t ? new Date(t * 1000).toLocaleString() : '—')
   return (

@@ -1757,6 +1757,7 @@ export default {
   p_my_reports: "내 이슈",
   p_nothing_yet: "아직 없습니다.",
   p_this_service_does_not_support: "이 서비스는 탭 구성 편집을 지원하지 않습니다.",
+  p_sm_unread: '서버 지도를 불러오지 못했습니다',
   p_failed_to_load: "불러오기 실패",
   p_reset_failed: "초기화 실패",
   p_move_to_the_archive_its: (a0) => `'${a0}'을(를) 보관함으로 옮길까요? 데이터는 삭제되고 서비스 정의만 보관되어 나중에 복구할 수 있습니다.`,

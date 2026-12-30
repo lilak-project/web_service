@@ -1387,7 +1387,8 @@ def _group_members(g: dict) -> list[dict]:
     there = (st.get("main") or {}).get("members")          # what main's set holds, as last heard
     pairs = list((st.get("members") or {}).items()) if st else [tuple(m.partition("/")[::2]) for m in g.get("members") or []]
     for svc, proj in pairs:
-        if not registry.manifest_path(svc).exists():
+        # A portal card (`@links`) is no service, and manifest_path answers such a name with a 404.
+        if not registry.valid_name(svc) or not registry.manifest_path(svc).exists():
             continue
         if _only_here(svc):
             out.append({"svc": svc, "project": proj, "via": "", "only_here": True})

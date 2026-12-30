@@ -117,6 +117,14 @@ class Exchange(unittest.TestCase):
         self.assertFalse(row()["link"]["said"])                                            # an admin here approved it
         (TMP / "note/sync-requests.json").unlink()
 
+    def test_a_portal_card_in_a_group_is_no_member(self):
+        """`@links` filed in a group answered the whole list, the map and the group's own buttons with a 404 (stark)."""
+        put("_portal/service_groups.json", {"groups": [{"id": "aaaa1111", "name": "Monitoring", "members": ["@links", "note/p", "gone"]}]})
+        r = self.c.get("/api/admin/sync-all/groups")
+        self.assertEqual((r.status_code, [m["svc"] for m in r.json()[0]["members"]]), (200, ["note"]))
+        self.assertEqual(self.c.get("/api/admin/sync-map").status_code, 200)
+        self.assertEqual(self.c.post("/api/admin/sync-all/groups/aaaa1111/run").json(), {"started": []})
+
     def test_a_huge_message_is_refused(self):
         r = self.say("kikitoken", {"links": [], "map": {"groups": [{"name": "x" * 100, "members": ["y" * 100] * 400}] * 400}})
         self.assertEqual(r.status_code, 413)
