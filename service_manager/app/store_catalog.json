@@ -190,17 +190,19 @@
         "note",
         "project_manager",
         "inbox",
-        "conference"
+        "conference",
+        "chat"
       ],
       "pip": [
         "rackstore"
       ],
       "with": [
         "log",
-        "pipeline"
+        "pipeline",
+        "paperwork"
       ],
-      "ko": "rack 화면 서비스 전부, 한 번에 — activity · author · reference · asset · note · project · inbox · conference · parameters · jobboard (lilak_rack · lilak_log · lilak_pipeline 세 저장소; note의 녹음 받아쓰기는 따로: note/setup-whisper.sh)",
-      "en": "Every rack-framed service, in one go — activity · author · reference · asset · note · project · inbox · conference · parameters · jobboard (three repos: lilak_rack · lilak_log · lilak_pipeline; note's dictation installs separately: note/setup-whisper.sh)"
+      "ko": "rack 화면 서비스 전부, 한 번에 — activity · author · reference · asset · note · project · inbox · conference · chat · parameters · runboard · jobboard · paperwork (lilak_rack · lilak_log · lilak_pipeline · lilak_paperwork 네 저장소; note의 녹음 받아쓰기는 따로: note/setup-whisper.sh)",
+      "en": "Every rack-framed service, in one go — activity · author · reference · asset · note · project · inbox · conference · chat · parameters · runboard · jobboard · paperwork (four repos: lilak_rack · lilak_log · lilak_pipeline · lilak_paperwork; note's dictation installs separately: note/setup-whisper.sh)"
     },
     {
       "name": "log",
@@ -218,8 +220,8 @@
         "parlib"
       ],
       "part_of": "rack",
-      "ko": "파라미터 — parameters (rack services와 함께 설치됨)",
-      "en": "Parameter sets — parameters (installed with rack services)"
+      "ko": "파라미터와 런 표 — parameters · runboard (rack services와 함께 설치됨)",
+      "en": "Parameter sets and the run table — parameters · runboard (installed with rack services)"
     },
     {
       "name": "pipeline",
@@ -261,8 +263,9 @@
       "icon": "file-text",
       "color": "#1f3d30",
       "needs_kit": true,
-      "ko": "국외출장 계획안·보고서를 양식(hwpx)에 채워 만들기 — rack services를 먼저 설치",
-      "en": "Trip plans and reports filled into the office's own hwpx forms — install rack services first"
+      "part_of": "rack",
+      "ko": "국외출장 계획안·보고서를 양식(hwpx)에 채워 만들기 (rack services와 함께 설치됨)",
+      "en": "Trip plans and reports filled into the office's own hwpx forms (installed with rack services)"
     },
     {
       "name": "mail",

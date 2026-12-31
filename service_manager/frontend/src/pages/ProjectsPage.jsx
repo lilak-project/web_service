@@ -591,7 +591,8 @@ export default function ProjectsPage() {
   // anything the layout has never seen (a service added since) keeps its default place, after.
   // A share set's group is fixed: its members follow the set, for everyone. An
   // account's own layout may move it and fold it, never refill it.
-  const fixedGroups = groups.filter((g) => g.share_set)
+  // So is a service's own group (own_of: chat's rooms) in a layout of one's own: new rooms keep coming into it.
+  const fixedGroups = groups.filter((g) => g.share_set || (mine && g.own_of))
   const fixedKeys = new Set(fixedGroups.flatMap((g) => g.members || []))
   const fixedIds = new Set(fixedGroups.map((g) => g.id))
   const shownGroups = mine
@@ -617,7 +618,7 @@ export default function ProjectsPage() {
   // The first change starts from what the account was looking at: the default.
   const snapshot = () => ({
     order: fullOrder0,
-    groups: groups.filter((g) => !g.loose && !g.share_set).map((g) => ({ id: g.id, name: g.label || g.name || '', members: [...(g.members || [])], hidden: !!g.hidden })),
+    groups: groups.filter((g) => !g.loose && !g.share_set && !g.own_of).map((g) => ({ id: g.id, name: g.label || g.name || '', members: [...(g.members || [])], hidden: !!g.hidden })),
     hidden: named0.filter((c) => c.hidden).map(cardKey), labels: {}, looseHidden: !!looseG.hidden,
   })
   const writeMine = isManager ? layoutTarget === 'mine' : true
@@ -644,7 +645,7 @@ export default function ProjectsPage() {
       if (!L) return
       try {
         await launcher.post('/admin/home-backup')      // home.json + service_groups.json → data/_backups first
-        const plain = groups.filter((g) => !g.loose && !g.share_set)
+        const plain = groups.filter((g) => !g.loose && !g.share_set && !g.own_of)
         const ids = {}
         for (const g of L.groups.filter((x) => !x.share_set && !fixedIds.has(x.id))) {
           const body = { name: g.name, members: g.members.filter((k) => !fixedKeys.has(k)), hidden: !!g.hidden }

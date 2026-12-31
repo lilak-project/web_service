@@ -183,6 +183,48 @@ def sync_set_groups() -> None:
     _write(d)
 
 
+def file_in_own_group(svc: str, proj: str, by: str) -> None:
+    """A new project of a service with a sidebar group of its own (`capabilities.own_group`: the group's
+    name, {ko, en}): its card goes into that group, made with the first project together with one note
+    project, where what the projects hold is written up: `by`'s alone (permissions.owner_allows), as an
+    owner's room may be written up there. The group is `own_of` the service; one a manager
+    deleted is made again by the next new project, and a note card taken out of it stays out."""
+    from . import home as _home
+    from .. import project_runtime as pr
+    names = (registry.read_manifest(svc).get("capabilities") or {}).get("own_group")
+    if not isinstance(names, dict):
+        return
+    d = _read()
+    g = next((x for x in d["groups"] if x.get("own_of") == svc), None)
+    keys = [f"{svc}/{proj}"]
+    note = ""
+    if not (g or {}).get("own_note") and registry.manifest_path("note").exists():
+        note = f"note/{svc}"
+        if not pr.project_dir("note", svc).is_dir():
+            pr.create_project("note", svc)
+            (pr.project_dir("note", svc) / ".owner").write_text(by, "utf-8")
+            pr.set_label("note", svc, names.get("ko") or names.get("en") or svc)
+        keys.append(note)
+    hd = _home._read()
+    for s in {k.split("/")[0] for k in keys} - set(hd.get("split_cards") or []):
+        _home._set_split(hd, s, True)             # each project its own card, or they could not be filed apart
+    if g is None:
+        gid = secrets.token_hex(4)
+        hd["order"].append(f"#g:{gid}")
+    _home._write(hd)
+    d = _read()                                    # _set_split wrote the groups too
+    if g is None:
+        g = {"id": gid, "name": names.get("en") or svc, "labels": names, "icon": None, "color": None, "members": [],
+             "collapsed": False, "hidden": False, "order": 1000 + len(d["groups"]), "own_of": svc}
+        d["groups"].append(g)
+    else:
+        g = _find(d, g["id"])
+    if note:
+        g["own_note"] = note
+    g["members"] = _clean_members(d, g["id"], g.get("members", []) + keys)
+    _write(d)
+
+
 def _service_members(g: dict) -> list[str]:
     # A one-project card is left out: a tier or grant on the whole service would
     # also reach the projects filed in other groups.
@@ -215,7 +257,7 @@ def list_groups(user: models.User = Depends(require_portal_user)):
             continue
         out.append({"id": g["id"], "name": g.get("name") or "", "labels": g.get("labels"), "icon": g.get("icon"), "color": g.get("color"),
                     "members": list(g.get("members", [])), "collapsed": bool(g.get("collapsed")),
-                    "hidden": bool(g.get("hidden")), "order": g.get("order", 1000),
+                    "hidden": bool(g.get("hidden")), "order": g.get("order", 1000), "own_of": g.get("own_of"),
                     # Only while that set still exists: a deleted or renamed set leaves no badge behind.
                     "share_set": g.get("share_set") if g.get("share_set") in sets else None})
     lo = loose()

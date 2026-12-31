@@ -438,3 +438,17 @@ projects are skipped.
 - Main portal env (create the values yourself; never in code, notes or commits): `GITHUB_ISSUES_REPO=lilak-project/web_service`; `GITHUB_ISSUES_TOKEN`, a fine-grained token limited to that one repository with **Issues: Read and write** only (the organisation may have to approve it; give it an expiry); `GITHUB_WEBHOOK_SECRET`, a long random string.
 - Webhook: repository Settings → Webhooks → Add: payload URL `https://portal.stellarpiece.com/api/github/webhook`, content type `application/json`, the secret above, events **Issues** and **Issue comments** only. Unsigned or wrongly signed calls get 401. Anyone can open an issue on a public repository, and what they open lands in the portal.
 - Other portals: Issues → Issue sync → main's address → ask; main's admin approves after matching the pin (as HANDSHAKE.md §4.1). The sub sends and fetches every minute; main never has to reach it.
+
+## 13. Chat rooms with an owner / 주인이 있는 대화방
+
+An agent room (`chat`) is open to its owner only, other managers included. The rule is one file,
+`data/chat/projects/<room>/.owner`: the owner's username. An account made **after** that file's time is taken for a
+later one of the same name and refused. Archiving, restoring and moving the data folder in the portal keep file times.
+If the owner is shut out — the room was moved to a portal where the account is newer, or unpacked with old file times —
+no screen can undo it; on the server run `touch data/chat/projects/<room>/.owner`. Copy with times kept (`cp -p`, `rsync -a`).
+
+agent 방(`chat`)은 주인만 들어가고 다른 매니저도 막힙니다. 규칙은 `data/chat/projects/<방>/.owner` 파일 하나이고, 안에 주인의
+계정 이름이 있습니다. 이 파일의 시간보다 **나중에** 만든 계정은 이름만 같은 다른 계정으로 보고 거절합니다. 포털의 보관,
+되살리기, 데이터 폴더 옮기기는 파일 시간을 지킵니다. 방을 계정이 더 새것인 포털로 옮겼거나 파일 시간이 옛 값으로 풀려
+주인이 막히면 화면에서는 풀 수 없습니다. 서버에서 `touch data/chat/projects/<방>/.owner`를 하세요. 복사할 때는 시간을
+지키세요(`cp -p`, `rsync -a`).

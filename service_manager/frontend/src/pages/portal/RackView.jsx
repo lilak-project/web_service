@@ -184,7 +184,9 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     // An empty name is the template's.
     const name = mk.name.trim() || t.name
     try {
-      const project = name.replace(/\s+/g, '_')     // each service's project is named after the set
+      // Each service's project is named after the set; one there already is filled up under the name its own share.
+      const own = [...new Set(Object.values((sets || []).find((s) => s.name === name)?.members || {}).filter(Boolean))]
+      const project = own.length === 1 ? own[0] : name.replace(/\s+/g, '_')
       const r = await launcher.post('/share-sets/make', { name, project, services: t.services, hidden: t.services.filter((v) => hideSet.has(v)) })
       take(r.data)
       // Its projects are new: read those services' lists again, or the set shows none of them.

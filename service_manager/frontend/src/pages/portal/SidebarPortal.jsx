@@ -2121,7 +2121,7 @@ export default function SidebarPortal({
       onHideCard={mineOn ? (k, h) => personal.hideCard(k, h) : undefined}
       onDeleteGroup={(id) => { setSel(null); return mineOn ? personal.deleteGroup(id) : onDeleteGroup?.(id) }}
       // One's own layout cannot hide a linked group (personal.hideGroup keeps only its own groups).
-      onHideGroup={mineOn && g.share_set ? undefined : (id, h) => (mineOn ? personal.hideGroup(id, h)
+      onHideGroup={mineOn && (g.share_set || g.own_of) ? undefined : (id, h) => (mineOn ? personal.hideGroup(id, h)
         : launcher.put(`/admin/service-groups/${id}`, { hidden: h }).then(() => onRefresh?.()).catch((e) => notify(errText(e), 'bad')))} />
   )
   const managePanel = (() => {

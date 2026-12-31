@@ -64,6 +64,8 @@ def _room_admin(db: Session, user: models.User, room: str) -> bool:
     if room.startswith(SYSTEM_ROOM + ":"):
         return room == f"{SYSTEM_ROOM}:{user.id}"
     svc, _, proj = room.partition("/")
+    if not permissions.owner_allows(user, svc, proj):
+        return False
     return permissions.is_admin(user) or (bool(proj) and permissions.is_project_admin(db, user, svc, proj))
 
 

@@ -76,9 +76,10 @@ def list_projects(svc: str, user: models.User = Depends(require_portal_user),
     out = []
     for p in pr.list_projects(svc):
         proj = p["name"]
-        has_grant = svc_grant or proj in proj_grants
-        enter = admin or (has_grant and enter_ok)
-        can_req = (not admin) and (not has_grant)
+        mine = permissions.owner_allows(user, svc, proj)      # an owner's own room is shut to managers too
+        has_grant = mine and (svc_grant or proj in proj_grants)
+        enter = has_grant and enter_ok
+        can_req = mine and (not admin) and (not has_grant)
         out.append({
             **p,
             "resting": not p["running"] and f"{svc}/{proj}" in idle.resting,    # stopped for want of use (idle.py)
@@ -112,10 +113,20 @@ class NewProject(BaseModel):
 
 @router.post("/api/services/{svc}/projects", status_code=201)
 def create_project(svc: str, body: NewProject,
-                  _: models.User = Depends(require_portal_admin)):
-    _require_multi(svc)
+                  user: models.User = Depends(require_portal_admin), db: Session = Depends(get_db)):
+    caps = _require_multi(svc).get("capabilities") or {}
+    # A deleted room's messages stay: a new room of its name would show them to whoever may enter it.
+    if caps.get("owner_rooms") and db.query(models.ChatMessage).filter_by(room=f"{svc}/{body.name.strip()}").first():
+        raise HTTPException(409, f"Messages from an earlier '{body.name}' are still kept. Choose another name."
+                            if prefs.get(user).get("lang") == "en" else
+                            f"'{body.name}' 이름의 지난 대화가 남아 있습니다. 다른 이름을 쓰세요.")
     try:
         made = pr.create_project(svc, body.name.strip())
+        try:
+            from . import service_groups
+            service_groups.file_in_own_group(svc, made["name"], user.username)
+        except Exception as e:  # noqa: BLE001 — the project is made; only its place on the cover is not
+            print(f"[groups] {svc}/{made['name']}: {e}", flush=True)
         return {**made, "ports": ports.ask(_needs_port(svc), f"{svc}/{made['name']}")}
     except ValueError as e:
         raise HTTPException(400, str(e))

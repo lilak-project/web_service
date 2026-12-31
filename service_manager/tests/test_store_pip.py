@@ -104,4 +104,24 @@ for lock, want in ((True, "ci"), (False, "install")):
     assert store._build_frontend(job(), fe.parent, False)
     assert [a[1] for a in ran] == [want, "run"], ran
 
+# 5. rack services bring paperwork: where only it is missing, only it is installed; where all are, nothing
+# is touched (its manifest and its projects' records stay as they were).
+rack, kept_install, did = store._entry("rack"), store._install_one, []
+store._install_one = lambda j, e: did.append(e["name"])
+assert store._entry("paperwork")["part_of"] == "rack" and "paperwork" in [e["name"] for e in store._chain(rack)]
+for e in store._chain(rack):
+    for n, _ in store._members(e):
+        if n != "paperwork":
+            store.registry.write_manifest(n, {"kind": "rack"})
+store._run_install(job(), rack)
+assert did == ["paperwork"], did
+store.registry.write_manifest("paperwork", {"kind": "rack", "label": "edited"})
+rec = store.registry.service_dir("paperwork") / "projects" / "paperwork" / "data" / "reports" / "1.json"
+rec.parent.mkdir(parents=True)
+rec.write_text('{"id": "1"}')
+store._run_install(job(), rack)
+assert did == ["paperwork"] and rec.read_text() == '{"id": "1"}', did
+assert store.registry.read_manifest("paperwork")["label"] == "edited"
+store._install_one = kept_install
+
 print(f"store pip ok ({checked} DAQ services install ../lilak_daq; npm ci/install before every build)")

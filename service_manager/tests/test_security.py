@@ -716,7 +716,7 @@ class StoreChain(unittest.TestCase):
     def test_rack_services_bring_log_and_pipeline(self):
         from app.routers import store
         rack = store._entry("rack")
-        self.assertEqual([e["name"] for e in store._chain(rack)], ["rack", "log", "pipeline"])
+        self.assertEqual([e["name"] for e in store._chain(rack)], ["rack", "log", "pipeline", "paperwork"])
         for part in ("log", "pipeline"):
             self.assertEqual(store._entry(part)["part_of"], "rack")
 

@@ -9,7 +9,7 @@ login and can still SEE its projects, but can't enter them until it re-verifies.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -161,7 +161,32 @@ def has_any_grant(db: Session, user_id: int, svc: str) -> bool:
     ).first() is not None
 
 
+def owner_allows(user: models.User, svc: str, proj: str) -> bool:
+    """A project whose folder holds `.owner` (a username, written by the service: chat's agent rooms)
+    is that account's alone, managers included. No such file: no such rule. One that cannot be read
+    shuts the project rather than opening it, and so does a folder that is gone (archived, deleted, its
+    drive away) where the service has such rooms (`capabilities.owner_rooms`): their messages stay in the portal.
+    By username, which no screen changes; an account made after the file was written is a later one that
+    took a deleted owner's name, and does not get in.
+    # ponytail: by the file's time, so a copy that does not keep times (cp without -p) loses that last check."""
+    if not proj:
+        return True
+    from . import project_runtime, registry
+    folder = project_runtime.projects_root(svc) / proj
+    try:
+        f = folder / ".owner"
+        return f.read_text("utf-8").strip() == user.username \
+            and user.created_at is not None \
+            and user.created_at <= datetime.fromtimestamp(f.stat().st_mtime, timezone.utc).replace(tzinfo=None)   # the DB's: UTC, unmarked
+    except (FileNotFoundError, NotADirectoryError):
+        return folder.is_dir() or not (registry.read_manifest(svc).get("capabilities") or {}).get("owner_rooms")
+    except (OSError, ValueError):
+        return False
+
+
 def can_enter_project(db: Session, user: models.User, svc: str, proj: str) -> bool:
+    if not owner_allows(user, svc, proj):
+        return False
     if is_admin(user) or is_project_admin(db, user, svc, proj):
         return True
     if not verification_current(user):

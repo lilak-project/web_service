@@ -1485,6 +1485,34 @@ class Gates(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual([s["name"] for s in registry.share_sets()[0]], ["fresh"])
 
+    def test_the_jobboard_template_brings_runboard(self):
+        """A group made from it gets a runboard project; an older group without one is filled up with only that,
+        and a token of the group reaches it with no change."""
+        from app import mcp_tokens, registry
+        from app.routers.project_mgmt import SET_TEMPLATES
+        t = next(t for t in SET_TEMPLATES if t["name"] == "jobboard")
+        keep = registry._share_file().read_text() if registry._share_file().exists() else None
+        for svc in t["services"]:
+            d = registry.service_dir(svc)
+            (d / "projects").mkdir(parents=True, exist_ok=True)
+            if not (d / "service.json").exists():
+                (d / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True, "tags": True}}))
+        admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"}).json()["access_token"]
+        make = lambda name, services: c.post("/api/share-sets/make", headers={"Authorization": f"Bearer {admin}"},
+                                             json={"name": name, "project": name, "services": services, "hidden": t["hidden"]}).json()
+        try:
+            self.assertIn("runboard/newrun", make("newrun", t["services"])["made"])
+            make("oldrun", [s for s in t["services"] if s != "runboard"])
+            sid = next(s["id"] for s in registry.share_sets()[0] if s["name"] == "oldrun")
+            self.assertFalse(mcp_tokens.allowed(f"set:{sid}", "runboard", "oldrun"))
+            self.assertEqual(make("oldrun", t["services"])["made"], ["runboard/oldrun"])
+            self.assertTrue(mcp_tokens.allowed(f"set:{sid}", "runboard", "oldrun"))
+            from app.routers import service_groups
+            g = next(g for g in service_groups._read()["groups"] if g.get("share_set_id") == sid)
+            self.assertIn("runboard/oldrun", g["members"])
+        finally:
+            registry._share_file().unlink() if keep is None else registry._share_file().write_text(keep)
+
     def test_a_set_saved_as_a_template_makes_the_next_set(self):
         """A manager saves a set's shape (services, what it hides) as a template; Make from it gives a new
         set of new, empty projects named after it. Built-in names and other accounts are refused."""
