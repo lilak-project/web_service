@@ -285,10 +285,12 @@ def build(links: list[dict], groups: list[dict], heard: dict, *, name=_short, is
 
 
 def _urls() -> dict[str, str]:
-    """peer id → where that portal opens, as it said when it asked to be linked (a localhost is its own, not ours)."""
-    rows = [(s.get("name"), s.get("url")) for s in _subs()]
+    """peer id → where that portal opens, as it said when it asked to be linked (a localhost is its own, not ours).
+    Anyone can send a request, with any name on it: only one an admin approved gives an address, and never over a sub's."""
+    rows = []
     for svc in registry.list_service_names():
-        rows += [(r.get("from_name"), r.get("from_url")) for r in sync.read_list(svc, "sync-requests.json") if r.get("status") != "rejected"]
+        rows += [(r.get("from_name"), r.get("from_url")) for r in sync.read_list(svc, "sync-requests.json") if r.get("status") in ("approved", "delivered")]
+    rows += [(s.get("name"), s.get("url")) for s in _subs()]
     return {n: u.rstrip("/") for n, u in rows if n and (u or "").startswith(("http://", "https://")) and _outside(u)}
 
 
@@ -330,7 +332,8 @@ def _view() -> dict:
     me, links = gitinfo.portal_name(), my_links()
     issue = {issues._host(main["url"]): "out"} if main else {}
     issue |= {s["name"]: "in" for s in _subs() if s.get("name")}
-    urls = _urls() | {x["peer"]: x["url"].rstrip("/") for x in links if x["url"] and _outside(x["url"])} | ({issues._host(main["url"]): main["url"].rstrip("/")} if main else {})
+    own = {x["peer"]: x["url"].rstrip("/") for x in links if x["url"] and _outside(x["url"])} | ({issues._host(main["url"]): main["url"].rstrip("/")} if main else {})
+    urls = _urls() | own                              # an address set here goes before one another server gave
     label, auto, tunnel = _namer(names, heard, list(dict.fromkeys([x["peer"] for x in links] + list(issue))), me, {p: issues._host(u) for p, u in urls.items()})
     groups = _groups()
     servers = build(links, groups, heard, name=label, issue=issue, google=_google())
@@ -339,9 +342,9 @@ def _view() -> dict:
         s["tell_id"] = known[0] if known else ""
         s["tell"] = any(tell.get(p) for p in known)
         s["ask"] = next((_state[p] for p in s["ids"] if _state.get(p)), "") if any(issue.get(p) == "out" for p in s["ids"]) else "waits" if known else "mute"
-        # Its card opens it: at a public address as it is, else through this Mac's ssh tunnel, else at the address it gave.
-        s["url"] = next((urls[p] for p in s["ids"] if p in urls), "")
-        s["tunnel"] = "" if s["url"].startswith("https://") else next((t for p in s["ids"] if (t := tunnel(p))), "")
+        # Its card opens it: at the public address set here, else through this Mac's ssh tunnel, else at the address it gave.
+        s["url"] = next((u[p] for u in (own, urls) for p in s["ids"] if p in u), "")
+        s["tunnel"] = "" if any(own.get(p, "").startswith("https://") for p in s["ids"]) else next((t for p in s["ids"] if (t := tunnel(p))), "")
         ways = {issue[p] for p in known}
         s["role"] = "main" if "out" in ways or any(r["link"] and r["link"]["dir"] == "in" for b in s["blocks"] for r in b["rows"]) else "sub" if known else ""
     from .system import _tunnels

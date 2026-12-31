@@ -150,6 +150,26 @@ class Exchange(unittest.TestCase):
             self.c.put("/api/admin/sync-map/name", json={"ids": ["CENS-ALPHA-05"], "name": "beam"})
             self.assertEqual(cards(see()), (["atomx", "beam", "kiki"], ["alpha00"]))                 # by hand first, and no second card
 
+    def test_a_request_moves_no_card(self):
+        """Anyone can send a link request: its address is no card's until approved, and then not over one known already."""
+        from unittest import mock
+        from app.routers import system
+        ssh = [{"name": "atomx-portal", "hostname": "10.0.0.2", "forwards": [{"port": 1, "to": "127.0.0.1:8025"}]}]
+        ask = lambda name, st: {"from_name": name, "from_url": "https://evil.example", "project": "p", "status": st, "at": 0}
+        put("note/sync.json", {"role": "sub", "main_url": f"https://{MAIN}", "token": "t"})
+        self.addCleanup(lambda: [(TMP / "note" / f).unlink() for f in ("sync.json", "sync-requests.json")])
+        names = (MAIN, "portal.big.evil", "ATOM-1", "kiki.local", "atomx", "new")      # portal.big.evil: cut short, it is on big's card
+
+        def see(st):
+            put("note/sync-requests.json", [ask(n, st) for n in names])
+            with mock.patch.object(system, "_ssh_hosts", lambda: ssh):
+                return {s["name"]: (s["url"], s["tunnel"]) for s in self.c.get("/api/admin/sync-map").json()["servers"]}
+        got = see("pending")
+        self.assertNotIn("https://evil.example", [u for u, _ in got.values()])
+        self.assertEqual((got["big"], got["new"], got["atomx"][1]), ((f"https://{MAIN}", ""), ("", ""), "atomx-portal"))      # drawn as waiting, opening nothing
+        got = see("delivered")
+        self.assertEqual((got["big"], got["ATOM-1"][0], got["atomx"][1]), ((f"https://{MAIN}", ""), "http://x", "atomx-portal"))
+
     def test_a_huge_message_is_refused(self):
         r = self.say("kikitoken", {"links": [], "map": {"groups": [{"name": "x" * 100, "members": ["y" * 100] * 400}] * 400}})
         self.assertEqual(r.status_code, 413)
