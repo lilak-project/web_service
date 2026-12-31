@@ -104,7 +104,7 @@
    inside it, which is the whole hierarchy: two weights, no shadow. */
 .set-panel {
   background: var(--dock-surface);
-  border: 1px solid var(--dock-border-strong);
+  border: 1px solid var(--edge-strong, var(--dock-border-strong));
   border-radius: var(--rack-radius, 0);
   overflow: hidden;
   margin-bottom: 8px;

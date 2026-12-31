@@ -1,7 +1,7 @@
 // The server map's rules and words (ServerMap.jsx).   node service_manager/tests/test_server_map.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { isOpen, lineOf, whenShort } from '../frontend/src/pages/portal/mapRules.js'
+import { isOpen, lineOf, tunnelUrl, whenShort } from '../frontend/src/pages/portal/mapRules.js'
 
 const b = { id: 'g', whole: true, state: 'ok' }
 assert.equal(isOpen(b), false)                                   // linked whole and well: one line
@@ -14,6 +14,8 @@ assert.equal(whenShort(new Date(2026, 11, 23, 0, 5).toISOString(), 'y', now), '0
 assert.equal(whenShort(new Date(2026, 11, 22, 23, 50).toISOString(), 'y', now), 'y')
 assert.equal(whenShort(new Date(2026, 10, 2).toISOString(), 'y', now), '11-02')
 assert.equal(whenShort(null, 'y', now), '')
+
+assert.equal(tunnelUrl({ name: 'stark-portal', port: 18026 }), 'http://stark.localhost:18026')   // not plain localhost: its cookies are shared by every port
 
 const read = (p) => readFileSync(new URL(`../frontend/src/${p}`, import.meta.url), 'utf8')
 const used = new Set([...(read('pages/portal/ServerMap.jsx') + read('pages/portal/McpMap.jsx')).matchAll(/'(p_[sm]m_\w+)'/g)].map((m) => m[1]))

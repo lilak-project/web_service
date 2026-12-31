@@ -46,7 +46,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import func
 
-from .. import autotasks, config, models, registry, security, sync
+from .. import autotasks, config, gitinfo, models, registry, security, sync
 from ..db import SessionLocal
 from ..deps import require_portal_admin
 from . import reports as rp
@@ -114,6 +114,30 @@ def server_name() -> str:
     return _host(config.BASE_URL) if "localhost" not in config.BASE_URL else socket.gethostname()
 
 
+def shown(origin: str) -> str:
+    """What a sub's portal calls itself now, for the name it was linked under. That one never changes: its issues
+    and comments are found by it (`origin`)."""
+    if origin in ("", "github"):
+        return origin
+    return next((s["shown"] for s in _read().get("subs") or [] if s.get("name") == origin and s.get("shown")), origin)
+
+
+def _call(sub: str, name: str) -> None:
+    """A sub said its name with its sweep: kept beside the one it was linked under, unless another holds it."""
+    name = name.strip()
+    if not name or len(name) > 80 or not name.isprintable() or name == shown(sub):
+        return
+
+    def put(d):
+        others = {x for s in d.get("subs") or [] if s.get("name") != sub for x in (s.get("name"), s.get("shown"))}
+        if name in others | {"github", server_name(), gitinfo.portal_name()}:
+            return
+        for s in d.get("subs") or []:
+            if s.get("name") == sub:
+                s["shown"] = name
+    _edit(put)
+
+
 def link_of(r: models.Report) -> Optional[dict]:
     """Where an issue lives upstream, for the screen."""
     m = mode()
@@ -177,7 +201,7 @@ class _GitHub:
 
     def _issue(self, db, r) -> dict:
         return {"title": r.subject or (r.body or "")[:60] or f"#{r.id}",
-                "body": _post_text(_who(db, r), r.origin or server_name(), r.body or "—", "" if r.origin else _files(r)),
+                "body": _post_text(_who(db, r), shown(r.origin) or server_name(), r.body or "—", "" if r.origin else _files(r)),
                 "labels": rp.labels_of(r)}
 
     def open(self, db, r) -> tuple:
@@ -191,7 +215,7 @@ class _GitHub:
         self._send("PATCH", f"/issues/{r.ext_id}", body)
 
     def _comment_text(self, c) -> str:
-        return _post_text(c.author, c.origin if c.origin not in ("", "github") else server_name(), c.body)
+        return _post_text(c.author, shown(c.origin) if c.origin not in ("", "github") else server_name(), c.body)
 
     def comment(self, db, r, c):
         return self._send("POST", f"/issues/{r.ext_id}/comments", {"body": self._comment_text(c)})["id"]
@@ -242,7 +266,7 @@ class _Main:
         self._send("DELETE", f"/reports/{r.ext_id}/comments/{c.ext_id}")
 
     def updates(self, since: str) -> dict:
-        return self._send("GET", "/updates", params={"since": since})
+        return self._send("GET", "/updates", params={"since": since, "name": gitinfo.portal_name()})      # an older main leaves the name unread
 
 
 def _push(db, up, goes: dict, after_id: int = 0) -> None:
@@ -490,6 +514,7 @@ def _their_comment(db, sub: str, rid: int, cid: int) -> tuple:
 
 
 def _actor(sub: str, who: str) -> str:
+    sub = shown(sub)
     return f"{who[:60]} ({sub})" if who else sub
 
 
@@ -576,12 +601,13 @@ def relay_delete_comment(rid: int, cid: int, authorization: Optional[str] = Head
 
 
 @router.get("/api/issues/relay/updates")
-def relay_updates(since: str = "", authorization: Optional[str] = Header(default=None)):
+def relay_updates(since: str = "", name: str = "", authorization: Optional[str] = Header(default=None)):
     """What the sub takes back: the whole state of its issues and of the external ones (opened on GitHub, so
     every portal sees them; `external` tells the sub to make one it does not have), and the comments on them
     changed since `since` (deletions included; its own come back too, matched there by id, so a deletion on
-    GitHub reaches it)."""
+    GitHub reaches it). `name`: what the sub calls itself now (an older one says none)."""
     sub = _sub(authorization)
+    _call(sub, name)
     try:
         t = datetime.fromisoformat(since) if since else None
     except ValueError:
@@ -596,7 +622,7 @@ def relay_updates(since: str = "", authorization: Optional[str] = Header(default
                             | ({"external": True, "kind": r.kind, "author": r.author} if r.origin == "github" else {})
                             for r in rows],
                 "comments": [{"id": c.id, "report_id": c.report_id, "author": c.author, "body": c.body,
-                              "origin": c.origin or server_name(), "deleted": bool(c.deleted)} for c in cs],
+                              "origin": shown(c.origin) or server_name(), "deleted": bool(c.deleted)} for c in cs],
                 "cursor": max([c.updated_at for c in cs if c.updated_at], default=t).isoformat() if (cs or t) else ""}
 
 
@@ -692,7 +718,7 @@ def admin_state(_: models.User = Depends(require_portal_admin)):
             "pending": {k: (d.get("pending") or {}).get(k) for k in ("url", "pin", "status", "held", "comments")} if d.get("pending") else None,
             "requests": [{k: r.get(k) for k in ("id", "at", "from_url", "from_name", "by")} | {"pin": sync.pin(r["claim"])}
                          for r in d.get("requests") or [] if r.get("status") == "pending"],
-            "subs": [{k: s.get(k) for k in ("name", "url", "at")} for s in d.get("subs") or []],
+            "subs": [{k: s.get(k) for k in ("name", "shown", "url", "at")} for s in d.get("subs") or []],
             "older": _older_count()}
 
 
@@ -788,7 +814,7 @@ def admin_link(b: LinkRequest, user: models.User = Depends(require_portal_admin)
         raise HTTPException(400, "main 주소는 http(s):// 로 시작해야 합니다.")
     try:
         r = httpx.post(f"{url}/api/issues/link/requests", headers=UA, timeout=10,
-                       json={"from_url": config.BASE_URL, "from_name": socket.gethostname(), "by": user.username})
+                       json={"from_url": config.BASE_URL, "from_name": gitinfo.portal_name(), "by": user.username})
         r.raise_for_status()
         got = r.json()
     except Exception as e:                         # noqa: BLE001

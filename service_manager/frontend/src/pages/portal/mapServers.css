@@ -1,19 +1,52 @@
 /* The server map (ServerMap.jsx). A pair sits on one row, so a line is a rule across the middle cell: nothing is measured. */
 .sm { container-type: inline-size; font-size: var(--fs-body); }
 .sm-map, .sm-pair { --sm-mid: 118px; padding: 12px; display: grid; gap: 10px; }
+.sm-pair { padding: 10px 0 4px; }
 .sm-maprow { display: grid; grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
 .sm-maprow.two { grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr); }
-/* one card here, several there: it is as tall as their rows (--n) */
-.sm-multi { row-gap: 10px; }
-.sm-multi > .sm-srv:first-child { grid-row: 1 / span var(--n); align-self: stretch; }
+/* one card here, several there: it is as tall as their rows, down to the open one (--end). --r: a server's row, and the one under it */
+.sm-multi > .sm-srv:first-child { grid-area: 1 / 1 / var(--end) / 2; align-self: stretch; }
+.sm-multi > :is(.sm-line, .sm-srv:not(:first-child), .sm-under) { grid-row: var(--r); }
+.sm-multi > .sm-line { grid-column: 2; }
+.sm-multi > .sm-line ~ .sm-srv { grid-column: 3; }
+.sm-multi > .sm-srv.sm-rest { grid-column: 1; align-self: stretch; }
+.sm-multi > .sm-under { grid-column: 1 / -1; min-width: 0; }
+.sm-multi > .sm-under ~ :is(.sm-line, .sm-srv) { margin-top: 10px; }
+/* what an open line is made of: a trunk from its label down the middle. A line joins boxes and stays out of them: the trunk lies
+   behind the group boxes, so it shows between them only, and inside one the lines are those from a project's box to its pair's. */
+.sm-multi > .sm-line.on, .sm-leaf { position: relative; isolation: isolate; }
+.set-panel.sm .sm-multi > .sm-line.on { align-self: stretch; height: auto; }
+.sm-multi > .sm-line.on::after, .sm-leaf::before { content: ''; position: absolute; z-index: -1; left: calc(50% - 1px); width: 2px; background: var(--dock-text-muted); }
+.sm-multi > .sm-line.on::after { top: 50%; bottom: 0; }
+.sm-leaf::before { top: -10px; bottom: 0; }
+.set-panel.sm .sm-row.head > .sm-line { background: none; }
+.sm-count b { padding: 3px 7px; background: var(--dock-surface); border: 1px solid var(--dock-text-muted); font-weight: 600; font-size: var(--fs-small); }
 .sm-multi > .sm-again { display: none; }
 .sm-again { text-align: right; padding-right: 8px; color: var(--dock-text-secondary); }
 .sm-none { grid-column: 2 / -1; padding-left: 12px; color: var(--dock-text-secondary); }
-.sm-far { display: grid; gap: 8px; }
-.sm-far > div { display: grid; grid-template-columns: var(--sm-mid) minmax(0, 1fr); align-items: center; }
 .sm-loose { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
-.sm-srv { min-width: 0; padding: 9px 12px; background: var(--dock-surface); border: 1px solid var(--dock-border-default); border-left: 5px solid var(--dock-info-text); }
-.sm-srv.off { border-style: dashed; border-left: 5px solid var(--dock-border-default); }
+.sm-srv { min-width: 0; padding: 9px 12px; background: var(--dock-surface); border: 1px solid var(--edge, var(--dock-border-default)); border-left: 5px solid var(--dock-info-text); }
+.sm-srv.off { border: 1px dashed var(--dock-border-default); border-left: 5px solid var(--dock-border-default); }
+/* only an ssh tunnel leads there */
+.sm-srv.tun { background: var(--dock-surface-2); border-left-color: var(--dock-text-muted); }
+.sm-srv.tun.up { border-left-color: var(--dock-success-text); }
+.sm-srv.tun.up .sm-tun { color: var(--dock-success-text); }
+/* a card that goes to its server: the name is the button, and its reach is the whole card */
+.sm-srv.go { position: relative; }
+.sm-srv.go:hover { border-color: var(--dock-info-text); }
+.set-panel.sm .sm-go { min-width: 0; height: auto; padding: 0; border: 0; background: none; display: flex; text-align: left; }
+.set-panel.sm .sm-go::after { content: ''; position: absolute; inset: 0; }
+.set-panel.sm .sm-go:focus-visible { outline: none; }
+.set-panel.sm .sm-go:focus-visible::after { outline: 2px solid var(--dock-info-text); outline-offset: 1px; }
+/* its tunnel is off: pressed, the card is the button that turns it on. What the card holds stays below, unseen, so its size does too */
+.sm-srv.armed > :not(.sm-on) { visibility: hidden; }
+.set-panel.sm .sm-on { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; display: grid; place-items: center; background: var(--dock-info-bg); color: var(--dock-info-text); font-weight: 600; animation: sm-on .18s ease-out; }
+.set-panel.sm .sm-on:hover { box-shadow: inset 0 0 0 1px var(--dock-info-text); }
+.set-panel.sm .sm-on:focus-visible { outline: 2px solid var(--dock-info-text); outline-offset: 1px; }
+.set-panel.sm .sm-on[aria-disabled="true"] { cursor: progress; }
+@keyframes sm-on { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .set-panel.sm .sm-on { animation: none; } }
+.sm-srv.go .sm-pen { position: relative; z-index: 1; }
 .sm-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sm-srv b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-plate, 15px); font-weight: 600; }
 .sm-note { margin-top: 2px; font-size: var(--fs-small); color: var(--dock-text-secondary); overflow-wrap: anywhere; }
@@ -27,20 +60,23 @@
 .set-panel.sm .sm-line.wait { --c: var(--dock-warning-text); background-image: repeating-linear-gradient(90deg, var(--c) 0 7px, transparent 7px 12px); }
 .set-panel.sm .sm-line b { padding: 3px 7px; background: var(--dock-surface); border: 1px solid var(--c); color: var(--c); font-weight: 600; font-size: var(--fs-small); white-space: nowrap; }
 .set-panel.sm .sm-line.on b { background: var(--dock-info-bg); }
-.set-panel.sm .sm-line:not(.still):hover b { background: var(--dock-surface-2); }
-.set-panel.sm .sm-line.still { cursor: default; }
+.set-panel.sm .sm-line:hover b { background: var(--dock-surface-2); }
 /* two servers side by side */
 .sm-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr); align-items: center; }
 .sm-row.top { align-items: start; }
-.sm-block { background: var(--dock-surface-2); border: 1px solid var(--dock-border-default); padding: 6px; display: grid; gap: 4px; }
+.sm-block { background: var(--dock-surface-2); border: 1px solid var(--edge, var(--dock-border-default)); padding: 6px; }
+.sm-rows { display: grid; gap: 4px; padding-top: 4px; }   /* the space above slides with them */
+.sm-row.sm-rows { column-gap: 0; }
 .set-panel.sm .sm-gh { display: flex; align-items: center; justify-content: flex-start; gap: 7px; min-width: 0; width: 100%; height: 34px; padding: 0 6px; border: 0; background: none; text-align: left; }
 .sm-gh b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-gh[aria-expanded="true"] > :is(.sm-strip, .sm-tags) { opacity: 0; visibility: hidden; }
+.sm-pair button[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .sm-gh b.dim { font-weight: 400; color: var(--dock-text-secondary); }
 .sm-strip { display: flex; gap: 2px; margin-left: auto; overflow: hidden; min-width: 0; flex-shrink: 9999; }
 .sm-strip + .sm-tags { margin-left: 0; }
-.set-panel.sm .sm-count { height: 28px; padding: 0; border: 0; background: none; text-align: center; justify-content: center; color: var(--dock-text-secondary); }
-.sm-card, .set-panel.sm .sm-card { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; width: 100%; height: 36px; padding: 0 9px; box-sizing: border-box; background: var(--dock-surface); border: 1px solid var(--dock-border-default); text-align: left; }
-.sm-card.off, .set-panel.sm .sm-card.off { background: none; border-style: dashed; color: var(--dock-text-secondary); }
+.set-panel.sm .sm-count { height: 34px; padding: 0; border: 0; background: none; text-align: center; justify-content: center; color: var(--dock-text-secondary); }
+.sm-card, .set-panel.sm .sm-card { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; width: 100%; height: 36px; padding: 0 9px; box-sizing: border-box; background: var(--dock-surface); border: 1px solid var(--edge, var(--dock-border-default)); text-align: left; }
+.sm-card.off, .set-panel.sm .sm-card.off { background: none; border: 1px dashed var(--dock-border-default); color: var(--dock-text-secondary); }
 .sm-svc { white-space: nowrap; }
 .sm-proj { font-family: var(--font-mono); color: var(--dock-text-secondary); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sm-tags { margin-left: auto; display: flex; gap: 5px; flex: none; font-size: var(--fs-small); }
@@ -53,11 +89,14 @@
 .sm-setbody { padding: 10px 12px; }
 /* A map's own header: in a narrow pane the hint takes more lines and the strip grows with it. */
 .sm > .set-bar { height: auto; min-height: var(--rack-row); padding-block: 3px; }
-.sm > .set-bar > button { flex: none; }
+.sm > .set-bar > :is(b, button) { flex: none; }
+/* Cut at the box, not at its row: half way the row is only half of the half-open box, and the rest of it stood empty. */
+.sm-reveal { overflow: hidden; }
+.sm-reveal > div { overflow: visible; }
 /* Slower than a settings fold (.2s), the taller the more (user, 2026-12-23). Shutting must end before Reveal.jsx takes it away. */
 @media not (prefers-reduced-motion: reduce) {
-  .sm > .sm-reveal { transition: grid-template-rows .45s cubic-bezier(.4, 0, .2, 1); }
-  .sm-pair .sm-reveal { transition-duration: .3s; }
+  .sm-under .sm-reveal { transition: grid-template-rows .45s cubic-bezier(.4, 0, .2, 1); }
+  .sm-gh > :is(.sm-strip, .sm-tags), .sm-pair button[aria-expanded] > svg { transition: opacity .45s cubic-bezier(.4, 0, .2, 1), visibility .45s, transform .45s cubic-bezier(.4, 0, .2, 1); }
 }
 .sm-acts, .sm-tell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sm-tell { font-size: var(--fs-small); color: var(--dock-text-secondary); border-top: 1px solid var(--dock-border-subtle); padding-top: 10px; }
@@ -81,18 +120,24 @@
 /* Narrow by its own width: beside the sidebar it is small in a wide window. */
 @container (max-width: 560px) {
   .sm-pair, .sm-map { --sm-mid: 58px; padding: 8px; }
+  .sm-pair { padding: 10px 0 4px; }
   .sm-auto { --sm-mid: 100%; }
   .sm-svc, .sm-when, .sm-strip { display: none; }
   .sm-auto .sm-svc { display: inline; }
   .sm-loose .sm-svc { display: inline; }   /* a list, not a pair: there is room, and the name is the point */
   .sm-card, .set-panel.sm .sm-card { padding: 0 5px; gap: 5px; }
   .set-panel.sm .sm-line b { padding: 3px 4px; }
-  .sm-card .sm-more { padding: 1px 4px; }
-  .sm-maprow, .sm-maprow.two, .sm-far > div { grid-template-columns: minmax(0, 1fr); }
+  .sm-card .sm-more { padding: 1px 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sm-card .sm-tags:has(.sm-more) { flex: 0 1 auto; min-width: 0; }
+  .sm-card > span { white-space: nowrap; }
+  .sm-maprow, .sm-maprow.two { grid-template-columns: minmax(0, 1fr); }
   .sm-again { text-align: left; }
-  .sm-multi { row-gap: 0; }
-  .sm-multi > .sm-srv:first-child { grid-row: auto; }
+  .sm-multi > :is(.sm-line, .sm-srv, .sm-under), .sm-multi > .sm-srv:first-child { grid-row: auto !important; grid-column: auto !important; margin-top: 0 !important; }
+  .sm-multi > .sm-srv.sm-rest, .sm-multi > .sm-line.on::after { display: none; }
   .sm-multi > .sm-again { display: block; margin-top: 10px; }
-  .sm-maprow > .sm-line, .sm-far .sm-line { height: 58px; background-size: 2px 100% !important; }
-  .sm-maprow > .sm-line.thick { background-size: 5px 100% !important; }
+  .sm-maprow > .sm-line, .set-panel.sm .sm-multi > .sm-line.on { height: 58px; }
+  .sm-maprow > .sm-line { background-size: 2px 100% !important; }
+  .sm-maprow > .sm-line.thick, .set-panel.sm .sm-multi > .sm-line.on { background-size: 5px 100% !important; }
 }
+/* gone to from the server map: clear of the floating Back button */
+.issue-sync { scroll-margin-top: 52px; }

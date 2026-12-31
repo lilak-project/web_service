@@ -71,6 +71,15 @@ def hostname() -> str:
         return "?"
 
 
+def portal_name() -> str:
+    """What this portal calls itself to another one: the domain it is served at, else its server name
+    (an address says nothing, and the machine's own name may be no one's name for it: CENS-ALPHA-05 is stark)."""
+    from urllib.parse import urlsplit
+    from . import config
+    host = urlsplit(config.BASE_URL).hostname or ""
+    return host if "." in host and not host.replace(".", "").isdigit() else hostname()
+
+
 def portal_version() -> str | None:
     """Short SHA of the portal's own repo (the stack root)."""
     live = _git(config.ROOT, "rev-parse", "--short", "HEAD")

@@ -294,6 +294,39 @@ class Issues(unittest.TestCase):
         c.delete("/api/admin/issues/subs/sub1", headers=self.h)
         self.assertEqual(c.get("/api/issues/relay/updates", headers=sub).status_code, 401)
 
+    def test_a_renamed_sub_keeps_its_issues(self):
+        """Linked as CENS-ALPHA-00, calls itself atomx now: every screen says atomx, and what it sent stays its own."""
+        def join(name):
+            ask = c.post("/api/issues/link/requests", json={"from_url": f"https://{name}.lab", "from_name": name}).json()
+            c.post(f"/api/admin/issues/requests/{ask['id']}", headers=self.h, json={"action": "approve"})
+            return {"Authorization": "Bearer " + c.get(f"/api/issues/link/requests/{ask['id']}?claim={ask['claim']}").json()["token"]}
+        sub, other = join("CENS-ALPHA-00"), join("stark")
+        ask = lambda who, **q: c.get("/api/issues/relay/updates", headers=who, params=q)
+        listed = lambda: {s["name"]: s["shown"] for s in c.get("/api/admin/issues", headers=self.h).json()["subs"]}
+        body = {"id": 5, "kind": "bug", "subject": "s", "body": "b", "author": "kim"}
+        rid = c.post("/api/issues/relay/reports", headers=sub, json=body).json()["id"]
+        cid = c.post(f"/api/issues/relay/reports/{rid}/comments", headers=sub, json={"id": 1, "author": "kim", "body": "x"}).json()["id"]
+        self.assertEqual(ask(sub).status_code, 200)                                 # an older sub says no name
+        self.assertEqual(listed(), {"CENS-ALPHA-00": None, "stark": None})
+        for taken in ("stark", "github", " ", "a\nb", "x" * 81):
+            ask(sub, name=taken)
+        self.assertIsNone(listed()["CENS-ALPHA-00"])
+        u = ask(sub, name="atomx").json()
+        self.assertEqual((listed()["CENS-ALPHA-00"], [x["id"] for x in u["reports"] if x["id"] == rid], u["comments"][0]["origin"]), ("atomx", [rid], "atomx"))
+        ask(other, name="atomx")                                                    # the name is held
+        self.assertIsNone(listed()["stark"])
+        self.assertEqual(c.post("/api/issues/relay/reports", headers=sub, json=body).json()["id"], rid)      # still found, not made again
+        self.assertEqual(c.put(f"/api/issues/relay/reports/{rid}/comments/{cid}", headers=sub, json={"id": 1, "body": "y"}).status_code, 200)
+        c.put(f"/api/issues/relay/reports/{rid}", headers=sub, json={"status": "resolved", "by": "kim"})
+        r = self.get(rid)
+        self.assertEqual((r["origin"], r["comments"][0]["origin"], r["closed_by"]), ("atomx", "atomx", "kim (atomx)"))
+        self.assertEqual(c.get("/api/issues/relay/updates", headers=other).json()["reports"], [])            # and not another's
+        with SessionLocal() as db:
+            self.assertEqual(db.get(models.Report, rid).origin, "CENS-ALPHA-00")
+        c.delete(f"/api/admin/reports/{rid}", headers=self.h)
+        for n in ("CENS-ALPHA-00", "stark"):
+            c.delete(f"/api/admin/issues/subs/{n}", headers=self.h)
+
     def test_sub_takes_mains_side(self):
         with SessionLocal() as db:
             r = models.Report(user_id=1, kind="bug", subject="x", ext_id="42", labels_json='["bug"]')

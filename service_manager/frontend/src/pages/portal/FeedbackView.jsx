@@ -362,19 +362,27 @@ export default function FeedbackView({ isManager, folded = false, me = '' }) {
 
 /** Admin: where issues go — GitHub (this is the main portal: token in the server's env) or a main portal
  *  (paired by address + pin, as in HANDSHAKE.md) — and which kinds go. */
-export function IssueSync({ L, folded }) {
+export function IssueSync({ L, folded, show }) {
   const [st, setSt] = useState(null)
   const [url, setUrl] = useState('')
   const [older, setOlder] = useState(false)
   const [sure, setSure] = useState(false)   // two-step: the first click asks
   const load = () => launcher.get('/admin/issues').then((r) => setSt(r.data)).catch(() => {})
   useEffect(() => { load() }, [])
+  // Come here for it: in view once it is drawn, and again when the lists above it have come in.
+  const drawn = !!st
+  useEffect(() => {
+    if (!show || !drawn) return undefined
+    const see = () => document.querySelector('.issue-sync')?.scrollIntoView({ block: 'start' })
+    see(); const t = setTimeout(see, 400)
+    return () => clearTimeout(t)
+  }, [show, drawn])
   async function run(p, ok) { try { await p; if (ok) notify(ok, 'ok'); await load() } catch (e) { notify(e?.response?.data?.detail || 'failed', 'bad') } }
   if (!st) return null
   const KL = { bug: L('버그', 'Bug'), recommendation: L('제안', 'Recommendation'), inquiry: L('문의', 'Inquiry'), local: L('이 서버만', 'Local only') }
   const where = st.mode === 'github' ? `GitHub ${st.repo}` : st.mode === 'sub' ? `main ${st.main.url}` : L('꺼짐', 'off')
   return (
-    <Panel bare fold open={!folded} title={L('이슈 동기화', 'Issue sync')} hint={where}>
+    <Panel bare fold open={!folded} className="issue-sync" title={L('이슈 동기화', 'Issue sync')} hint={where}>
       <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center' }}>
           <span>{L('올리는 종류', 'Kinds sent')}:</span>
@@ -411,7 +419,7 @@ export function IssueSync({ L, folded }) {
           </div>))}
         {st.subs.map((s) => (
           <div key={s.name} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {L('이슈를 보내는 포털', 'Sends issues here')}: <b>{s.name}</b> {s.url}
+            {L('이슈를 보내는 포털', 'Sends issues here')}: <b title={s.shown ? s.name : undefined}>{s.shown || s.name}</b> {s.url}
             <Button variant="dangerSoft" onClick={() => run(launcher.delete(`/admin/issues/subs/${encodeURIComponent(s.name)}`), L('끊었습니다', 'Removed'))}>{L('끊기', 'Remove')}</Button>
           </div>))}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

@@ -6,11 +6,19 @@ import { Panel, Field, FieldActions, Pill, fieldInput, fieldMuted } from './Fiel
 import { notify } from './settingsMsg'
 import SyncPanel from './SyncPanel'
 import { IssueSync } from './FeedbackView'
+import { tunnelUrl } from './mapRules.js'
 
 /** From a service's screen: the Sync menu, with that service's (or project's) settings open. */
 let focus = ''
+let toIssues = false
 export function openSyncMenu(svc, proj = '') {
   focus = proj ? `${svc}/${proj}` : `${svc}/`
+  window.dispatchEvent(new CustomEvent('portal:open-settings', { detail: 'sync' }))
+}
+
+/** The same menu at its issue link. */
+export function openIssueSync() {
+  toIssues = true
   window.dispatchEvent(new CustomEvent('portal:open-settings', { detail: 'sync' }))
 }
 
@@ -399,13 +407,14 @@ function Links({ rows, reload }) {
 function Others() {
   const { lang } = useLang()
   const L = (ko, en) => (lang === 'ko' ? ko : en)
+  const [here] = useState(() => { const t = toIssues; toIssues = false; return t })
   const [gcal, setGcal] = useState(null)
   const [why, setWhy] = useState('')
   useEffect(() => { launcher.get('/admin/sync-all/gcal').then((r) => setGcal(r.data)).catch((e) => setWhy(errText(e))) }, [])
   const at = (t) => (t ? (typeof t === 'number' ? new Date(t * 1000).toLocaleString() : new Date(t).toLocaleString()) : '—')
   return (
     <>
-      <IssueSync L={L} folded />
+      <IssueSync L={L} folded={!here} show={here} />
       <Panel title={tr('p_so_title')}>
         <Field label={tr('p_so_grants')}><span style={fieldMuted}>{tr('p_so_grants_hint')}</span></Field>
         {(gcal || []).filter((g) => g.here).map((g) => (
@@ -477,7 +486,7 @@ function Tunnels() {
         <Field key={t.name} label={t.name}>
           {t.up ? <Pill tone="ok">{tr('p_tunnel_up')}</Pill> : <Pill>{tr('p_tunnel_down')}</Pill>}
           <span style={{ ...fieldMuted, ...mono, flex: 1 }}>localhost:{t.port} → {t.hostname || t.name} {t.to}</span>
-          {t.up && <Button variant="secondary" onClick={() => window.open(`http://localhost:${t.port}`, '_blank')}>{tr('p_tunnel_open')}</Button>}
+          {t.up && <Button variant="secondary" onClick={() => window.open(tunnelUrl(t), '_blank')}>{tr('p_tunnel_open')}</Button>}
           <Button variant={t.up ? 'secondary' : 'primary'} style={{ minWidth: 90 }} disabled={busy === t.name}
             onClick={() => act(t.name, t.up ? 'down' : 'up')}>
             {busy === t.name ? '…' : tr(t.up ? 'p_tunnel_disconnect' : 'p_tunnel_connect')}

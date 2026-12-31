@@ -99,7 +99,8 @@ def _timeline(db: Session, rid: int, me: Optional[int]) -> tuple:
                                                 models.ReportComment.deleted.is_(False))
           .order_by(models.ReportComment.id).all())
     es = db.query(models.ReportEvent).filter(models.ReportEvent.report_id == rid).order_by(models.ReportEvent.id).all()
-    return ([{"id": c.id, "author": c.author, "origin": c.origin, "body": c.body, "mine": bool(me and c.user_id == me),
+    from . import issues
+    return ([{"id": c.id, "author": c.author, "origin": issues.shown(c.origin), "body": c.body, "mine": bool(me and c.user_id == me),
               "created_at": _iso(c.created_at), "edited_at": _iso(c.edited_at)} for c in cs],
             [{"kind": e.kind, "actor": e.actor, "detail": e.detail, "created_at": _iso(e.created_at)} for e in es])
 
@@ -114,7 +115,7 @@ def _view(db: Session, r: models.Report, with_user: bool = False, me: Optional[i
         "labels": labels_of(r), "comments": comments, "events": events,
         "attachments": json.loads(getattr(r, "attachments_json", None) or "[]"),
         "username": u.username if u else (r.author or "(deleted)"), "mine": bool(me and r.user_id == me),
-        "origin": r.origin or "", "upstream": issues.link_of(r), "chat_room": getattr(r, "chat_room", None),
+        "origin": issues.shown(r.origin or ""), "upstream": issues.link_of(r), "chat_room": getattr(r, "chat_room", None),
         "created_at": _iso(r.created_at), "updated_at": _iso(r.updated_at), "edited_at": _iso(r.edited_at),
     }
     if with_user:

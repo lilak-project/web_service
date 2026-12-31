@@ -834,6 +834,11 @@
 
 /* Opened from the account menu, Home has no head row: the scrolling body runs to
    the panel's top edge, and its own padding keeps the first line where it was. */
+/* Home's cards have a slightly darker edge than the same cards elsewhere (.set-panel, .sm-srv, .sm-card read these). */
+.pl-home.at-home {
+  --edge: color-mix(in srgb, var(--dock-border-default) 45%, var(--dock-text-muted));
+  --edge-strong: color-mix(in srgb, var(--dock-border-strong) 45%, var(--dock-text-muted));
+}
 .pl-home.nohead { padding-top: 0; }
 .pl-home.nohead .pl-hbodywrap { margin-top: 0; }
 .pl-home.nohead .pl-hbody { padding-top: 64px; }

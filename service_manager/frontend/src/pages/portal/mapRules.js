@@ -7,6 +7,10 @@ export const isOpen = (b, byHand = {}) => byHand[b.id] ?? !(b.whole && b.state =
 export const lineOf = (l) => (l.state === 'bad' ? { word: 'p_sm_w_bad' } : l.state === 'wait' ? { word: 'p_sm_w_wait' }
   : { arrow: { both: '⇄', in: '←', out: '→' }[l.dir] })
 
+/** Where a tunnel opens its portal. Its own host name, not plain `localhost`: a cookie is shared by every port of a
+ *  host, so signing in there would sign this portal's services out. */
+export const tunnelUrl = (t) => `http://${t.name.toLowerCase().replace(/-portal$/, '').replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'tunnel'}.localhost:${t.port}`
+
 /** Today: the time; yesterday: the word; before: month-day. */
 export function whenShort(iso, yesterday, now = new Date()) {
   const d = iso ? new Date(iso) : null

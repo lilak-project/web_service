@@ -246,7 +246,8 @@ import os, re, signal, subprocess, sys
 from pathlib import Path
 
 
-def _tunnels() -> list[dict]:
+def _ssh_hosts() -> list[dict]:
+    """Each Host of this Mac's ~/.ssh/config: its name, address and forwards."""
     if sys.platform != "darwin":                # a tunnel opens where the browser is
         return []
     cfg = Path.home() / ".ssh" / "config"
@@ -269,9 +270,13 @@ def _tunnels() -> list[dict]:
             m = re.match(r"(?:\S*:)?(\d+)\s+(\S+)", val)
             if m:
                 cur["forwards"].append({"port": int(m.group(1)), "to": m.group(2)})
+    return out
+
+
+def _tunnels() -> list[dict]:
     return [dict(t, port=t["forwards"][0]["port"], to=t["forwards"][0]["to"],
                  up=adapter_base.port_alive(t["forwards"][0]["port"]))
-            for t in out if t["forwards"]]
+            for t in _ssh_hosts() if t["forwards"]]
 
 
 def _tunnel(name: str) -> dict:

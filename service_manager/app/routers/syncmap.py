@@ -15,7 +15,6 @@ another server is cleaned, kept as last heard, and only ever drawn (a link only 
 Kept in data/_portal/syncmap.json.
 """
 import json
-import socket
 import threading
 import time
 from collections import Counter
@@ -26,7 +25,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import config, models, registry, sync
+from .. import config, gitinfo, models, registry, sync
 from .. import project_runtime as pr
 from ..deps import require_portal_admin
 from . import issues, service_groups
@@ -83,9 +82,9 @@ def my_links() -> list[dict]:
             rows += [(p, whole, "service") for p in free or [""]]
         asks = [r for r in sync.read_list(svc, "sync-requests.json") if r.get("from_name") or r.get("from_url")]
         for proj, cfg, via in rows:
-            base = {"svc": svc, "project": proj, "via": via, "last": cfg.get("last_sync"), "state": "ok", "error": "", "role": cfg.get("role"), "said": False}
+            base = {"svc": svc, "project": proj, "via": via, "last": cfg.get("last_sync"), "state": "ok", "error": "", "role": cfg.get("role"), "said": False, "url": ""}
             if cfg.get("role") == "sub" and cfg.get("main_url"):
-                out.append({**base, "peer": issues._host(cfg["main_url"]), "dir": "both" if cfg.get("two_way") else "in",
+                out.append({**base, "url": cfg["main_url"], "peer": issues._host(cfg["main_url"]), "dir": "both" if cfg.get("two_way") else "in",
                             "state": "bad" if cfg.get("last_error") else "ok", "error": str(cfg.get("last_error") or "")[:200]})
             elif cfg.get("role") == "main":
                 # Who follows: what each sub said itself; one that never said (an older portal), its approved request.
@@ -97,7 +96,7 @@ def my_links() -> list[dict]:
         have = {(x["svc"], x["project"], x["peer"]) for x in out}
         waits = [(p.get("project") or "", issues._host(p.get("url") or "")) for p in sync.read_list(svc, "sync-pending.json") if p.get("status") == "pending"]
         waits += [(r.get("project") or "", r.get("from_name") or issues._host(r["from_url"])) for r in asks if r.get("status") == "pending"]
-        out += [{"svc": svc, "project": p, "via": "", "peer": n, "dir": "both", "last": None, "state": "wait", "error": "", "role": "", "said": False}
+        out += [{"svc": svc, "project": p, "via": "", "peer": n, "dir": "both", "last": None, "state": "wait", "error": "", "role": "", "said": False, "url": ""}
                 for p, n in waits if (svc, p, n) not in have]
     return out
 
@@ -128,13 +127,14 @@ def _groups() -> list[dict]:
 def _told(peer: str) -> dict:
     """What this portal says to `peer`."""
     links, groups = my_links(), _groups()
-    out = {"links": [{"svc": x["svc"], "project": x["project"]} for x in links if x["peer"] == peer and x["role"] == "sub"], "map": None}
+    out = {"name": gitinfo.portal_name(), "links": [{"svc": x["svc"], "project": x["project"]} for x in links if x["peer"] == peer and x["role"] == "sub"], "map": None}
     if (_read().get("tell") or {}).get(peer):
         out["map"] = {
             "groups": [{"name": g["name"], "members": g["members"]} for g in groups if g["members"]],
             "services": [n for n in registry.list_service_names() if registry.manifest_path(n).exists()],
             "others": [{"svc": x["svc"], "project": x["project"], "to": x["peer"]} for x in links if x["peer"] != peer and x["state"] != "wait"],
             "issues": [s["name"] for s in _subs() if s.get("name") != peer],
+            "names": {p: h["name"] for p, h in (_read().get("heard") or {}).items() if h.get("name") and p != peer},   # what they call themselves
             "google": _google()}
     return out
 
@@ -148,12 +148,14 @@ def _clean(d) -> dict:
     ref = lambda x, *more: {k: word(x.get(k)) for k in ("svc", "project", *more)}
     refs = lambda v, *more: [r for r in (ref(x, *more) for x in items(v) if isinstance(x, dict)) if r["svc"]]
     m = d.get("map")
-    return {"links": refs(d.get("links")), "map": None if not isinstance(m, dict) else {
+    names = m.get("names") if isinstance(m, dict) and isinstance(m.get("names"), dict) else {}
+    return {"name": word(d.get("name"), 40), "links": refs(d.get("links")), "map": None if not isinstance(m, dict) else {
         "groups": [{"name": word(g.get("name")), "members": [w for w in map(word, items(g.get("members"))) if w]}
                    for g in items(m.get("groups")) if isinstance(g, dict)],
         "services": [w for w in map(word, items(m.get("services"))) if w],
         "others": refs(m.get("others"), "to"),
         "issues": [w for w in map(word, items(m.get("issues"))) if w],
+        "names": {k: word(v, 40) for k, v in list(names.items())[:MAX] if word(k) and word(v, 40)},
         "google": [w for w in map(word, items(m.get("google"))) if w]}}
 
 
@@ -282,33 +284,76 @@ def build(links: list[dict], groups: list[dict], heard: dict, *, name=_short, is
     return sorted(servers.values(), key=lambda s: (-s["n"], s["name"].lower()))
 
 
+def _urls() -> dict[str, str]:
+    """peer id → where that portal opens, as it said when it asked to be linked (a localhost is its own, not ours)."""
+    rows = [(s.get("name"), s.get("url")) for s in _subs()]
+    for svc in registry.list_service_names():
+        rows += [(r.get("from_name"), r.get("from_url")) for r in sync.read_list(svc, "sync-requests.json") if r.get("status") != "rejected"]
+    return {n: u.rstrip("/") for n, u in rows if n and (u or "").startswith(("http://", "https://")) and _outside(u)}
+
+
+def _outside(url: str) -> bool:
+    return issues._host(url) not in ("localhost", "127.0.0.1", "::1")
+
+
+def _namer(names: dict, heard: dict, peers: list[str], me: str, addr: dict):
+    """A peer's id → the name its card has: given here by hand, else that of the ssh tunnel to its address, else
+    what it calls itself, else its id cut short. With it: the same without the names given by hand, and the tunnel's name."""
+    from .system import _ssh_hosts
+    hosts = _ssh_hosts()
+    tunnels = {_short(t["name"]): t["name"] for t in hosts if t["forwards"]}
+    at: dict[str, set] = {}                           # address → the tunnels whose server is there (`stark` and `stark-zt` are stark-portal's)
+    for h in hosts:
+        t = tunnels.get(_short(h["name"]).removesuffix("-zt").removesuffix("-local"))
+        if t and h["hostname"]:
+            at.setdefault(h["hostname"].lower(), set()).add(t)
+
+    def known(p):
+        t = at.get(addr.get(p, p), ())
+        return next(iter(t)) if len(t) == 1 else ""
+    plain = lambda p: names.get(p) or names.get(known(p)) or _short(known(p) or p)
+    said = {k: _short(v) for h in heard.values() for k, v in ((h.get("map") or {}).get("names") or {}).items()}
+    said = {k: v for k, v in said.items() if k not in peers and v != plain(me)}
+    # A linked server's word for itself never takes a name another server's card has: its settings would sit on that card.
+    same = lambda a, b: a == b or (addr.get(a) is not None and addr.get(a) == addr.get(b))
+    for p in peers:
+        v = _short((heard.get(p) or {}).get("name") or "")
+        if v and v not in {plain(me), *(n for x in peers if not same(x, p) for n in (plain(x), said.get(x) or _short(known(x) or x)))}:
+            said[p] = v
+    auto = lambda p: names.get(known(p)) or _short(known(p)) if known(p) else said.get(p) or _short(p)
+    return (lambda p: names.get(p) or auto(p)), auto, lambda p: known(p) or tunnels.get(auto(p)) or ""
+
+
 def _view() -> dict:
     d, main = _read(), issues._main()
     names, heard, tell = d.get("names") or {}, d.get("heard") or {}, d.get("tell") or {}
-    label = lambda p: names.get(p) or _short(p)
-    me = socket.gethostname()
+    me, links = gitinfo.portal_name(), my_links()
     issue = {issues._host(main["url"]): "out"} if main else {}
     issue |= {s["name"]: "in" for s in _subs() if s.get("name")}
+    urls = _urls() | {x["peer"]: x["url"].rstrip("/") for x in links if x["url"] and _outside(x["url"])} | ({issues._host(main["url"]): main["url"].rstrip("/")} if main else {})
+    label, auto, tunnel = _namer(names, heard, list(dict.fromkeys([x["peer"] for x in links] + list(issue))), me, {p: issues._host(u) for p, u in urls.items()})
     groups = _groups()
-    servers = build(my_links(), groups, heard, name=label, issue=issue, google=_google())
+    servers = build(links, groups, heard, name=label, issue=issue, google=_google())
     for s in servers:
         known = [p for p in s["ids"] if p in issue]   # the ones an exchange can name
         s["tell_id"] = known[0] if known else ""
         s["tell"] = any(tell.get(p) for p in known)
         s["ask"] = next((_state[p] for p in s["ids"] if _state.get(p)), "") if any(issue.get(p) == "out" for p in s["ids"]) else "waits" if known else "mute"
+        # Its card opens it: at a public address as it is, else through this Mac's ssh tunnel, else at the address it gave.
+        s["url"] = next((urls[p] for p in s["ids"] if p in urls), "")
+        s["tunnel"] = "" if s["url"].startswith("https://") else next((t for p in s["ids"] if (t := tunnel(p))), "")
         ways = {issue[p] for p in known}
         s["role"] = "main" if "out" in ways or any(r["link"] and r["link"]["dir"] == "in" for b in s["blocks"] for r in b["rows"]) else "sub" if known else ""
     from .system import _tunnels
-    seen = {s["name"] for s in servers} | {b["name"] for s in servers for b in s["beyond"]} | {label(me)}
-    loose = [{"name": label(t["name"]), "ids": [t["name"]], "up": bool(t["up"])} for t in _tunnels() if label(t["name"]) not in seen]
+    seen = {s["name"] for s in servers} | {label(me)}
+    # A card given another name by hand still is that tunnel's server.
+    seen |= {auto(p) for s in servers for p in s["ids"]}
+    loose = [{"name": label(t["name"]), "ids": [t["name"]], "tunnel": t["name"], "url": "", "up": bool(t["up"])} for t in _tunnels() if label(t["name"]) not in seen]
     svcs = {}
     for n in registry.list_service_names():
         m = registry.read_manifest(n)
         svcs[n] = {"icon": m.get("icon"), "color": m.get("color"), "look": m.get("look") or "rack", "label": m.get("label") or n, "labels": m.get("labels") or {}}
-    beyond = {b["name"] for s in servers for b in s["beyond"]}
-    raw = {label(p): p for h in heard.values() for p in (((h.get("map") or {}).get("issues") or []) + [o["to"] for o in (h.get("map") or {}).get("others") or []])}
-    return {"here": {"name": label(me), "ids": [me], "groups": sum(1 for g in groups if g["rows"])}, "servers": servers, "loose": loose,
-            "ids": {n: raw[n] for n in beyond if n in raw}, "services": svcs}
+    return {"here": {"name": label(me), "ids": [me], "groups": sum(1 for g in groups if g["rows"])}, "servers": servers, "loose": loose, "services": svcs}
 
 
 @router.get("/api/admin/sync-map")

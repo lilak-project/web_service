@@ -570,7 +570,7 @@ def pair_request(svc: str, body: PairRequest, user: models.User = Depends(requir
 def _ask(svc: str, body: PairRequest, by: str, batch: str = "") -> dict:
     import json as _json
     import time as _time
-    import socket
+    from .. import gitinfo
     url = body.url.strip().rstrip("/")
     if not url.startswith(("http://", "https://")):
         raise HTTPException(400, "main 주소는 http(s):// 로 시작해야 합니다.")
@@ -578,7 +578,7 @@ def _ask(svc: str, body: PairRequest, by: str, batch: str = "") -> dict:
     if proj and not registry.valid_name(proj):
         raise HTTPException(400, "프로젝트 이름이 올바르지 않습니다.")
     ask = _json.dumps({"project": proj, "two_way": body.two_way, "from_url": config.BASE_URL,
-                       "from_name": socket.gethostname(), "by": by, "batch": batch}).encode()
+                       "from_name": gitinfo.portal_name(), "by": by, "batch": batch}).encode()
     try:
         req = urllib.request.Request(f"{url}/api/sync/{svc}/requests", data=ask, method="POST",
                                      headers={"Content-Type": "application/json", **UA})

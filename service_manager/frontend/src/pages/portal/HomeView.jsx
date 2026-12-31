@@ -226,7 +226,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
 
 
   return (
-    <div className="pl-mgpage pl-home nohead">
+    <div className={`pl-mgpage pl-home nohead${tab === 'home' ? ' at-home' : ''}`}>
 
       {/* Our own scrollbar, shown while it scrolls and then faded: Safari does not
           repaint a styled native one when its class changes. */}

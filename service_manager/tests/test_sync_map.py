@@ -14,6 +14,7 @@ os.environ.update(PORTAL_DATA_ROOT=str(TMP), PORTAL_SECRET_KEY="x" * 40)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import gitinfo  # noqa: E402
 from app.deps import require_portal_admin  # noqa: E402
 from app.main import app  # noqa: E402
 from app.routers import issues, syncmap as sm  # noqa: E402
@@ -106,7 +107,7 @@ class Exchange(unittest.TestCase):
     def test_a_claim_reads_nothing_and_is_drawn_as_a_claim(self):
         """A server not allowed to read this one names services in its links: no project name comes back."""
         for claim in ({"svc": "note", "project": ""}, {"svc": "note", "project": "p"}, {"svc": "secret", "project": ""}):
-            self.assertEqual(self.say("kikitoken", {"links": [claim]}).json(), {"links": [], "map": None}, claim)
+            self.assertEqual(self.say("kikitoken", {"links": [claim]}).json(), {"name": gitinfo.portal_name(), "links": [], "map": None}, claim)
         s = next(x for x in self.c.get("/api/admin/sync-map").json()["servers"] if x["name"] == "kiki")
         self.assertEqual(s["blocks"], [])                                                  # '' is not every project
         self.say("kikitoken", {"links": [{"svc": "note", "project": "p"}]})
@@ -124,6 +125,30 @@ class Exchange(unittest.TestCase):
         self.assertEqual((r.status_code, [m["svc"] for m in r.json()[0]["members"]]), (200, ["note"]))
         self.assertEqual(self.c.get("/api/admin/sync-map").status_code, 200)
         self.assertEqual(self.c.post("/api/admin/sync-all/groups/aaaa1111/run").json(), {"started": []})
+
+    def test_one_card_a_server(self):
+        """A machine's own name (CENS-ALPHA-05) is the ssh tunnel to its address, or what the portal there calls itself."""
+        from unittest import mock
+        from app.routers import system
+        host = lambda n, a, *f: {"name": n, "hostname": a, "forwards": [{"port": 1, "to": "127.0.0.1:8025"}] if f else []}
+        ssh = [host("stark", "192.168.1.102"), host("stark_daq", "192.168.1.102"), host("stark-portal", "10.0.0.5", 1),
+               host("atomx-portal", "10.0.0.2", 1), host("alpha00-portal", "192.168.10.11", 1)]
+        put("note/sync-requests.json", [{"from_name": "CENS-ALPHA-05", "from_url": "http://192.168.1.102:8025", "project": "p", "status": "delivered", "at": 0}])
+        self.addCleanup((TMP / "note/sync-requests.json").unlink)
+        see = lambda: self.c.get("/api/admin/sync-map").json()
+        cards = lambda d: (sorted(s["name"] for s in d["servers"]), sorted(x["name"] for x in d["loose"]))
+        with mock.patch.object(system, "_ssh_hosts", lambda: ssh):
+            self.assertEqual(cards(see()), (["ATOM-1", "kiki", "stark"], ["alpha00", "atomx"]))
+            self.say("atomtoken", {"name": "atomx", "links": [], "map": {"issues": ["FAR-9"], "names": {"FAR-9": "alpha00"}}})
+            d = see()
+            self.assertEqual(cards(d), (["atomx", "kiki", "stark"], ["alpha00"]))           # only linked beyond: its tunnel stays
+            self.assertEqual(next(s for s in d["servers"] if s["name"] == "atomx")["issue_more"], ["alpha00"])
+            self.assertEqual({s["name"]: (s["url"], s["tunnel"]) for s in d["servers"]},   # this machine's own localhost is no address of kiki
+                             {"atomx": ("http://x", "atomx-portal"), "kiki": ("", ""), "stark": ("http://192.168.1.102:8025", "stark-portal")})
+            self.say("kikitoken", {"name": "stark", "links": []})                          # another card's name is not taken
+            self.assertEqual(cards(see())[0], ["atomx", "kiki", "stark"])
+            self.c.put("/api/admin/sync-map/name", json={"ids": ["CENS-ALPHA-05"], "name": "beam"})
+            self.assertEqual(cards(see()), (["atomx", "beam", "kiki"], ["alpha00"]))                 # by hand first, and no second card
 
     def test_a_huge_message_is_refused(self):
         r = self.say("kikitoken", {"links": [], "map": {"groups": [{"name": "x" * 100, "members": ["y" * 100] * 400}] * 400}})
