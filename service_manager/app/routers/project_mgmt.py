@@ -37,6 +37,12 @@ def _require_enter(db: Session, user: models.User, svc: str, proj: str) -> None:
         raise HTTPException(403, "이 프로젝트에 대한 권한이 없습니다.")
 
 
+def _require_not_anothers(user: models.User, svc: str, proj: str) -> None:
+    """A manager's own ways into a project's data stop at one that is another account's alone."""
+    if not permissions.owner_allows(user, svc, proj):
+        raise HTTPException(403, "이 프로젝트에 대한 권한이 없습니다.")
+
+
 def _require_multi(svc: str) -> dict:
     if not registry.service_dir(svc).exists():
         raise HTTPException(404, f"'{svc}' 서비스 없음")
@@ -156,7 +162,7 @@ def rename_project(svc: str, proj: str, body: RenameProject,
 
 @router.get("/api/services/{svc}/projects/{proj}/log")
 def project_log(svc: str, proj: str, lines: int = 400,
-                _: models.User = Depends(require_portal_admin)):
+                user: models.User = Depends(require_portal_admin)):
     """Tail one project's captured stdout/stderr (data/<svc>/.run/<proj>/
     service.log, truncated each start). For a multi-project service this is the
     log that matters: each project is its own process, and the service-level
@@ -166,6 +172,7 @@ def project_log(svc: str, proj: str, lines: int = 400,
     # Only a project that exists: the name is a path segment.
     if proj not in {p["name"] for p in pr.list_projects(svc)}:
         raise HTTPException(404, f"'{proj}' 없음")
+    _require_not_anothers(user, svc, proj)
     logp = pr.run_dir(svc, proj) / "service.log"
     try:
         text = pr.tail_text(logp, lines)
@@ -203,23 +210,25 @@ class ProjectFileText(BaseModel):
 
 
 @router.get("/api/services/{svc}/projects/{proj}/files/{name}")
-def read_project_file(svc: str, proj: str, name: str, _: models.User = Depends(require_portal_admin)):
+def read_project_file(svc: str, proj: str, name: str, user: models.User = Depends(require_portal_admin)):
     """Manager-only: these files set what a service may reach on the host (scope's
     browse-path is the edge of what its viewer can read)."""
     _require_multi(svc)
     path = _project_file(svc, proj, name)
+    _require_not_anothers(user, svc, proj)
     return {"file": name, "text": path.read_text(encoding="utf-8") if path.is_file() else ""}
 
 
 @router.put("/api/services/{svc}/projects/{proj}/files/{name}")
 def write_project_file(svc: str, proj: str, name: str, body: ProjectFileText,
-                       _: models.User = Depends(require_portal_admin)):
+                       user: models.User = Depends(require_portal_admin)):
     """Save a project's settings file, then restart the project if it was running
     (services read these at start); a stopped one picks it up on its next start."""
     _require_multi(svc)
     if len(body.text) > 64_000:
         raise HTTPException(413, "too long")
     path = _project_file(svc, proj, name)
+    _require_not_anothers(user, svc, proj)
     path.write_text(body.text.rstrip("\n") + "\n" if body.text.strip() else "", encoding="utf-8")
     was = pr.stop_project(svc, proj)
     restarted = bool(was.get("stopped") or was.get("was_running"))
@@ -946,9 +955,10 @@ def delete_info(svc: str, proj: str, _: models.User = Depends(require_portal_adm
 
 
 @router.get("/api/services/{svc}/projects/{proj}/export")
-def export_project(svc: str, proj: str, _: models.User = Depends(require_portal_admin)):
+def export_project(svc: str, proj: str, user: models.User = Depends(require_portal_admin)):
     _require_multi(svc)
     _require_import_export(svc)
+    _require_not_anothers(user, svc, proj)
     try:
         data = pr.export_project(svc, proj)
     except FileNotFoundError:

@@ -372,17 +372,22 @@ def api_delete(name: str, _admin=Depends(require_portal_admin)):
 
 # ── Export / Import — the whole data dir as one .zip ──────────────────────────
 @router.get("/api/projects/{name}/export")
-def api_export(name: str, _admin=Depends(require_portal_admin)):
+def api_export(name: str, admin=Depends(require_portal_admin)):
     if not registry.valid_name(name):
         raise HTTPException(400, "잘못된 서비스 이름")
     sdir = registry.service_dir(name)
     if not sdir.exists():
         raise HTTPException(404, f"'{name}' 없음")
     buf = io.BytesIO()
+    root = sdir / "projects"                    # another account's own projects stay out of a manager's zip
+    shut = {d.name for d in root.iterdir() if not permissions.owner_allows(admin, name, d.name)} if root.is_dir() else set()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         # projects/ may be a link to the content folder (content.py), which rglob does not enter
         for f in sorted([*sdir.rglob("*"), *((sdir / "projects").rglob("*") if (sdir / "projects").is_symlink() else ())]):
             # .port is runtime-only; a sensitive bundle stays on this computer (sync_merge.SECURE)
+            at = f.relative_to(sdir).parts
+            if at[0] == "projects" and len(at) > 1 and at[1] in shut:
+                continue
             if f.is_file() and f.name != ".port" and not {".run", "links", ".folders"} & set(f.relative_to(sdir).parts[:1]) and not this_computer_only(f.relative_to(sdir).as_posix()):
                 z.write(f, f.relative_to(sdir))
     return Response(

@@ -3,12 +3,15 @@ one without is judged as before. And a new chat room is filed in the service's o
 
     cd service_manager && .venv/bin/python tests/test_owner_rooms.py
 """
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 TMP = Path(tempfile.mkdtemp())
 os.environ.update({"PORTAL_DATA_ROOT": str(TMP / "data"), "PORTAL_SECRET_KEY": "test-secret", "EMAIL_VERIFY_REQUIRED": "0"})
@@ -17,10 +20,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi import HTTPException                              # noqa: E402
 from fastapi.testclient import TestClient                      # noqa: E402
 
-from app import main, mcp_tokens, models, permissions, project_runtime, registry, security   # noqa: E402
+from app import main, mcp_tokens, models, permissions, project_runtime, registry, security, sync   # noqa: E402
 from app.db import SessionLocal                                # noqa: E402
 from app.deps import portal_token                              # noqa: E402
-from app.routers import home, project_mgmt, service_groups     # noqa: E402
+from app.routers import home, project_mgmt, service_groups, sync as sync_routes     # noqa: E402
 
 c = TestClient(main.app)
 SEED = Path(__file__).resolve().parents[2] / "lilak_rack" / "seed" / "chat" / "service.json"
@@ -121,6 +124,55 @@ class OwnerRooms(unittest.TestCase):
         self.assertIs(CAPS["sync"], False)
         for path in ("manifest", "export", "file?path=.owner"):
             self.assertEqual(c.get(f"/api/sync/chat/projects/mine/{path}", headers=self.h["ann"]).status_code, 404, path)
+
+    def test_owned_project_does_not_leave(self):
+        """note syncs and exports, chat does not: one with an owner is in neither, for anyone but the owner's export."""
+        for p in ("shared", "own"):
+            d = project_runtime.project_dir("note", p)
+            d.mkdir(parents=True)
+            (d / "n.md").write_text("text")
+        (project_runtime.project_dir("note", "own") / ".owner").write_text("ann")
+        m = registry.read_manifest("note")
+        registry.write_manifest("note", {**m, "capabilities": {**m["capabilities"], "import_export": True}})
+
+        def zipped(who, url):
+            r = c.get(url, headers=self.h[who])
+            return {n.split("/")[1] for n in zipfile.ZipFile(io.BytesIO(r.content)).namelist() if n.startswith("projects/")}
+        self.assertEqual([c.get(f"/api/services/note/projects/{p}/{w}", headers=self.h[u]).status_code
+                          for u, p, w in (("bob", "own", "export"), ("ann", "own", "export"), ("bob", "shared", "export"),
+                                          ("bob", "own", "log"))], [403, 200, 200, 403])
+        self.assertIn("own", zipped("ann", "/api/projects/note/export"))
+        self.assertNotIn("own", zipped("bob", "/api/projects/note/export"))
+        self.assertIn("shared", zipped("bob", "/api/projects/note/export"))
+
+        # main, the whole service: neither named nor opened, nor started by a sub
+        sync.write("note", {"role": "main", "token": "tok-1", "accept_push": True})
+        t = {"Authorization": "Bearer tok-1"}
+        self.assertNotIn("own", c.get("/api/sync/note/projects", headers=t).json()["projects"])
+        self.assertIn("shared", c.get("/api/sync/note/projects", headers=t).json()["projects"])
+        self.assertNotIn("own", c.get("/api/sync/note/stamps", headers=t).json()["stamps"])
+        for w in ("manifest", "export", "file?path=n.md"):
+            self.assertEqual([c.get(f"/api/sync/note/projects/{p}/{w}", headers=t).status_code for p in ("own", "shared")], [404, 200])
+        self.assertEqual(c.put("/api/sync/note/projects/own/file?path=x.md", headers=t, content=b"x").status_code, 404)
+        self.assertEqual(c.put("/api/sync/note/projects/own/seed", headers=t, content=b"x").status_code, 404)
+        # …nor linked on its own
+        self.assertEqual(c.put("/api/admin/services/note/projects/own/sync", headers=self.h["ann"], json={"role": "main"}).status_code, 400)
+        self.assertEqual(c.post("/api/sync/note/requests", json={"project": "own"}).status_code, 404)
+
+        # sub, two-way: ours is not sent, main's of the same name does not come in, even over an older link of its own
+        moved = []
+        with mock.patch.object(sync_routes, "_get", lambda *a, **k: json.dumps({"projects": ["shared", "own"]}).encode()), \
+                mock.patch.object(sync_routes, "_two_way_project", lambda j, b, t, s, p, f=False: moved.append(p) or 0), \
+                mock.patch.object(sync_routes, "_log", lambda *a: None), mock.patch.object(sync_routes, "_set", lambda *a, **k: None):
+            link = {"role": "sub", "main_url": "http://main.test", "token": "t", "two_way": True}
+            sync.write("note", link)
+            sync_routes._run_pull("j", "note")
+            sync.write("note", link, "own")
+            sync_routes._run_pull("j", "note", key="own")
+        self.assertIn("shared", moved)
+        self.assertNotIn("own", moved)
+        sync.write("note", {"role": ""}, "own")
+        sync.write("note", {"role": ""})
 
     def test_shut_when_unreadable_or_gone(self):
         self.owner.write_bytes(b"\xff\xfe\xff")

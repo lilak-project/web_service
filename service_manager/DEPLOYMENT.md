@@ -446,9 +446,11 @@ An agent room (`chat`) is open to its owner only, other managers included. The r
 later one of the same name and refused. Archiving, restoring and moving the data folder in the portal keep file times.
 If the owner is shut out — the room was moved to a portal where the account is newer, or unpacked with old file times —
 no screen can undo it; on the server run `touch data/chat/projects/<room>/.owner`. Copy with times kept (`cp -p`, `rsync -a`).
+A project with an owner, the write-up note `note/chat` too, is never synced, and only its owner can export it.
 
 agent 방(`chat`)은 주인만 들어가고 다른 매니저도 막힙니다. 규칙은 `data/chat/projects/<방>/.owner` 파일 하나이고, 안에 주인의
 계정 이름이 있습니다. 이 파일의 시간보다 **나중에** 만든 계정은 이름만 같은 다른 계정으로 보고 거절합니다. 포털의 보관,
 되살리기, 데이터 폴더 옮기기는 파일 시간을 지킵니다. 방을 계정이 더 새것인 포털로 옮겼거나 파일 시간이 옛 값으로 풀려
 주인이 막히면 화면에서는 풀 수 없습니다. 서버에서 `touch data/chat/projects/<방>/.owner`를 하세요. 복사할 때는 시간을
 지키세요(`cp -p`, `rsync -a`).
+주인이 있는 프로젝트(정리 노트 `note/chat`도)는 다른 서버와 동기화되지 않고, 주인만 내보낼 수 있습니다.

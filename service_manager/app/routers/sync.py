@@ -92,12 +92,18 @@ def no_sync(svc: str) -> bool:
 def _require_sync_token(svc: str, authorization: Optional[str], proj: str) -> None:
     """The token must open this project. One it does not open is answered as
     absent, so a project's token cannot probe for the others."""
-    if no_sync(svc) or (proj and not registry.valid_name(proj)) or not sync.allows(_scope(svc, authorization), proj):
+    if no_sync(svc) or (proj and not registry.valid_name(proj)) or not sync.allows(_scope(svc, authorization), proj) \
+            or (proj and pr.owned(svc, proj)):
         raise HTTPException(404, f"'{proj}' 없음")
 
 
+def _travelling(svc: str) -> list[str]:
+    """This server's projects a sync may move: not those with an owner."""
+    return [p["name"] for p in pr.list_projects(svc) if not pr.owned(svc, p["name"])]
+
+
 def _listed(svc: str, sc: tuple) -> list[str]:
-    return [p["name"] for p in pr.list_projects(svc) if sync.allows(sc, p["name"])]
+    return [n for n in _travelling(svc) if sync.allows(sc, n)]
 
 
 @router.get("/api/sync/{svc}/projects")
@@ -302,6 +308,8 @@ def _put(svc: str, body: SyncCfg, proj: str = "") -> dict:
         raise HTTPException(400, "role 은 '', 'main', 'sub' 중 하나여야 합니다.")
     if body.role and no_sync(svc):
         raise HTTPException(400, "이 서비스는 동기화하지 않습니다(이 컴퓨터 것만).")
+    if body.role and proj and pr.owned(svc, proj):
+        raise HTTPException(400, "주인만 보는 프로젝트는 동기화하지 않습니다.")
     cfg = sync.read(svc, proj)
     cfg["role"] = body.role
     if body.role == "main":
@@ -463,7 +471,7 @@ def pair_ask(svc: str, body: PairAsk):
     if not registry.service_dir(svc).exists():
         raise HTTPException(404, "서비스를 찾을 수 없습니다.")
     proj = (body.project or "").strip()
-    if proj and (not registry.valid_name(proj) or not pr.project_dir(svc, proj).is_dir()):
+    if proj and (not registry.valid_name(proj) or not pr.project_dir(svc, proj).is_dir() or pr.owned(svc, proj)):
         raise HTTPException(404, f"이 서버에 '{proj}' 프로젝트가 없습니다.")
     if sync.effective(svc, proj).get("role") == "sub":
         raise HTTPException(409, "이쪽도 다른 서버를 따르는 사본이라 원본이 될 수 없습니다.")
@@ -577,6 +585,8 @@ def _ask(svc: str, body: PairRequest, by: str, batch: str = "") -> dict:
     proj = body.project.strip()
     if proj and not registry.valid_name(proj):
         raise HTTPException(400, "프로젝트 이름이 올바르지 않습니다.")
+    if proj and pr.owned(svc, proj):
+        raise HTTPException(400, "주인만 보는 프로젝트는 동기화하지 않습니다.")
     ask = _json.dumps({"project": proj, "two_way": body.two_way, "from_url": config.BASE_URL,
                        "from_name": gitinfo.portal_name(), "by": by, "batch": batch}).encode()
     try:
@@ -656,7 +666,7 @@ def sync_project_choices(svc: str, _: models.User = Depends(require_portal_admin
     import json as _json
     cfg = sync.read(svc)
     own = set(sync.own_links(svc))
-    local = [p["name"] for p in pr.list_projects(svc) if p["name"] not in own]
+    local = [n for n in _travelling(svc) if n not in own]
     main, err = [], None
     if cfg.get("role") == "sub" and cfg.get("main_url") and cfg.get("token"):
         try:
@@ -963,7 +973,7 @@ def _run_pull(job_id: str, svc: str, only: Optional[dict] = None, key: str = "")
         return _set(job_id, status="error", error=f"main 연결 실패: {e}")
 
     _log(job_id, f"· main 프로젝트 {len(names)}개: {', '.join(names) or '(없음)'}")
-    local = {p["name"] for p in pr.list_projects(svc)} - (set() if key else own)
+    local = set(_travelling(svc)) - (set() if key else own)
     two_way = bool(cfg.get("two_way"))
     # The link's first sync: this server's data may start an empty main.
     fresh = only is None and not _settled(cfg)
@@ -972,6 +982,7 @@ def _run_pull(job_id: str, svc: str, only: Optional[dict] = None, key: str = "")
     picked = set(cfg.get("projects") or [])
     if picked:                                 # the operator chose which ones travel
         names = [n for n in names if n in picked]
+    names = [n for n in names if not pr.owned(svc, n)]     # main may have one of the same name
     ok, moved = 0, 0
     for n in names:
         try:
@@ -1152,7 +1163,7 @@ def _live_tick(svc: str, key: str = "") -> None:
     if cfg.get("two_way"):
         # An edit here is a reason to sync as much as one there.
         mine = _seen_local.get(svc, {})
-        ours = [key] if key else [p["name"] for p in pr.list_projects(svc) if p["name"] not in own]
+        ours = [key] if key else [n for n in _travelling(svc) if n not in own]
         for n in ours:
             try:
                 if mine.get(n) != pr.project_stamp(svc, n):
@@ -1254,7 +1265,7 @@ def all_status(_: models.User = Depends(require_portal_admin)):
         if any(p.get("status") == "pending" for p in pend):
             pend = _check_pending(svc)           # ask main how it went
         out.append({"svc": svc, "db": _holds_db(svc), **_link_row(svc),
-                    "projects": [p["name"] for p in pr.list_projects(svc)],
+                    "projects": _travelling(svc),
                     "links": [_link_row(svc, p) for p in sync.own_links(svc)],
                     "pending": [p for p in pend if p.get("status") in ("pending", "failed")],
                     "asked": sum(1 for r in sync.read_list(svc, "sync-requests.json")
@@ -1390,7 +1401,7 @@ def _group_members(g: dict) -> list[dict]:
         # A portal card (`@links`) is no service, and manifest_path answers such a name with a 404.
         if not registry.valid_name(svc) or not registry.manifest_path(svc).exists():
             continue
-        if _only_here(svc):
+        if _only_here(svc) or (proj and pr.owned(svc, proj)):
             out.append({"svc": svc, "project": proj, "via": "", "only_here": True})
             continue
         via = _member_link(svc, proj)

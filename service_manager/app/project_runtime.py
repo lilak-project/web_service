@@ -146,6 +146,12 @@ def list_projects(svc: str) -> list[dict]:
     return out
 
 
+def owned(svc: str, proj: str) -> bool:
+    """It has an owner (permissions.owner_allows): no sync takes it anywhere, as another server's managers,
+    or its account of the same name, would read it there."""
+    return os.path.lexists(projects_root(svc) / proj / ".owner")
+
+
 def the_one(svc: str) -> str:
     """The project by which a service joins a share set, where no set makes another of it
     (`capabilities.single_project`, or `set_whole`: mail, whose further projects are people's own
