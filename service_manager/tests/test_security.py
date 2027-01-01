@@ -271,6 +271,7 @@ class Accounts(unittest.TestCase):
     def test_home_view_is_list_or_group(self):
         tok = bearer(self.register("homeview"))
         self.assertEqual(c.put("/api/account/prefs", headers=tok, json={"homeView": "list"}).json()["prefs"]["homeView"], "list")
+        self.assertEqual(c.put("/api/account/prefs", headers=tok, json={"homeView": "service"}).json()["prefs"]["homeView"], "service")
         self.assertNotIn("homeView", c.put("/api/account/prefs", headers=tok, json={"homeView": "group"}).json()["prefs"])
         self.assertEqual(c.put("/api/account/prefs", headers=tok, json={"homeView": "tree"}).status_code, 400)
         self.assertEqual(c.put("/api/account/prefs", headers=tok, json={"theme": "dark"}).json()["prefs"]["theme"], "dark")

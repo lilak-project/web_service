@@ -654,7 +654,7 @@
   border: 1px dashed var(--dock-border-strong);
   border-radius: var(--radius-lg, 5px);
 }
-.pl-root.mini .pl-gempty { display: none; }
+.pl-root.mini .pl-side .pl-gempty { display: none; }
 
 /* The manage / builtin panel IS a settings page — its ground, padding, buttons
    and inputs come from settings.css, which names it alongside .pl-setpage. */
@@ -1044,6 +1044,8 @@
 .pl-root.mini .pl-fly .pl-card.on { border-color: var(--dock-border-focus); }
 .pl-root.mini .pl-fly .pl-row { flex: 1; width: auto; padding: 7px 9px 7px 6px; }
 .pl-root.mini .pl-fly .pl-plist { display: block; }
+/* A service's settings are in the panel (service mode): the column takes its own room, as the settings bar does. */
+.pl-fly.beside { position: relative; left: auto; flex: 0 0 auto; box-shadow: none; }
 /* A phone: the column takes what is left of the screen. */
 @media (max-width: 640px) { .pl-fly { width: auto; right: 0; } }
 

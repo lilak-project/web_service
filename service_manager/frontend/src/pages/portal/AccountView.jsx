@@ -371,6 +371,7 @@ export default function AccountView({ isManager, onChanged, onAccountGone, tab: 
           <Select value={homeDefault || 'list'} onChange={(e) => changeHomeView(e.target.value)} style={{ ...input, flex: 'none', minWidth: 160 }}>
             <option value="list">{tr('p_home_view_list')}</option>
             <option value="group">{tr('p_home_view_group')}</option>
+            <option value="service">{tr('p_home_view_service')}</option>
           </Select>
           <span style={fieldMuted}>{tr('p_home_view_hint')}</span>
         </Field>
