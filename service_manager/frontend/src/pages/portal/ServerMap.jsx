@@ -209,7 +209,6 @@ function Pair({ s, map, setMap, lang }) {
       </div>
     )
   }
-  const lone = (list) => <div className="sm-stack">{list.map((g, i) => <div key={i} className="sm-card off"><span>{g.name || tr('p_sm_nogroup')}</span><span className="sm-tags">{g.n}</span></div>)}</div>
   const ask = s.told ? tr('p_sm_told', whenShort(new Date(s.at * 1000).toISOString(), tr('p_sm_yesterday'))) + (s.ask && s.ask !== 'waits' ? ` · ${tr(`p_sm_ask_${s.ask}`)}` : '') : tr(`p_sm_ask_${s.ask || 'closed'}`)
   return (
       <div className="sm-pair">
@@ -219,7 +218,6 @@ function Pair({ s, map, setMap, lang }) {
           <Line on={sel === 'issues'} onClick={() => pick('issues')}>{s.issue === 'out' ? '→' : '←'}</Line>
           <div className="sm-card"><Tile small {...ISSUE} /><span>{tr('p_sm_issues')}</span><span className="sm-tags"><More names={s.issue_more} /></span></div></div></div>
           <Reveal>{sel === 'issues' && panel(tr('p_sm_issues'), <IssueSync L={L} />, <Button variant="secondary" onClick={openIssueSync}>{tr('p_sm_open_sync')}</Button>)}</Reveal></div>}
-        {(s.lone.length > 0 || s.lone_there.length > 0) && <><div className="sm-sec">{tr('p_sm_lone')}</div><div className="sm-row top">{lone(s.lone)}<span />{lone(s.lone_there)}</div></>}
         <div className="sm-tell"><span>{s.name}: {ask}{s.tell_id && <><br />{tr('p_sm_tell', s.name)}</>}</span>
           {s.tell_id && <Button variant="secondary" style={{ minWidth: 116 }} disabled={busy} onClick={setTell}>{tr(s.tell ? 'p_sm_tell_stop' : 'p_sm_tell_start')}</Button>}</div>
       </div>
