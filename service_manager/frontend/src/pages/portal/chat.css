@@ -102,6 +102,7 @@
 .pc-file button { border: 0; background: none; padding: 0; cursor: pointer; color: var(--dock-text-muted); }
 /* An agent's answer: its own tinted line under the message that asked. */
 .pc-agent { --pc-col: #7f77dd; background: #eeedfe; }
+.pc-progress .pc-text { opacity: .7; }
 .pc-agent.failed { --pc-col: var(--dock-danger-text); background: var(--dock-danger-bg); }
 .pc-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--pc-col); display: inline-flex; align-items: center; justify-content: center; }
 
@@ -232,6 +233,13 @@
 }
 .pl-root.neon-dark .pc-agent { background: #241f45; }
 .pl-root.neon-dark .pc-line, .pl-root.neon-dark .pc-input, .pl-root.neon-dark .pc-tpanel { box-shadow: 0 4px 16px rgba(0, 0, 0, .5); }
+/* A to-do written in the chat: its box, its words, its due day. */
+.pc-todo { display: block; }
+.pc-text .pc-todo > input[type=checkbox]:disabled { margin: 0 8px 0 0; vertical-align: -2px; opacity: 1; border-color: var(--dock-text-secondary); }   /* read-only, not faint */
+.pc-todo.done > span { color: var(--dock-text-muted); text-decoration: line-through; }
+.pc-todo time { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 6px; border-radius: 3px;
+  background: var(--dock-info-bg); color: var(--accent, #2563eb); font-size: var(--fs-small); white-space: nowrap; }
+.pc-into { display: block; color: var(--dock-text-muted); font-size: var(--fs-small); }
 /* `#12` in a line: a link to that issue. */
 .pc-ref { color: var(--accent, #2563eb); font-weight: 600; text-decoration: none; cursor: pointer; }
 .pc-ref:hover { text-decoration: underline; }
@@ -398,6 +406,7 @@
 .pc-line:is(.mine,.pc-incoming) { background: #fff; color: #1e293b; }
 .pc-line.pc-incoming { background: #f0eefc; }
 .pc-wrap .pc-line.pc-incoming > .pc-kind { background: inherit; }
+.neon-dark .pc-wrap :not(.mine,.pc-incoming) > .pc-kind { background: var(--dock-surface-2); border-color: var(--dock-border-strong); }   /* a message box keeps its own */
 .pc-at.pc-codex-chip {
   padding: .08em .5em; border-radius: 999px; white-space: nowrap;
   font-size: .9em; color: #4936a1; background: #fff;
@@ -453,10 +462,15 @@
   margin-left: auto; flex: none; padding: 4px 9px; border: 1px solid #e3a7ad;
   border-radius: 5px; color: #a42134; background: #fff; font: 600 12px/16px system-ui; cursor: pointer;
 }
+.pc-hand {
+  margin-left: auto; flex: none; padding: 4px 12px; border: 1px solid #4936a1;
+  border-radius: 5px; color: #fff; background: #4936a1; font: 600 12px/16px system-ui; cursor: pointer;
+}
+.pc-hand:disabled { opacity: .65; cursor: default; }
 .pc-stop:hover:not(:disabled) { background: #ffebee; }
 .pc-stop:disabled { cursor: wait; opacity: .65; }
 
-.pc-wrap :is(.pc-tools > button,.pc-tile,.pc-send,.pc-steer,.pc-stop,.pc-choices button) {
+.pc-wrap :is(.pc-tools > button,.pc-tile,.pc-send,.pc-steer,.pc-stop,.pc-hand,.pc-choices button) {
   border-radius: 4px !important;
 }
 
@@ -465,3 +479,43 @@
   border: none; background: transparent; cursor: pointer;
 }
 .pc-original:is(:hover, :focus-visible) { text-decoration: underline; color: var(--accent, #2563eb); }
+
+/* In a chat room's own page: the room under the page's bar, filled by the same chat. */
+.pl-chatpage { position: absolute; inset: 0; }
+.pc-dock .pc-wrap.pc-page { position: absolute; inset: 0; z-index: 1; padding: 10px 14px 10px 18px; align-items: stretch; --pc-h: 100%; }
+.pc-dock .pc-page .pc-root { width: auto; max-width: none; max-height: none; min-height: 0; }
+.pc-dock .pc-page .pc-list { flex: 1 1 0; min-height: 0; max-height: none; }
+.pc-dock .pc-page .pc-panel { flex: 0 1 auto; margin-top: auto; }   /* a list to pick from: by the input */
+.pc-dock .pc-page .pc-history .pc-line { max-width: 90ch; }
+.pc-dock .pc-page .pc-tpanel { max-height: none; }
+.pc-page .pc-tlist { flex: 1; max-height: none; }
+.pc-page .pc-line, .pc-page .pc-row, .pc-page .pc-tile, .pc-page .pc-tools > button { box-shadow: none; }
+/* "This room": its people and groups on one line each, its pictures as small squares. */
+.pc-names { min-width: 0; margin-left: auto; text-align: right; overflow-wrap: anywhere; }
+.pc-gallery { flex-wrap: wrap; }
+.pc-gallery .pc-img { width: 84px; height: 84px; margin: 0; object-fit: cover; }
+
+/* The icon of a message is pressed: who wrote it and when, where its text was. */
+.pc-wrap .pc-kind > .pc-face { border: 0; padding: 0; background: none; display: inline-flex; cursor: pointer; border-radius: 50% !important; }   /* over the bar's square buttons */
+.pc-wrap .pc-face[aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent, #2563eb); }
+.pc-told { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.pc-told > :not(b) { color: var(--dock-text-secondary); font-size: var(--pc-fs-sm); font-variant-numeric: tabular-nums; }
+/* A room page's pictures tab: the list from the top, the pictures large, nothing to write in. */
+.pc-filesview .pc-compose { display: none; }
+.pc-dock .pc-filesview .pc-panel { flex: 1 1 0; margin-top: 0; }
+.pc-filesview .pc-acts:empty { display: none; }
+.pc-dock .pc-filesview .pc-acts { width: auto; }
+.pc-filesview .pc-gallery .pc-img { width: 168px; height: 168px; }
+
+/* Dark: the message boxes and what stands in them, which the rules above paint for a white page. */
+.neon-dark .pc-line:is(.mine,.pc-incoming) { color: var(--dock-text-primary); }
+.neon-dark .pc-line.mine, .neon-dark .pc-line.mine.pc-note { background: #1a1a25; }
+.neon-dark .pc-line.pc-incoming { background: #241f45; }
+.neon-dark .pc-wrap .pc-line:is(.mine,.pc-incoming) > .pc-kind { background: inherit; border-color: var(--dock-border-strong); }
+.neon-dark .pc-history .pc-kind > .pc-message-id, .neon-dark .pc-note-label { color: var(--dock-text-secondary); }
+.neon-dark .pc-at.pc-codex-chip { color: #c9c1ff; background: #1a1a25; box-shadow: inset 0 0 0 1px #5a4fa0; }
+.neon-dark .pc-steer { background: #1a1a25; color: #9cc2ff; border-color: #3d5a86; }
+.neon-dark .pc-pinned-wait .pc-stop { background: #1a1a25; color: #fca5a5; border-color: #7f3a42; }
+.neon-dark .pc-stop:hover:not(:disabled) { background: #3b232a; }
+.neon-dark .pc-history-scroll::-webkit-slider-thumb { background: #9391a899; }
+.neon-dark .pc-history-scroll::-moz-range-thumb { background: #9391a899; }

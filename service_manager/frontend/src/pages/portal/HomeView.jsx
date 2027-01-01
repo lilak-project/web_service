@@ -60,7 +60,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
     else for (const p of projs[c.name] || []) {
       const own = c.project_card && groupOf[`${c.name}/${p.name}`]     // each project card has its own group
       if (own?.hidden || projectRowHidden(c, p, cards)) continue      // a card hidden from the bar is not on Home either
-      rows.push({ ...base, ...(c.project_card ? { group: groupName(own), gid: own?.id || '', ckey: `${c.name}/${p.name}` } : {}), key: `${c.name}/${p.name}`, proj: p.name, label: p.label,
+      rows.push({ ...base, ...(c.project_card ? { group: (groups || []).filter((x) => (x.members || []).includes(`${c.name}/${p.name}`)).map(groupName).join(', '), gid: own?.id || '', ckey: `${c.name}/${p.name}` } : {}), key: `${c.name}/${p.name}`, proj: p.name, label: p.label,
         // The name the sidebar shows: the project card's (with this account's own name for it), else the project's.
         shown: (cards || []).find((x) => x.name === c.name && x.project_card === p.name)?.label || p.label || p.name, running: !!p.running, resting: !!p.resting, enter: !!p.can_enter })
     }
@@ -219,7 +219,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
   const grouped = view === 'group' && !words.length
   const bandsOf = [...sortedGroups, ...(sortedGroups.some((g) => g.loose) ? [] : [{ id: '@none', loose: true }])]
     // Inside a group, in its own member order (the order the bar shows).
-    .map((g) => [g, rows.filter((r) => (g.loose ? !r.gid : r.gid === g.id))
+    .map((g) => [g, rows.filter((r) => (g.loose ? !r.gid : r.gid === g.id || (g.members || []).includes(r.ckey)))
       .map((r, n) => [r, g.loose ? n : ((g.members || []).indexOf(r.ckey) + 1 || 1e6) * 1e3 + n])
       .sort((a, b) => a[1] - b[1]).map(([r]) => r)])
     .filter(([g, list]) => list.length || (edit && !g.loose))

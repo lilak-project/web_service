@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from .. import models, permissions, prefs, project_runtime as pr
-from .. import forget, idle, ports, registry, security
+from .. import forget, idle, ports, registry, room_agent, rooms, security
 from ..adapters.base import NoFreePort
 from ..db import SessionLocal, get_db
 from ..deps import require_portal_admin, require_portal_user
@@ -82,8 +82,9 @@ def list_projects(svc: str, user: models.User = Depends(require_portal_user),
     out = []
     for p in pr.list_projects(svc):
         proj = p["name"]
-        mine = permissions.owner_allows(user, svc, proj)      # an owner's own room is shut to managers too
-        has_grant = mine and (svc_grant or proj in proj_grants)
+        asked = rooms.guest(user, svc, proj)
+        mine = asked or permissions.owner_allows(user, svc, proj)      # an owner's own room is shut to managers too
+        has_grant = asked or (mine and (svc_grant or proj in proj_grants))
         enter = has_grant and enter_ok
         can_req = mine and (not admin) and (not has_grant)
         out.append({
@@ -128,6 +129,8 @@ def create_project(svc: str, body: NewProject,
                             f"'{body.name}' 이름의 지난 대화가 남아 있습니다. 다른 이름을 쓰세요.")
     try:
         made = pr.create_project(svc, body.name.strip())
+        if caps.get("owner_rooms"):
+            room_agent.forget(f"{svc}/{made['name']}")
         try:
             from . import service_groups
             service_groups.file_in_own_group(svc, made["name"], user.username)
@@ -360,6 +363,12 @@ def _set_service(svc: str) -> bool:
     return bool((registry.read_manifest(svc).get("capabilities") or {}).get("multi_project"))
 
 
+def _no_room(svc: str) -> None:
+    """A set holds one project of a service; a group may have many rooms, so the room says which groups it is in."""
+    if rooms.has_rooms(svc):
+        raise HTTPException(400, "대화방은 방 설정에서 그룹을 고릅니다. (A chat room's groups are chosen in its own settings.)")
+
+
 def _set_maker(user: models.User = Depends(require_portal_user), db: Session = Depends(get_db)) -> models.User:
     """A manager, or a project's admin: they may make a set from a template (and are
     made admin of the projects it creates)."""
@@ -390,6 +399,7 @@ def put_share_sets(body: ShareSets, _: models.User = Depends(require_portal_admi
             # (GANIL DAQ, hv, elog) by "" — the service itself. Neither shares tags unless it does (shares_tags).
             if svc not in names:
                 raise HTTPException(400, f"'{svc}' 는 설치된 서비스가 아닙니다")
+            _no_room(svc)
             if not _set_service(svc):
                 if proj != "":
                     raise HTTPException(400, f"'{svc}' 는 프로젝트가 하나인 서비스라 프로젝트 이름 없이(\"\") 넣습니다")
@@ -457,7 +467,7 @@ def labels_follow(before: list[dict], after: list[dict]) -> None:
 # ponytail: three shapes named here; a manager's own templates can live in share_sets.json when wanted.
 # `hidden`: the services a set made from it keeps off the cover (saved in the set, changed on the set screen).
 SET_TEMPLATES = [
-    {"name": "jobboard", "services": ["jobboard", "runboard", "project_manager", "inbox", "parameters", "reference_manager", "note"],
+    {"name": "jobboard", "services": ["jobboard", "runboard", "project_manager", "inbox", "parameters", "reference_manager", "note", "chat"],
      "hidden": ["project_manager", "inbox"]},
     {"name": "manage", "services": ["project_manager", "inbox", "activities", "authors", "reference_manager",
                                     "note", "paperwork", "mail"], "hidden": ["project_manager", "inbox"]},
@@ -547,7 +557,7 @@ def save_set_template(body: SaveTemplate, _: models.User = Depends(require_porta
     st = next((x for x in registry.share_sets()[0] if body.set and body.set in (x.get("id"), x.get("name"))), None)
     if not st or not st.get("members"):
         raise HTTPException(404, "그런 세트가 없습니다.")
-    services = list(st["members"])
+    services = list(st["members"]) + sorted({k.partition("/")[0] for k in rooms.in_group(st.get("id") or "-")})
     t = {"name": name, "services": services, "hidden": sorted(set_hidden(st) & set(services)), "from": st.get("name")}
     _write_templates([x for x in saved_templates() if x["name"] != name] + [t])
     return t
@@ -597,7 +607,8 @@ def _seed_guideline(proj: str, user: models.User) -> str:
 def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: Session = Depends(get_db)):
     """A set made, or filled up, in one go: for each service it lacks, a project
     (named `project`, else the set's name) is made where it does not exist yet
-    and joined to the set. Members the set already has stay as they are."""
+    and joined to the set. Members the set already has stay as they are. Of a service of rooms (chat), which are
+    no members, a room is made in the group unless it has one; it is put into the group's notes each day once an agent is connected."""
     import copy
     name = body.name.strip()
     proj = (body.project or name).strip()
@@ -616,7 +627,8 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     if body.hidden is not None:
         target["hidden"] = sorted(set(body.hidden))
     names = set(registry.list_service_names())
-    todo = [svc for svc in dict.fromkeys(body.services) if svc not in target["members"]]
+    roomy = [svc for svc in dict.fromkeys(body.services) if rooms.has_rooms(svc)]
+    todo = [svc for svc in dict.fromkeys(body.services) if svc not in target["members"] and svc not in roomy]
     # A one-project service joins as itself, "", or by the one project it keeps to (mail). There is one of
     # it: held by another set, or not this person's to give, it is left out and the set is made without it.
     whole = {svc: pr.the_one(svc) for svc in todo if svc in names and (not _set_service(svc) or pr.the_one(svc))}
@@ -658,6 +670,19 @@ def make_share_set(body: MakeSet, user: models.User = Depends(_set_maker), db: S
     db.commit()
     registry.write_share_sets(sets)
     _sync_groups()
+    sid = next((s.get("id") for s in registry.share_sets()[0] if s["name"] == name), None)      # none: nothing joined it
+    for svc in roomy if sid else []:
+        if any(k.startswith(f"{svc}/") for k in rooms.in_group(sid)):
+            continue
+        from . import chat
+        room = chat.new_room(db, svc, f"{registry.read_manifest(svc).get('label') or svc} ({name})", user, proj)
+        made.append(f"{svc}/{room}")
+        if not permissions.is_admin(user):
+            db.add(models.ServicePermission(user_id=user.id, service_name=svc, project=room, is_admin=True))
+            db.commit()
+        rooms.write(svc, room, {**rooms.read(svc, room), "tidy": True})
+        chat._set_access(svc, room, user, groups=[sid])
+        chat.open_room(chat.RoomBody(service=svc, project=room), db, user)
     # A jobboard set's fresh note project starts with the guideline for the agents who will work in it.
     guide = _seed_guideline(proj, user) if f"note/{proj}" in made and "jobboard" in target["members"] else ""
     return {"sets": sets, "stored": True, "made": made, "joined": todo, "skipped": skipped, "guideline": guide,

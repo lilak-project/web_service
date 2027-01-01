@@ -135,7 +135,8 @@ def list_services(
         # Hidden in manage mode, or inside a group that is hidden as a whole.
         # "No group" hidden takes every service filed nowhere with it.
         from .service_groups import all_groups, loose
-        in_hidden_group = {m for g in all_groups() if g.get("hidden") for m in g.get("members", [])}
+        in_hidden_group = {m for g in all_groups() if g.get("hidden") for m in g.get("members", [])} \
+            - {m for g in all_groups() if not g.get("hidden") for m in g.get("members", [])}      # a room may be in both
         filed = {m for g in all_groups() for m in g.get("members", [])}
         loose_hidden = bool(loose().get("hidden"))
         key = lambda s: f"{s['name']}/{s['project_card']}" if s.get("project_card") else s["name"]   # noqa: E731

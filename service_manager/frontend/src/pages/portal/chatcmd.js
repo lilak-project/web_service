@@ -7,6 +7,7 @@ export const OPTS = { pos: ['hj', 'lj', 'hk', 'lk'], size: ['s', 'm', 'l'], heig
 export const CMDS = [
   { name: 'issue', opts: ['bug', 'idea', 'ask', 'local'], more: true, alias: ['report', '이슈', 'ㅇㅅ'] },
   { name: 'todo', more: true, alias: ['할일', 'ㅎㅇ'] },
+  { name: 'daily', more: true, alias: ['데일리', 'ㄷㅇㄹ'] },
   { name: 'move', opts: OPTS.pos, alias: ['이동', 'ㅇㄷ'] },
   { name: 'size', opts: OPTS.size, alias: ['크기', 'ㅋㄱ'] },
   { name: 'height', opts: OPTS.height, alias: ['높이', 'ㄴㅇ'] },
@@ -27,6 +28,24 @@ export const vimMessage = (arg) => (!arg ? 'toggle' : arg === 'on' ? true : arg 
 export const cmdOf = (w) => {
   const x = String(w || '').toLowerCase()
   return (CMDS.find((c) => c.name === x || (c.alias || []).includes(x)) || {}).name || ''
+}
+/** The rooms a typed word fits, in the order given: every word of `q` is in the room's name or its key. */
+export const roomsFor = (rooms, q, label) => {
+  const words = String(q || '').normalize().toLowerCase().split(/\s+/).filter(Boolean)
+  return rooms.filter((r) => { const name = `${label(r.key)} ${r.key} ${(r.groups || []).map((g) => g.name).join(' ')}`.normalize().toLowerCase(); return words.every((w) => name.includes(w)) })
+}
+/** Which room ⌘I / ⌘J opens (`keys`: the account's own choice, { i, j }): the people's one, the agent's one.
+ *  ⌘J first looks for a room in the group of the service on screen (`here`: its card key), one with an agent before one without. */
+export const keyRoom = (keys, k, rooms = [], here = '') => {
+  const near = k === 'j' && here ? rooms.filter((r) => (r.groups || []).some((g) => g.reach.includes(here))) : []
+  return (near.find((r) => r.agent) || near[0])?.key || keys?.[k] || (k === 'i' ? 'portal' : 'system')
+}
+/** `- [ ] text » 2027-01-03` → { done, text, due }; null for any other line. */
+export const todoOf = (line) => {
+  const m = /^\s*[-*] \[([ xX])\]\s+(.*)$/.exec(line)
+  if (!m) return null
+  const due = /(?:^|\s)(?:»|>>|📅)\s*(\d{4}-\d{2}-\d{2})(?=\s|$)/.exec(m[2])
+  return { done: m[1] !== ' ', text: (due ? m[2].replace(due[0], '') : m[2]).trim(), due: due?.[1] || '' }
 }
 /** `#12` in a line: a link to that issue (not `&#12;`, not `a#12`). */
 export const REF_RE = /(?<![\w&#])#(\d{1,5})\b/

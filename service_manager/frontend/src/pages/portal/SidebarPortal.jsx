@@ -22,7 +22,7 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
-import { accountOf, frameFor, framesSeen, frozenSizes, heldWidth, setMember, cardKey, cardAt, chatKey, shotKey, issueKey, escPress, firstFour, holdsSel, staysOpen, frameAltKey, noProjects, hiddenWithGroup, startFolded, markIcon, PEEK_MS, readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from './groupcards'
+import { serviceBands, projectCards, groupNames, accountOf, frameFor, framesSeen, frozenSizes, heldWidth, setMember, cardKey, cardAt, chatKey, shotKey, escPress, firstFour, holdsSel, staysOpen, frameAltKey, noProjects, hiddenWithGroup, startFolded, markIcon, PEEK_MS, readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from './groupcards'
 import { captureShot } from './captureShot'
 import { ShotView, CAPTURES_CHANGED, openCapture } from './Captures'
 import CloseX from './CloseX'
@@ -241,17 +241,17 @@ function readSel() {
 // dock and neon services were their own pages; they are on the services page now.
 const readMenu = () => { const m = new URLSearchParams(window.location.search).get('m') || ''; return m === 'dock' || m === 'neon' ? 'map' : m }
 // A service's manage page opened inside the menu rides as ?g= (+ &w=1 when opened as the
-// whole service), so a reload stays on it — under its menu page (?m=) — instead of Home.
+// whole service, 2 when from its own card in service mode: no menu beside it), so a reload stays on it — under its menu page (?m=) — instead of Home.
 function readManage() {
   const q = new URLSearchParams(window.location.search)
   const g = q.get('g') || ''
-  return g ? (q.get('w') ? { svc: g.split('/')[0], proj: '', whole: true } : { svc: g, proj: '' }) : null
+  return g ? (q.get('w') ? { svc: g.split('/')[0], proj: '', whole: true, bar: q.get('w') === '2' } : { svc: g, proj: '' }) : null
 }
 function writeSel(sel, menu, mg = null) {
   const q = new URLSearchParams(window.location.search)
   if (sel?.svc) { q.set('s', sel.svc); sel.proj ? q.set('p', sel.proj) : q.delete('p') }
   else { q.delete('s'); q.delete('p') }
-  if (mg?.svc) { q.set('g', mg.svc); mg.whole ? q.set('w', '1') : q.delete('w') }
+  if (mg?.svc) { q.set('g', mg.svc); mg.whole ? q.set('w', mg.bar ? '2' : '1') : q.delete('w') }
   else { q.delete('g'); q.delete('w') }
   if (menu && menu !== 'home') q.set('m', menu)
   else q.delete('m')
@@ -473,21 +473,21 @@ export default function SidebarPortal({
     const s0 = readSel()
     return new Set(s0?.svc && s0.proj ? [s0.svc] : [])
   })
-  // List or groups: the bar's choice on the account (prefs.homeView); Home keeps its own (#47, below).
-  // Absent = groups; the bar's own switch saves it.
-  const [groupView, setGroupView] = useState(() => {
-    try { return JSON.parse(user?.preferences_json || '{}').homeView !== 'list' } catch { return true }
+  // List, groups or services ('service': one card a service, its projects of every group beside the bar): the bar's
+  // choice on the account (prefs.homeView); Home keeps its own (#47, below).
+  // Absent = groups; the bar's own switches save it.
+  const [barView, setBarView] = useState(() => {
+    try { const v = JSON.parse(user?.preferences_json || '{}').homeView; return ['list', 'service'].includes(v) ? v : 'group' } catch { return 'group' }
   })
-  const flat = !groupView
-  const saveView = (v) => { setGroupView(v === 'group'); launcher.put('/account/prefs', { homeView: v }).catch(() => {}) }
-  const setFlat = (fn) => saveView(fn(flat) ? 'list' : 'group')
+  const flat = barView === 'list'
+  const saveView = (v) => { setBarView(v); setFly(null); launcher.put('/account/prefs', { homeView: v }).catch((e) => notify(errText(e, tr('p_failed')), 'bad')) }
   // Home's own list / group switch (#47): it changes Home only, never the sidebar's group mode.
   // Nothing kept yet: groups (HOME_VIEW_DEFAULT); a view someone picked stays theirs.
   const [homeView, setHomeViewS] = useState(() => readHomeView(typeof localStorage === 'undefined' ? null : localStorage, HOME_VIEW_DEFAULT))
   const setHomeView = (v) => { setHomeViewS(v); writeHomeView(typeof localStorage === 'undefined' ? null : localStorage, v) }
   // The group open beside the bar (#55): its card key (`#g:<id>`), one at a time, not
   // remembered. In manage mode it is the group whose cards the manage bar lists.
-  const [fly, setFly] = useState(null)
+  const [fly, setFly] = useState(() => (manageLink?.bar ? `#g:svc:${manageLink.svc}` : null))
   // Where the column stands: the bar's right edge, measured (the bar's width depends on
   // folded/compact and animates).
   const [flyLeft, setFlyLeft] = useState(0)
@@ -657,6 +657,24 @@ export default function SidebarPortal({
     window.addEventListener('message', on)
     return () => window.removeEventListener('message', on)
   }, [])
+  // A chat room's own page (lilak_rack/chat) leaves the room under its bar to the portal's chat:
+  // `lilak:chat-page` { room, top, view }, room '' while its settings are up. By the frame's address. `lilak:chat-talk` back
+  // to it: its conversation's tab; `lilak:chat-size` { size }: the chat's, which its tabs take too.
+  const [chatPages, setChatPages] = useState({})
+  const [chatPageEl, setChatPageEl] = useState(null)
+  useEffect(() => {
+    const on = (e) => {
+      if (e.origin !== window.location.origin || e.data?.type !== 'lilak:chat-page') return
+      const f = [...(panelRef.current?.querySelectorAll('iframe.pl-frame') || [])].find((x) => x.contentWindow === e.source)?.getAttribute('src')
+      if (!f) return
+      const room = /^chat\/[A-Za-z0-9_-]{1,64}$/.test(e.data.room) ? e.data.room : ''
+      setChatPages((all) => ({ ...all, [f]: room ? { room, top: Math.max(0, Number(e.data.top) || 0), view: e.data.view === 'files' ? 'files' : 'talk',
+        talk: () => e.source?.postMessage({ type: 'lilak:chat-talk' }, window.location.origin),
+        fit: (size) => e.source?.postMessage({ type: 'lilak:chat-size', size }, window.location.origin) } : null }))
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [])
   // The chat starts where the page does: past the bar AND whatever column sits beside it (the
   // settings or manage menu), measured, not guessed from the bar's width — guessing put it over
   // the manage menu (issue #56).
@@ -729,6 +747,7 @@ export default function SidebarPortal({
     return () => ro.disconnect()
   }, [fly])
   const offRef = useRef(() => {})
+  const besideRef = useRef(false)
   // ── command mode (the user's note "명령모드") ──────────────────────────────
   // ONE mode, the portal's (2026-12-13: the service's own, racklist cmdkeys, is no longer turned on).
   // Esc, from anywhere — the bar, the service in the panel, a field — goes into it; Esc again does
@@ -826,27 +845,16 @@ export default function SidebarPortal({
     return c ? cardKey(c) : ''
   }
   foldKey.current = (e) => {
-    // ⌘J / Ctrl+J, anywhere (a field, a service's frame): straight into the chat's writing bar.
-    // By the key's place (KeyJ), so it works on a Korean layout (ㅓ) too.
-    if (chatKey(e)) {
+    // ⌘I and ⌘J (Ctrl too), anywhere (a field, a service's frame): the chat, each on its own room, or the
+    // list of rooms when it is there already (PortalChat). Before any service's own use of them (2027-01-01).
+    const talk = chatKey(e)
+    if (talk) {
       e.preventDefault()
-      forChat()
-      setChatOpen(true)
-      window.dispatchEvent(new Event('lilak:chat-focus'))
+      if (!e.repeat) window.dispatchEvent(new CustomEvent('lilak:chat-key', { detail: talk }))
       return
     }
     // ⌘S / Ctrl+S, anywhere, as command-mode s. A service that saves on it (nptool_runner's script)
     // takes it first and holds it back (defaultPrevented): then it is that service's, not a capture.
-    // ⌘I / Ctrl+I, anywhere: the chat in /issue, what was typed there kept. A service that uses it
-    // (note's editor: italic) takes it first and holds it back, so it stays that service's there.
-    if (issueKey(e)) {
-      if (e.defaultPrevented) return
-      e.preventDefault()
-      forChat()
-      setChatOpen(true)
-      window.dispatchEvent(new Event('lilak:chat-issue'))
-      return
-    }
     if (shotKey(e)) {
       if (e.defaultPrevented) return
       e.preventDefault()                          // never the browser's "save page"
@@ -918,7 +926,7 @@ export default function SidebarPortal({
     // On a group's card l (or Enter) opens it beside the bar and the keys go into it; h comes back.
     if ((k === 'l' || k === 'ArrowRight' || k === 'Enter') && a.zone === 'side' && a.key.startsWith('#g:') && !manage) {
       e.preventDefault()
-      setFly(a.key)
+      if (fly !== a.key) list[idx]?.querySelector('.pl-row')?.click()
       setTimeout(() => { at.current = { zone: 'fly', key: a.key, i: 0 }; paint() }, 0)
       return
     }
@@ -1015,8 +1023,8 @@ export default function SidebarPortal({
     const off = (e) => {
       if (cmdRef.current) byMouse.current = true
       setCmd(false)
-      // A press outside the open group (and its card) closes it; managing keeps it.
-      if (!manageRef.current && !e?.target?.closest?.('.pl-fly, .pl-gcard')) setFly(null)
+      // A press outside the open group (and its card) closes it; managing keeps it, and a service's page beside its column.
+      if (!manageRef.current && !besideRef.current && !e?.target?.closest?.('.pl-fly, .pl-gcard')) setFly(null)
     }
     offRef.current = off
     window.addEventListener('mousedown', off)
@@ -1188,7 +1196,7 @@ export default function SidebarPortal({
   // Picking a service shuts the open group (#55) — not a multi-project service whose
   // project list just opened inside it.
   useEffect(() => {
-    if (manageRef.current) return
+    if (manageRef.current || (sel?.bar && view === 'manage')) return
     if (!staysOpen(cardAt(cards, sel), sel, view)) setFly(null)
   }, [sel?.svc, sel?.proj, view])   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1236,7 +1244,7 @@ export default function SidebarPortal({
     let looseAt = -1
     for (const g of gs) {
       if (g.loose) { looseAt = out.length; out.push(null); continue }
-      const items = (g.members || []).map((k) => byKey.get(k)).filter((c) => c && !taken.has(cardKey(c)))
+      const items = (g.members || []).map((k) => byKey.get(k)).filter((c) => c && (g.share_set || !taken.has(cardKey(c))))   // a chat room stands in every linked group it is in
       // A builtin that did not exist when the System band was materialised is
       // still a system tool. Without this it lands in "No group", which no
       // admin asked for and which looks like a bug in the new tool.
@@ -1273,8 +1281,28 @@ export default function SidebarPortal({
     return out.filter(Boolean)
   }, [cards, groups, flat, manage, isManager, signedOut, lang, showAll, fullOrder, cardsLoading])
 
+  // Service mode. Managing arranges groups, so there the bar is in groups. A hidden card stays out here too; a
+  // hidden group does not take its cards along (the group is not asked about).
+  const bySvc = barView === 'service' && !manage && !signedOut
+  const barBands = useMemo(() => (bySvc ? serviceBands((cards || []).filter((c) => !c.hidden && !noProjects(c, isManager)), lookOf) : bands),
+    [bySvc, bands, cards, isManager])
+  // A service's card was pressed there: its settings in the panel, its column beside them and not over them.
+  const svcPage = bySvc && view === 'manage' && !!sel?.bar
+  besideRef.current = svcPage
+  const [svcRows, setSvcRows] = useState({})    // service → its projects as read, for one drawn as one card
+  const flySvc = bySvc ? barBands.find((b) => b.g?.svc && `#g:${b.g.id}` === fly && !b.card.project_card)?.g.svc : ''
+  useEffect(() => {
+    if (!flySvc) return
+    // Read at every opening; the last rows stay up meanwhile.
+    launcher.get(`/services/${flySvc}/projects`).then((r) => setSvcRows((o) => ({ ...o, [flySvc]: r.data }))).catch(() => setSvcRows((o) => ({ ...o, [flySvc]: o[flySvc] || [] })))
+  }, [flySvc])
+
   // ── manage mode: drag to arrange ────────────────────────────────────────
-  const gidOf = (key) => (groups || []).find((g) => (g.members || []).includes(key))?.id ?? null
+  // A chat room is in several: the open group's is the one meant.
+  const gidOf = (key) => {
+    const has = (groups || []).filter((g) => (g.members || []).includes(key))
+    return (has.find((g) => gkey(g) === fly) || has[0])?.id ?? null
+  }
   // A share set's group follows its set: nothing goes in or out by dragging. Said
   // while dragging (an X on the band, a no-drop cursor), not after the drop.
   const setLocked = (gid) => !!(gid && (groups || []).find((g) => g.id === gid)?.share_set)
@@ -1719,6 +1747,7 @@ export default function SidebarPortal({
   const alive = signedOut ? [] : [...Object.keys(kept), ...seen.filter((f) => keep[f]
     && (!cards?.length || cards.some((c) => c.name === f.split('/')[2])))]
   const shownFrame = !(signedOut && view !== 'live') && view === 'service' && src ? frameFor(src, alive) : null
+  const chatPage = shownFrame ? chatPages[shownFrame] : null
   useEffect(() => { setVimOn(false) }, [shownFrame])
   // Sorted: a frame that changes its place among the others is loaded again by the browser.
   const frames = [...new Set([...alive, ...(shownFrame ? [shownFrame] : [])])].sort()
@@ -1876,23 +1905,23 @@ export default function SidebarPortal({
         text: tr('p_ctx_show_all'), run: () => toggleShowAll(ctx.g.id) },
       { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'), run: () => arrangeGroup(ctx.g) },
     ])
-    const s = ctx.s
+    const s = ctx.s, isSplit = !s.of && (!!s.project_card || !!s.split)      // `of`: a project of a service drawn as one card (service mode)
     // A multi-project service with no main project has no page of its own.
     const path = s.builtin ? null : s.multi_project ? (s.entry_project ? `/pp/${s.name}/${s.entry_project}/` : null) : `/p/${s.name}/`
     const items = [
       path && { k: 'win', icon: 'link', text: tr('p_ctx_new_window'), run: () => window.open(path, '_blank') },
       // A service whose card goes straight into its main project still has others.
       s.multi_project && s.entry_project && !manage && { k: 'projs', icon: 'folder', text: tr('p_ctx_projects'),
-        run: () => { leaveSettings(); setSel({ svc: cardKey(s), proj: '' }); setView('service'); fold() } },
+        run: () => { leaveSettings(); setSel({ svc: cardKey(s.of || s), proj: '' }); setView('service'); fold() } },
       isManager && !s.builtin && (!s.multi_project || s.entry_project) && { k: 'run', icon: s.multi_project || !s.running ? 'play' : 'x',
         text: s.multi_project ? tr('p_ctx_start_entry', s.entry_project) : s.running ? tr('p_ctx_stop') : tr('p_ctx_start'),
         run: () => power(s, s.multi_project || !s.running ? 'start' : 'stop') },
       isManager && !s.builtin && s.multi_project && s.entry_project && { k: 'stop', icon: 'x',
         text: tr('p_ctx_stop_entry', s.entry_project), run: () => power(s, 'stop') },
-      isManager && s.multi_project && { k: 'split', icon: 'folder', text: tr(s.project_card ? 'p_ctx_unsplit' : 'p_ctx_split'),
-        run: () => launcher.put('/admin/home-service', { name: s.name, split: !s.project_card })
+      isManager && s.multi_project && { k: 'split', icon: 'folder', text: tr(isSplit ? 'p_ctx_unsplit' : 'p_ctx_split'),
+        run: () => launcher.put('/admin/home-service', { name: s.name, split: !isSplit })
           .then(() => onRefresh?.()).catch((e) => notify(errText(e, tr('p_failed')), 'bad')) },
-      { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'), run: () => goManage(s) },
+      { k: 'mg', icon: 'gear', text: tr('p_ctx_manage'), run: () => goManage(s.of || s) },
     ].filter(Boolean)
     return ctxList(items)
   }
@@ -1985,6 +2014,7 @@ export default function SidebarPortal({
             <span className="pl-txt">
               {s.label || s.name}
               {back && <small className="pl-sub">{back.k ? back.name : tr('p_card_prev_none')}</small>}
+              {bySvc && inFly && <small className="pl-sub">{groupNames(groups, s).join(', ') || tr('p_no_group')}</small>}
               {multi && s.projects_count != null && <small>({s.projects_count})</small>}
             </span>
             {hot >= 0 && <kbd className="pl-key">{hot + 1}</kbd>}
@@ -2042,8 +2072,36 @@ export default function SidebarPortal({
       </div>
     )
   }
+  /** A service as one card (service mode): its own tile and name; pressed, its projects of every group stand in the
+   *  column a group's services stand in, and a manager gets the service's settings in the panel. */
+  const svcCard = (b) => {
+    const { g, card: c, items } = b, k = gkey(g), n = flyItemsOf(b)?.length ?? c.projects_count
+    const inside = view === 'service' && holdsSel(items, sel)
+    const lit = fly === k || (svcPage && sel.svc === c.name)
+    const menu = (x, y) => setCtx({ s: cardAt(cards, { svc: c.name }), x, y })
+    return (
+      <div key={k} data-key={k} className={`pl-card pl-gcard${lit ? ' on' : ''}${inside ? ' inside' : ''}`}
+        onContextMenu={(e) => { e.preventDefault(); menu(e.clientX, e.clientY) }} {...longPress(menu)}>
+        <button type="button" className="pl-row" aria-expanded={fly === k} title={mini ? g.name : undefined}
+          onClick={() => {
+            if (fly === k) { setFly(null); return }
+            setFly(k)
+            if (isManager) { leaveSettings(); setSel({ svc: c.name, proj: '', whole: true, bar: true }); setView('manage') }
+          }}>
+          <Tile icon={svcIcon(c)} color={c.color} look={lookOf(c)} on={lit || inside} busy={items.some(busyCard)} />
+          <span className="pl-txt">{g.name}</span>
+          <span className="pl-gcount">{n > 99 ? '99+' : n}</span>
+        </button>
+      </div>
+    )
+  }
+  // A page's card has its number for an icon (webpages): the service's own is a window, as in its settings.
+  const svcIcon = (c) => { const i = c.mode === 'static' ? 'app-window' : c.icon || 'circle'; return iconFor ? iconFor(c.name, i) : i }
+  // What the column lists: a group's cards; a service's project cards, read when it is drawn as one card (null: not yet).
+  const flyItemsOf = (b) => (b.g.svc && !b.card.project_card ? projectCards(b.card, svcRows[b.g.svc]) : b.items)
   // The open group's band: its cards for the column beside the bar, or the manage bar's list.
-  const flyBand = fly ? bands.find((b) => b.g && gkey(b.g) === fly) : null
+  const flyBand = fly ? barBands.find((b) => b.g && gkey(b.g) === fly) : null
+  const flyCards = flyBand && !manage ? flyItemsOf(flyBand) : null
   // The chat starts past the open group's column (214px, --b2w), not under it.
   const pcAt = flyBand && !manage ? Math.max(pcLeft, flyLeft + 214 + 8) : pcLeft
 
@@ -2222,6 +2280,16 @@ export default function SidebarPortal({
     else openService(c)
   }
 
+  /** How the bar is laid out: one button that says it, each press the next (user, 2027-01-01). Managing has no service
+   *  mode (it arranges groups), so there it goes between the two. */
+  const views = manage ? ['list', 'group'] : ['list', 'group', 'service']
+  const viewAt = manage && !flat ? 'group' : barView
+  const viewButton = (
+    <button type="button" className="pl-c2" title={tr('p_bar_view_next')} onClick={() => saveView(views[(views.indexOf(viewAt) + 1) % views.length])}>
+      <Icon name={{ list: 'list-bullets', group: 'tree', service: 'stack' }[viewAt]} size={15} />
+      <span className="pl-txt">{tr('p_bar_view', tr(`p_home_view_${viewAt}`))}</span>
+    </button>
+  )
 
   return (
     <div className={`pl-root${mini ? ' mini' : ''}${view === 'settings' ? ' settings' : ''}`
@@ -2277,10 +2345,10 @@ export default function SidebarPortal({
           clearTimeout(th._fade)
           th._fade = setTimeout(() => th.classList.remove('on'), 900)
         }}>
-          {bands.map(({ g, items, solo }) => (g ? groupCard(g, items) : (
-            <div key={solo ? `solo:${cardKey(items[0])}` : 'ungrouped'} style={{ display: 'contents' }}
-              {...(manage && !solo ? bandProps(null) : {})}>
-              {items.map((c) => serviceCard(c))}
+          {barBands.map((b) => (b.g?.svc ? svcCard(b) : b.g ? groupCard(b.g, b.items) : (
+            <div key={b.solo ? `solo:${cardKey(b.items[0])}` : 'ungrouped'} style={{ display: 'contents' }}
+              {...(manage && !b.solo ? bandProps(null) : {})}>
+              {b.items.map((c) => serviceCard(c))}
             </div>
           )))}
         </div>
@@ -2336,14 +2404,14 @@ export default function SidebarPortal({
       {/* The open group (#55): a column beside the bar, over the page rather than
           pushing it, with the group's services one under another. */}
       {flyBand && !manage && (
-        <aside className="pl-fly" style={{ '--fly-left': `${flyLeft}px` }} role="dialog" aria-label={flyBand.g.label || flyBand.g.name || tr("p_group")}>
+        <aside className={`pl-fly${svcPage ? ' beside' : ''}`} style={{ '--fly-left': `${flyLeft}px` }} role="dialog" aria-label={flyBand.g.label || flyBand.g.name || tr("p_group")}>
           <div className="pl-b2head">
             <b>{flyBand.g.label || flyBand.g.name || tr("p_group")}</b>
-            <span className="pl-gcount">{flyBand.items.length}</span>
+            {flyCards && <span className="pl-gcount">{flyCards.length}</span>}
           </div>
           <div className="pl-nav2">
-            {flyBand.items.map((c) => serviceCard(c, true))}
-            {flyBand.items.length === 0 && <div className="pl-gempty">{tr('p_group_empty')}</div>}
+            {(flyCards || []).map((c) => serviceCard(c, true))}
+            {flyCards?.length === 0 && <div className="pl-gempty">{tr(flyBand.g.svc ? 'p_no_projects' : 'p_group_empty')}</div>}
           </div>
         </aside>
       )}
@@ -2354,7 +2422,7 @@ export default function SidebarPortal({
           replaces the first: the service bar stays, so there is always a way out
           and you can still see what is running. */}
       {/* Also over a service's page opened from a menu page: you are still in the menu. */}
-      <StepOut open={(manage) || view === 'settings' || (view === 'manage' && !manage)}
+      <StepOut open={(manage) || view === 'settings' || (view === 'manage' && !manage && !svcPage)}
         kind={manage ? 'manage' : 'settings'}>
         {manage ? (
           <>
@@ -2395,11 +2463,7 @@ export default function SidebarPortal({
                 settings menu carries, in the same class, so managing is one
                 more bar beside the first rather than a mode that rearranges
                 the one you had. */}
-            <button type="button" className={`pl-c2${flat ? '' : ' on'}`}
-              onClick={() => setFlat((f) => !f)}>
-              <Icon name="tree" size={15} />
-              <span className="pl-txt">{tr("p_group_mode")}</span>
-            </button>
+            {viewButton}
             <button type="button" className={`pl-c2${view === 'live' ? ' on' : ''}`}
               onClick={enterLive}>
               <Icon name="broadcast" size={15} />
@@ -2544,13 +2608,8 @@ export default function SidebarPortal({
               <Icon name="pin" size={15} />
               <span className="pl-txt">{tr('p_pin_sidebar')}</span>
             </button>
-            {/* The modes, here as well as on Home: group view (saved on the account, so
-                the switch on Home moves with it), live for everyone, manage for managers. */}
-            <button type="button" className={`pl-c2${flat ? '' : ' on'}`}
-              onClick={() => setFlat((f) => !f)}>
-              <Icon name="tree" size={15} />
-              <span className="pl-txt">{tr("p_group_mode")}</span>
-            </button>
+            {/* The modes: how the bar is laid out (saved on the account), live, manage. */}
+            {viewButton}
             <button type="button" className={`pl-c2${view === 'live' ? ' on' : ''}`}
               onClick={enterLive}>
               <Icon name="broadcast" size={15} />
@@ -2600,8 +2659,8 @@ export default function SidebarPortal({
             <>
               <div className="pl-scroll pl-setpage">
                 <AccountView isManager={isManager} onChanged={onRefresh} onAccountGone={onLogout}
-                  tab={settingsTab} onTab={onSettingsTab} hideMenu homeDefault={groupView ? 'group' : 'list'} agentFocus={agentFocus}
-                  onHomeDefault={(v) => setGroupView(v === 'group')} />
+                  tab={settingsTab} onTab={onSettingsTab} hideMenu homeDefault={barView} agentFocus={agentFocus}
+                  onHomeDefault={(v) => { setBarView(v); setFly(null) }} />
               </div>
               <SettingsStatus />
             </>
@@ -2694,6 +2753,7 @@ export default function SidebarPortal({
                 if (f === shownFrame && idle) { try { e.target.focus(); e.target.contentWindow.focus() } catch { /* external */ } }
               }} />
           ))}
+          {chatPage && <div ref={setChatPageEl} className="pc-dock pl-chatpage" style={{ top: chatPage.top }} />}
         </div>
       </main>
       {ctxMenu()}
@@ -2710,8 +2770,10 @@ export default function SidebarPortal({
       {shot?.view && <ShotView name={shot.name} onClose={() => setShot(null)} />}
       {!signedOut && user && (
         <div ref={chatHost} className={manage ? '' : 'pc-dock'} style={{ display: 'contents', '--pc-left': `${pcAt}px` }}>
-          <PortalChat open={chatOpen} onClose={(why) => { setChatOpen(false); if (why === 'esc') enterCmd() }} user={user} onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
-            cards={cards || []} onVim={sendVim} onGo={chatGoTo} onShoot={() => takeShot(true)} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
+          <PortalChat open={chatOpen} onOpen={() => { forChat(); setChatOpen(true) }} page={chatPage && chatPageEl ? { ...chatPage, el: chatPageEl } : null} onClose={(why) => { setChatOpen(false); if (why === 'esc') enterCmd() }} user={user}
+            here={view === 'service' && selSvc && !selSvc.builtin ? (selSvc.multi_project ? `${selSvc.name}/${selProj}` : selSvc.name) : ''}
+            onUnread={(n, a) => { setUnread(n); setAtMe(a) }} go={chatGo}
+            cards={cards || []} onMade={onRefresh} onVim={sendVim} onGo={chatGoTo} onShoot={() => takeShot(true)} onOpenCard={(c) => (c.multi_project && c.entry_project ? pickProject(c, c.entry_project) : openService(c))} />
         </div>
       )}
     </div>

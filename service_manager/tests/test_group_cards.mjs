@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { chatKey, shotKey, issueKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { chatKey, shotKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -166,7 +166,7 @@ console.log('one command mode ok')
   assert.ok(!/warning-circle/.test(pc) && /ISSUE\[m\.kind\]/.test(pc), "an issue's box wears its kind's mark from the issue list")
   assert.ok(/\.pc-tools > button \{[^}]*border-radius: 0/.test(css), 'square tiles')
   assert.ok(!/pc-grip|className="pc-atts">\{atts\.map/.test(pc), 'no grip tile, no chip row over the bar')
-  assert.ok(/panel === 'atts'/.test(pc) && /panel === 'rooms'/.test(pc) && /pc-badge/.test(pc), "the attach and room tiles open their lists in the history's place")
+  assert.ok(/panel === 'atts'/.test(pc) && /typing && picking && \(/.test(pc) && /pc-badge/.test(pc), "the attach and room tiles open their lists in the history's place")
   assert.ok(/pc-glyph">\/</.test(pc) && /!typing && !panel/.test(pc), '/commands and @names list in the history\'s place')
   assert.ok(chatKey({ metaKey: true, code: 'KeyJ', key: 'ㅓ' }) && chatKey({ ctrlKey: true, code: 'KeyJ', key: 'j' }), '⌘J / Ctrl+J, Korean layout too')
   assert.ok(!chatKey({ metaKey: true, shiftKey: true, code: 'KeyJ' }) && !chatKey({ code: 'KeyJ', key: 'j' }), 'not ⇧⌘J, not a bare j')
@@ -187,16 +187,14 @@ console.log('one command mode ok')
       && /33% \{ transform: rotate\(360deg\) scale\(1\.18\)/.test(ssx) && /48%, 100% \{/.test(ssx) && !/\.pl-shooting \{[^}]*animation/.test(ssx), 'turn, snap, rest; the cover still')
     // 2026-12-16: a whole round is always seen; a shot done mid-round lets the round end first.
     assert.ok(/onAnimationIteration=\{\(\) => \{ if \(shotOver\.current\) setShooting\(false\) \}\}/.test(spx) && /shootRef\.current = false\s*endCamera\(\)/.test(spx), 'the camera finishes its round') }
-  // ⌘I / Ctrl+I: the chat in /issue (Korean layout too); a service that takes it (note's italic) keeps it.
-  assert.ok(issueKey({ metaKey: true, code: 'KeyI', key: 'ㅑ' }) && issueKey({ ctrlKey: true, code: 'KeyI', key: 'i' }), '⌘I / Ctrl+I, Korean layout too')
-  assert.ok(!issueKey({ metaKey: true, shiftKey: true, code: 'KeyI' }) && !issueKey({ code: 'KeyI', key: 'i' }), 'not ⇧⌘I, not a bare i')
+  // ⌘I and ⌘J: a room each, by the key's place, before a service's own use of them (note's italic is a button).
+  assert.deepEqual([{ metaKey: true, code: 'KeyI', key: 'ㅑ' }, { ctrlKey: true, code: 'KeyJ', key: 'j' }, { metaKey: true, shiftKey: true, code: 'KeyI' }, { code: 'KeyI', key: 'i' }].map(chatKey), ['i', 'j', '', ''])
   { const spi = readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
     const pci = readFileSync(new URL('../frontend/src/pages/portal/PortalChat.jsx', import.meta.url), 'utf8')
-    assert.ok(/if \(issueKey\(e\)\) \{\s*if \(e\.defaultPrevented\) return[\s\S]{0,120}setChatOpen\(true\)\s*window\.dispatchEvent\(new Event\('lilak:chat-issue'\)\)/.test(spi), "⌘I: a service's own first, then the chat")
-    assert.ok(/'lilak:chat-issue'/.test(pci) && /setTag\('issue'\)/.test(pci), 'the chat takes /issue')
+    assert.ok(/const talk = chatKey\(e\)\s*if \(talk\) \{\s*e\.preventDefault\(\)/.test(spi) && /'lilak:chat-key'/.test(spi) && /'lilak:chat-key'/.test(pci), 'the key is the chat\'s everywhere')
     // The + menu: a shot of the page behind (the chat hidden meanwhile, no System line), and the two latest captures.
     assert.ok(/onShoot=\{\(\) => takeShot\(true\)\}/.test(spi) && /if \(!quiet\) setShot/.test(spi), 'a shot for the chat leaves no notice')
-    assert.ok(/const typing = [^\n]*!panel && \(cmdPicks/.test(pci) && /\{typing && cmdPicks\.length > 0 && \(/.test(pci), "a tile's panel over the /command list")
+    assert.ok(/const typing = [^\n]*!panel && \(picking \|\| cmdPicks/.test(pci) && /\{typing && !picking && cmdPicks\.length > 0 && \(/.test(pci), "a tile's panel over the /command list")
     assert.ok(/!hidingRef\.current && wrapRef\.current/.test(pci) && /!hidingRef\.current && document\.activeElement/.test(pci), 'not closed while hidden for a shot')
     assert.ok(/st === 405/.test(pci) && /pc_att_old_server/.test(pci), 'an older server is said so')
     assert.ok(/setHiding\(true\)/.test(pci) && /pc-hidden/.test(pci) && /slice\(0, 2\)/.test(pci) && /\/captures\/\$\{encodeURIComponent\(name\)\}\/attach/.test(pci), 'shot behind, two latest, attached') }
@@ -330,3 +328,20 @@ import { frozenSizes, heldWidth } from '../frontend/src/pages/portal/groupcards.
   assert.deepEqual(frozenSizes(z, ['x', 'y'], 'y', b), { x: b })
 }
 console.log('folding ok')
+
+// Service mode: one band a service, in the order of its first card, whatever group each project is in.
+{ const { serviceBands, projectCards, groupNames } = await import('../frontend/src/pages/portal/groupcards.js')
+  const note = (p) => ({ name: 'note', multi_project: true, project_card: p, entry_project: p, label: p, service_label: 'notes' })
+  const elog = { name: 'elog', label: 'elog', multi_project: true, projects_count: 3, entry_project: 'a' }
+  const cs = [note('jungwoo'), { builtin: 'prev' }, elog, { name: 'hv', label: 'hv' }, note('spirit'), { name: 'new', multi_project: true, projects_count: 0 }]
+  const bs = serviceBands(cs, () => 'plain')
+  assert.deepEqual(bs.map((b) => b.g?.svc || cardKey(b.items[0])), ['note', '@prev', 'elog', 'hv', 'new'])
+  const looks = { note: 'dock', elog: 'neon', hv: 'rack', new: 'neon' }
+  assert.deepEqual(serviceBands(cs, (c) => looks[c.name] || 'plain').map((b) => b.g?.svc || cardKey(b.items[0])), ['hv', 'elog', 'new', 'note', '@prev'])
+  assert.deepEqual([bs[0].g.name, bs[0].items.map((c) => c.label)], ['notes', ['jungwoo', 'spirit']])
+  const ps = projectCards(elog, [{ name: 'a', can_enter: true }, { name: 'b', label: 'B', can_enter: true }, { name: 'shut', can_enter: false }])
+  assert.deepEqual(ps.map((p) => [cardKey(p), p.label, p.entry_project]), [['elog/a', 'a', 'a'], ['elog/b', 'B', 'b']])      // only what may be entered
+  assert.equal(projectCards(elog, undefined), undefined)
+  const gs = [{ name: 'one', members: ['note/spirit', 'elog'] }, { name: 'two', members: ['note/spirit'] }, { name: 'No group', loose: true, members: ['note/jungwoo'] }]
+  assert.deepEqual([note('spirit'), note('jungwoo'), ...ps].map((c) => groupNames(gs, c).join()), ['one,two', '', 'one', ''])      // the one card of a service is its main project
+}

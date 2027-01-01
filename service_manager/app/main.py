@@ -169,6 +169,9 @@ async def _security_preflight():
     # Twice a day, empty notes are put to their owner in the inbox (app/tidy.py).
     from . import tidy
     tidy.start_scheduler(app)
+    # Once a day, the chat rooms that ask for it are put into notes (app/room_tidy.py).
+    from . import room_tidy
+    room_tidy.start_scheduler()
     # Portal issues ↔ GitHub (main) or ↔ the main portal (a paired sub); idle when neither is set.
     issues.start_scheduler()
 

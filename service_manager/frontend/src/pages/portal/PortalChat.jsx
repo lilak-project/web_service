@@ -1,13 +1,14 @@
 import { copyText } from './copyText'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Avatar, Icon, MANAGER_COLOR, avatarFor, tr } from 'lilak-ui'
+import { createPortal } from 'react-dom'
+import { Avatar, Icon, MANAGER_COLOR, avatarFor, currentLang, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
 import { KIND as ISSUE, openIssue } from './FeedbackView'
-import { CMDS, OPTS, REF_RE, cmdOf, dueMark, parseReport, vimMessage } from './chatcmd'
+import { CMDS, OPTS, REF_RE, cmdOf, dueMark, keyRoom, parseReport, roomsFor, todoOf, vimMessage } from './chatcmd'
 import { useBlobs, CAPTURES_CHANGED } from './Captures'
 import ToolButton from './ToolButton'
 import CloseX from './CloseX'
-import { isNetworkError, oldNotice, pendingSince } from './codexWait'
+import { chatTimestamp, isNetworkError, oldNotice, pendingSince } from './codexWait'
 import ChatTable from './ChatTable'
 import { quickReplies } from './quickReplies'
 import { csvRows, tableBlocks } from './chatTables'
@@ -29,7 +30,11 @@ const colourOf = (m) => (m.author_admin ? MANAGER_COLOR : (m.author_color || ava
  * `@agent <task>` in a project room asks that project's platform agent; its
  * answer appears under the message when the worker has one.
  *
- * Open: Space in command mode (the portal's foldKey). Close: Esc.
+ * A chat room's own page (lilak_rack/chat) is this same chat, drawn inside the page (`page`: { room, el, view, talk };
+ * view 'files' is its pictures and files alone, talk() goes back to the conversation).
+ * `open` is the window over everything; it wins over the page while it is up.
+ *
+ * Open: ⌘I / ⌘J (a room each; again: the list of rooms), or Space in command mode (the portal's foldKey). Close: Esc.
  */
 // Where the chat sits and how big it is: the viewer's own, kept in this browser.
 // Corners are named the vi way: h left, l right, k up, j down (hj = bottom left).
@@ -49,11 +54,11 @@ const store = {
   get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } },
   set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch { /* private window */ } },
 }
-/** `/todo`: a to-do line at the end of today's Daily note in the note service, made the way
- *  the note page's `daily` button makes it when there is none yet. A `>> day` in `text` becomes
- *  its due day (see dueMark). */
+/** `/todo` and `/daily`: text at the end of today's Daily note in the note service, made the way
+ *  the note page's `daily` button makes it when there is none yet. A to-do is a line of its own, and
+ *  a `>> day` in it becomes its due day (see dueMark). → { title, line }: the note, and what went in. */
 const WDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-async function addTodo(proj, text) {
+async function addDaily(proj, text, todo) {
   const api = async (path, opt = {}) => {
     const r = await fetch(`/pp/note/${encodeURIComponent(proj)}/api${path}`,
       { credentials: 'same-origin', ...opt, headers: { 'Content-Type': 'application/json', ...(opt.headers || {}) } })
@@ -63,6 +68,7 @@ async function addTodo(proj, text) {
   }
   const now = new Date()
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const line = todo ? `- [ ] ${dueMark(text.replace(/\s*\n\s*/g, ' '), day)}` : text
   const list = await api('/notes')
   let note = (list.notes || []).find((n) => (n.title || '').startsWith(`Daily ${day}`))
   if (!note) {
@@ -77,8 +83,8 @@ async function addTodo(proj, text) {
   for (let i = 0; i < 3; i++) {
     const n = await api(`/notes/${note.id}`)
     try {
-      await api(`/notes/${note.id}`, { method: 'PUT', body: JSON.stringify({ baseVersion: n.version, body: `${(n.body || '').replace(/\s+$/, '')}\n- [ ] ${dueMark(text, day)}\n` }) })
-      return n.title
+      await api(`/notes/${note.id}`, { method: 'PUT', body: JSON.stringify({ baseVersion: n.version, body: `${(n.body || '').replace(/\s+$/, '')}${todo ? '\n' : '\n\n'}${line}\n` }) })
+      return { title: n.title, line }
     } catch (e) { if (e.status !== 409) throw e }
   }
   throw new Error('note busy')
@@ -86,7 +92,16 @@ async function addTodo(proj, text) {
 
 const POLL_OPEN = 3000
 const POLL_SHUT = 20000
-const timeOf = (iso) => { try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } catch { return '' } }
+const timeOf = (iso) => {
+  const timestamp = chatTimestamp(iso)
+  return Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })
+    : ''
+}
+const whenOf = (iso) => {
+  const timestamp = chatTimestamp(iso)
+  return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString(currentLang(), { dateStyle: 'medium', timeStyle: 'short' }) : ''
+}
 const sizeOf = (n) => (n == null ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 const isImg = (a) => /^image\//.test(a.type || '') || /\.(png|jpe?g|gif|webp|svg)$/i.test(a.name || '')
 
@@ -137,11 +152,30 @@ function HistoryScroll({ list }) {
   return <input hidden ref={bar} type="range" className="pc-history-scroll" aria-label={tr('pc_scroll')} />
 }
 
+const svcLabel = (r) => r.service_labels?.[currentLang()] || r.service_label
+const prefsOf = (user) => { try { return JSON.parse(user?.preferences_json || '{}') || {} } catch { return {} } }
+
 /** Body text with @mentions marked — the names of the room's members (`re`), as the
  *  server resolves them. Plain text otherwise: no markup is trusted. */
 function Body({ text, re, highlight = value => value, quoted = false }) {
+  if (!quoted && /^\s*[-*] \[[ xX]\] /m.test(text || '')) {
+    return String(text).split('\n').map((l, i) => {
+      const t = todoOf(l)
+      return t ? <Todo key={i} t={t}><Body text={t.text} re={re} highlight={highlight} /></Todo>
+        : <Body key={i} text={l + '\n'} re={re} highlight={highlight} />
+    })
+  }
   const parts = String(text || '').split(re)
   return <>{parts.map((p, i) => (i % 2 ? <b key={i} className={p.toLowerCase() === '@codex' ? 'pc-at pc-codex-chip' : 'pc-at'}>{highlight(p)}</b> : quoted ? highlight(p) : <Refs key={i} text={p} highlight={highlight} />))}</>
+}
+/** A to-do as a box and its due day. It shows what was written; ticking it is the note's. */
+function Todo({ t, children }) {
+  return (
+    <span className={`pc-todo${t.done ? ' done' : ''}`}>
+      <input type="checkbox" checked={t.done} disabled readOnly /><span>{children}</span>
+      {t.due && <time dateTime={t.due}><Icon name="calendar" size={14} /> {t.due}</time>}
+    </span>
+  )
 }
 /** `#12` as a link to issue #12 on the Issues page. */
 function Refs({ text, highlight = value => value }) {
@@ -208,15 +242,40 @@ function useElapsedSeconds(since) {
   return Math.max(0, Math.floor((now - since) / 1000))
 }
 
-function ReplyWait({ since, count, stop, stopping }) {
+function ReplyWait({ requestId, since, count, stop, stopping }) {
   const seconds = useElapsedSeconds(since)
   if (seconds < 3) return null
   return <div className="pc-rl pc-pinned-wait">
     <div className="pc-line pc-agent" role="timer">
       <span className="pc-kind"><Icon name="robot" size={16} /></span>
-      <div className="pc-main">{tr('pc_codex_wait', seconds, count)}
+      <div className="pc-main">#{requestId} · {tr('pc_codex_wait', seconds, count)}
         {stop && <button type="button" className="pc-stop" disabled={stopping}
           title={tr('pc_stop_hint')} onClick={stop}>{tr(stopping ? 'pc_stopping' : 'pc_stop')}</button>}
+      </div>
+    </div>
+    <div className="pc-acts" />
+  </div>
+}
+
+/** The room's agent, over the input: a delivery that can still be taken back, the agent at work, or what waits to be handed over. */
+function AgentBar({ agent, act, busy }) {
+  const { run, talk, waiting, name } = agent
+  // Counted here between two answers of the portal.
+  const since = useMemo(() => Date.now() - (run?.seconds || 0) * 1000, [run])
+  const seconds = Math.max(run?.seconds || 0, useElapsedSeconds(since))
+  const left = Math.max(1, (run?.left || 0) - (seconds - (run?.seconds || 0)))
+  const text = !agent.ready ? tr('pc_ag_lost', name)
+    : run?.status === 'held' ? tr('pc_ag_held', name, left, run.by)
+      : run ? tr('pc_ag_work', name, seconds)
+        : talk && waiting > 0 ? tr('pc_ag_waiting', waiting) : ''
+  if (!text) return null
+  const [what, label] = !agent.ready ? [] : run?.status === 'held' ? ['stop', tr('p_cancel')]
+    : run ? ['stop', tr(run.status === 'stopping' ? 'pc_stopping' : 'pc_stop')] : agent.can ? ['deliver', tr('pc_ag_deliver')] : []
+  return <div className="pc-rl pc-pinned-wait">
+    <div className="pc-line pc-agent" role="status">
+      <span className="pc-kind"><Icon name="robot" size={16} /></span>
+      <div className="pc-main"><span className="pc-text">{text}</span>
+        {what && <button type="button" className={what === 'stop' ? 'pc-stop' : 'pc-hand'} disabled={busy || run?.status === 'stopping'} onClick={() => act(what)}>{label}</button>}
       </div>
     </div>
     <div className="pc-acts" />
@@ -234,10 +293,13 @@ function NetworkStatus({ since }) {
   </div>
 }
 
-export default function PortalChat({ open, onClose, user, onUnread, go, cards = [], onOpenCard, onVim, onGo, onShoot }) {
-  const [room, setRoom] = useState(() => {
-    try { return JSON.parse(user?.preferences_json || '{}').chatRoom || 'portal' } catch { return 'portal' }
-  })
+export default function PortalChat({ open: over, onOpen, page, here = '', onClose, user, onUnread, go, cards = [], onMade, onOpenCard, onVim, onGo, onShoot }) {
+  const [own, setRoom] = useState(() => prefsOf(user).chatRoom || 'portal')
+  const inPage = !!page && !over
+  const open = over || inPage
+  const room = inPage ? page.room : own
+  const [keys, setKeys] = useState(() => prefsOf(user).chatKeys || {})   // the rooms ⌘I and ⌘J open
+  const [keyFor, setKeyFor] = useState('')                               // the key a room is being picked for
   const [rooms, setRooms] = useState([])
   // What stands in the history's place: '' the messages, 'atts' the files to send, 'rooms' the rooms to pick.
   const [steering, setSteering] = useState(null)
@@ -255,10 +317,11 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   }
   const [find, setFind] = useState(null)
   const [findError, setFindError] = useState(false)
-  const [panel, setPanel] = useState('')
+  const [ownPanel, setPanel] = useState('')
+  const filesView = inPage && page.view === 'files'         // the page's pictures tab: that list, filling the page
+  const panel = filesView ? 'room' : ownPanel
   useEffect(() => { setFind(null); setFindError(false) }, [room, open])
   useEffect(() => { if (panel) setFind(null) }, [panel])
-  const picking = panel === 'rooms'
   const [msgs, setMsgs] = useState([])
   const [me, setMe] = useState(null)
   const [text, setText] = useState('')
@@ -271,10 +334,16 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     const c = m && cmdOf(m[1])
     if (c) { setTag(c); setText(m[2]) } else { setTag(''); setText(v || '') }
   }
+  const picking = tag === 'room'                              // the list of rooms: what is typed narrows it
+  const held = useRef(null)                                  // what was being written when it opened
+  const semi = useRef(false)                                 // it was opened with `;`
+  const drafts = useRef({})                                  // what is being written, room by room
   const [reply, setReply] = useState(null)
   const [thread, setThread] = useState(null)                 // the root message whose thread is open, beside the chat
   const [tText, setTText] = useState('')                     // what is being written in that thread
-  const [lay, setLay] = useState(readLay)
+  const [mine, setLay] = useState(readLay)
+  const lay = inPage ? { ...mine, pos: 'hj', width: 'full', height: 'full' } : mine
+  useEffect(() => { page?.fit(mine.size) }, [page, mine.size])      // its tabs are as high as the box here
   const [cmdI, setCmdI] = useState(0)                        // the highlighted /command
   const [dropping, setDropping] = useState(false)
   // This viewer's own lines in the room's history (a /report sent, a /command's answer) and
@@ -320,11 +389,11 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     })
     observer.observe(input)
     return () => observer.disconnect()
-  }, [open, text, find, lay.size, lay.width])
+  }, [open, inPage, text, find, lay.size, lay.width])
   const fileRef = useRef(null)
   const tInputRef = useRef(null)
   const tListRef = useRef(null)
-  useEffect(() => { store.set(LAY_KEY, lay) }, [lay])
+  useEffect(() => { store.set(LAY_KEY, mine) }, [mine])
   useEffect(() => { setLocals(store.get('lilak-chat-local:' + room, [])); setCleared(store.get('lilak-chat-cleared:' + room, 0)) }, [room])
   const addLocal = (text, more = {}) => {
     const top = msgs.length ? msgs[msgs.length - 1].id : 0
@@ -336,7 +405,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     if (k === 'portal') return tr('pc_room_all')
     if (k === 'system') return tr('pc_room_system')
     const r = rooms.find((x) => x.key === k)
-    return r ? `${r.service_label} · ${r.label}` : k
+    return r ? `${svcLabel(r)} · ${r.label}` : k
   }
 
   // The room's messages from the start, then only what is new.
@@ -384,19 +453,67 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     if (!open) return
     launcher.get('/chat/members', { params: { room } }).then((r) => setMembers(r.data)).catch(() => setMembers([]))
   }, [open, room])
+  const agentBusy = !!me?.agent && (me.agent.talk || !!me.agent.run)
+  const [acting, setActing] = useState(false)
+  async function agentDo(what) {
+    if (acting) return
+    setActing(true); setNotice('')
+    try {
+      if (what === 'deliver' && line.trim() && !line.trim().startsWith('/')) await send()     // what is being written goes with it
+      const { data } = await (what === 'talk' ? launcher.put('/chat/agent/talk', { room, talk: !me.agent.talk }) : launcher.post('/chat/agent/' + what, { room }))
+      setMe((m) => (m ? { ...m, agent: data } : m))
+      await load(false)
+    } catch (e) { reportError(e) } finally { setActing(false) }
+  }
   const atRe = useMemo(() => {
     const names = [...new Set([...members.flatMap((u) => [u.username, u.name]), 'agent', 'all', 'codex'].filter(Boolean))]
     return new RegExp('(@(?:' + names.sort((a, b) => b.length - a.length).map(escRe).join('|') + ')(?![A-Za-z0-9_]))', 'gi')
   }, [members])
-  useEffect(() => {
-    const t = setInterval(() => load(false), open ? POLL_OPEN : POLL_SHUT)
-    return () => clearInterval(t)
-  }, [open, load])
+  // The portal says when the room has something new (SSE; by fetch, EventSource sends no token). Not from a page nobody
+  // sees: a browser keeps few connections to one address.
+  const [pushed, setPushed] = useState(false)
   useEffect(() => {
     if (!open) return
+    let ctl, timer, over = false
+    const again = () => { clearTimeout(timer); if (!over) timer = setTimeout(listen, 3000) }
+    async function listen() {
+      clearTimeout(timer)
+      if (over || document.hidden) return
+      const mine = ctl = new AbortController()
+      let quiet
+      const alive = () => { clearTimeout(quiet); quiet = setTimeout(() => mine.abort(), 40000) }     // a keepalive comes every 10 s
+      try {
+        alive()
+        const r = await fetch('/launcher/api/chat/events?room=' + encodeURIComponent(room),
+          { headers: { Authorization: launcher.defaults.headers.common.Authorization || '' }, signal: mine.signal })
+        if (!r.ok || !r.headers.get('content-type')?.startsWith('text/event-stream')) return
+        const reader = r.body.getReader(), text = new TextDecoder()
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          alive(); setPushed(true)          // not before: a proxy may keep what it is sent to itself
+          if (text.decode(value, { stream: true }).includes('data:')) load(false)
+        }
+      } catch { /* the portal restarts, or the page was left: asked every few seconds until it is back */ } finally {
+        clearTimeout(quiet)
+        if (ctl === mine) { setPushed(false); again() }
+      }
+    }
+    const seen = () => { if (document.hidden) { const c = ctl; ctl = null; c?.abort(); setPushed(false) } else if (!ctl) listen() }
+    listen()
+    document.addEventListener('visibilitychange', seen)
+    return () => { over = true; clearTimeout(timer); document.removeEventListener('visibilitychange', seen); const c = ctl; ctl = null; c?.abort(); setPushed(false) }
+  }, [open, room, load])
+  useEffect(() => {
+    // A delivery can be taken back for three seconds: everyone in the room has to hear of it at once.
+    const t = setInterval(() => load(false), !open || pushed ? POLL_SHUT : agentBusy ? 1000 : POLL_OPEN)
+    return () => clearInterval(t)
+  }, [open, load, agentBusy, pushed])
+  // Asked before it is open too: ⌘J looks among them for the room of the service on screen.
+  useEffect(() => {
     launcher.get('/chat/rooms').then((r) => setRooms(r.data)).catch(() => {})
-    setTimeout(() => inputRef.current?.focus(), 30)
-  }, [open])
+    if (open) setTimeout(() => inputRef.current?.focus(), 30)
+  }, [open, page?.room])
 
   // Unread is the account's (every room, any browser): asked now and then, and a room
   // open here is marked read up to its newest message.
@@ -452,7 +569,16 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   }, [live, locals])
   const threadLines = thread ? live.filter((m) => m.id === thread || rootOf(m) === thread) : []
   const openThread = (m) => { setThread(rootOf(m)); setReply(null); setTimeout(() => tInputRef.current?.focus(), 0) }
-  useEffect(() => { setThread(null) }, [room])
+  // Another room: what was being written stays with the one it was for.
+  const lineNow = useRef('')
+  lineNow.current = picking ? held.current || '' : line
+  const was = useRef(room)
+  useLayoutEffect(() => {
+    if (was.current === room) return
+    drafts.current[was.current] = lineNow.current
+    was.current = room; held.current = null
+    setLine(drafts.current[room] || ''); setThread(null); setReply(null)
+  }, [room]) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => { const el = tListRef.current; if (el) el.scrollTop = el.scrollHeight }, [thread, threadLines.length, networkSince])
 
   // Render newest first, with the flex direction pointing away from the input.
@@ -487,17 +613,59 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   // Sent here by a page (`lilak:chat`): that room, the input started for it.
   useEffect(() => {
     if (!go) return
-    if (go.room && go.room !== room) setRoom(go.room)
-    if (go.text) setLine(go.text)
+    if (go.room && go.room !== room) {
+      setRoom(go.room)
+      if (go.text) drafts.current[go.room] = go.text
+    } else if (go.text) setLine(go.text)
     setTimeout(() => inputRef.current?.focus(), 30)
   }, [go?.n]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pickRoom = (k) => {
-    setPanel(''); setReply(null); setAdding(null); setNotice('')
-    if (k === room) return
+  const toRoom = (k) => {
     setRoom(k)
     launcher.put('/account/prefs', { chatRoom: k }).catch(() => {})
   }
+  // The list of rooms, in the history's place: `/room`, `/방`, `;`, the tile, or a room's key pressed again.
+  const openRooms = (bySemi = false) => {
+    if (!picking) held.current = bySemi ? '' : line
+    semi.current = bySemi
+    setPanel(''); setFind(null); setAt(null); setAdding(null); setNotice(''); setTag('room'); setText('')
+    launcher.get('/chat/rooms').then((r) => setRooms(r.data)).catch(() => {})
+    setTimeout(() => inputRef.current?.focus(), 0)
+  }
+  const shutRooms = () => {
+    setLine(held.current || ''); held.current = null; setAdding(null)
+    if (keyFor) { setKeyFor(''); setPanel('lay') }
+    setTimeout(() => inputRef.current?.focus(), 0)
+  }
+  const pickRoom = (k) => {
+    shutRooms(); setNotice('')
+    if (keyFor) {
+      const next = { ...keys, [keyFor]: k }
+      launcher.put('/account/prefs', { chatKeys: next }).then(() => setKeys(next)).catch(reportError)
+      return
+    }
+    if (k === room) return
+    if (k === page?.room) { onClose?.(); return }             // the page behind is that room
+    toRoom(k)
+    if (inPage) onOpen?.()
+  }
+  // ⌘I / ⌘J: that key's room; already there, the list of rooms (and once more shuts it).
+  const onRoomKey = useRef(null)
+  onRoomKey.current = (k) => {
+    const to = keyRoom(keys, k, rooms, here)
+    if (open && room === to) { if (picking) shutRooms(); else openRooms(); return }
+    if (picking) shutRooms()
+    setPanel(''); setFind(null)
+    if (page?.room === to) { if (over) onClose?.(); setTimeout(() => inputRef.current?.focus(), 30); return }
+    if (own !== to) toRoom(to)
+    onOpen?.()
+    setTimeout(() => inputRef.current?.focus(), 30)
+  }
+  useEffect(() => {
+    const f = (e) => onRoomKey.current(e.detail)
+    window.addEventListener('lilak:chat-key', f)
+    return () => window.removeEventListener('lilak:chat-key', f)
+  }, [])
 
   async function openRoom(r) {
     try {
@@ -507,6 +675,33 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       pickRoom(data.key)
     } catch (e) { reportError(e) }
   }
+
+  // A name no room has: a new chat room called that, in the group of the service on screen.
+  async function makeRoom(label) {
+    if (busy) return
+    setBusy(true)
+    try {
+      const { data } = await launcher.post('/chat/rooms/new', { label, here })
+      setRooms((all) => [...all, data])
+      pickRoom(data.key); onMade?.()
+      setNotice(data.groups.length ? tr('pc_room_made_in', data.label, data.groups[0].name) : tr('pc_room_made', data.label))
+    } catch (e) { reportError(e) } finally { setBusy(false) }
+  }
+
+  // "This room": who is in it, its groups, and every picture and file written in it.
+  const [info, setInfo] = useState(null)
+  const [files, setFiles] = useState({ items: [], more: 0 })
+  useEffect(() => {
+    if (!open || panel !== 'room') return undefined
+    let live = true
+    setInfo(null); setFiles({ items: [], more: 0 })
+    launcher.get('/chat/room', { params: { room } }).then((r) => live && setInfo(r.data)).catch((e) => live && reportError(e))
+    launcher.get('/chat/attachments', { params: { room } }).then((r) => live && setFiles(r.data)).catch((e) => live && reportError(e))
+    return () => { live = false }
+  }, [open, panel, room, reportError])
+  const moreFiles = () => launcher.get('/chat/attachments', { params: { room, before: files.more } })
+    .then((r) => setFiles((f) => ({ items: [...f.items, ...r.data.items], more: r.data.more }))).catch(reportError)
+  const roomCard = room.includes('/') && room !== page?.room ? cards.find((c) => c.name === 'chat' && c.project_card === room.split('/')[1]) : null
 
   // The system room reads `/commands` before anything is sent: they work the
   // portal itself and are answered here, not stored.
@@ -532,12 +727,13 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         return ''
       } catch (e) { return errText(e, tr('p_failed')) }
     }
-    if (cmd === 'todo') {
+    if (cmd === 'todo' || cmd === 'daily') {
       // `/todo [@set] text`: the note project of that share set, else this account's
       // own place (Settings → My account → Default place), else note's main project.
-      const at = /^@(\S+)\s+/.exec(arg)
-      const text = at ? arg.slice(at[0].length).trim() : arg
-      if (!text) return tr('pc_cmd_todo_usage')
+      const raw = line.trim().replace(/^\/\S+\s*/, '')          // as written: a daily text keeps its lines
+      const at = /^@(\S+)\s+/.exec(raw)
+      const text = at ? raw.slice(at[0].length).trim() : raw
+      if (!text) return tr(cmd === 'todo' ? 'pc_cmd_todo_usage' : 'pc_cmd_daily_usage')
       let proj
       try {
         const { data } = await launcher.get('/account/home', { params: { service: 'note', set: at?.[1] || '' } })
@@ -549,8 +745,8 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         return tr('pc_cmd_todo_noset', at[1], all.map((x) => '@' + x.name).join(' '))
       }
       try {
-        const title = await addTodo(proj, text)
-        addLocal(tr('pc_cmd_todo_done', title, text, proj))
+        const { title, line: put } = await addDaily(proj, text, cmd === 'todo')
+        addLocal(put, { into: `${proj} · ${title}` })
         return ''
       } catch (e) { return tr('pc_cmd_todo_fail', String(e.message || e)) }
     }
@@ -586,9 +782,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       if (v === null) return tr('pc_cmd_opts', 'vim', 'on | off')
       return onVim?.(v) ? '' : tr('pc_cmd_vim_none')
     }
-    if (cmd === 'room' && arg) {
-      const w = arg.toLowerCase()
-      const r = rooms.find((x) => roomLabel(x.key).toLowerCase().includes(w) || x.key.toLowerCase().includes(w))
+    if (cmd === 'room' && !arg) { openRooms(); return '' }
+    if (cmd === 'room') {
+      const r = roomsFor(rooms, arg, roomLabel)[0]
       if (!r) return tr('pc_cmd_noroom', arg)
       pickRoom(r.key)
       return tr('pc_cmd_room', roomLabel(r.key))
@@ -597,7 +793,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   }
 
   async function send() {
-    if (busy || (!line.trim() && !atts.length)) return
+    if (busy || picking || (!line.trim() && !atts.length)) return
     if (room === "system" && /^[#-] /.test(text.trim()) && !me?.system_notes) {
       setErr(tr("pc_note_unavailable")); return
     }
@@ -700,6 +896,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   // @ completion: the room's members (and agent / all where they mean something).
   const onText = (e) => {
     const v = e.target.value
+    if (!tag && !text && v === ';') { openRooms(true); return }
+    // `;)` is not a room's name: it is text after all.
+    if (picking && semi.current && v && !/^[\p{L}\p{N}]/u.test(v)) { held.current = null; setTag(''); setText(';' + v); return }
+    if (picking) { setText(v); return }
     if (!tag && /^\/\S+\s/.test(v) && cmdOf(v.slice(1).split(/\s/)[0])) { setLine(v); setAt(null); return }
     setText(v)
     const m = /(^|\s)@([^\s@]*)$/.exec(v.slice(0, e.target.selectionStart))
@@ -708,7 +908,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const picks = !at ? [] : [
     ...(room === 'system' && me?.codex && at.from === 0 ? [{ key: 'codex', label: 'Codex' }] : []),
     ...members.filter((u) => u.id !== me?.id).map((u) => ({ key: u.username, label: u.name, u })),
-    ...(room !== 'portal' && room !== 'system' ? [{ key: 'agent', label: tr('pc_at_agent') }] : []),
+    ...(room !== 'portal' && room !== 'system' && me?.agent?.can !== false ? [{ key: 'agent', label: me?.agent ? tr('pc_ag_call', me.agent.name) : tr('pc_at_agent') }] : []),
     ...(me?.admin ? [{ key: 'all', label: tr('pc_at_all') }] : []),
   ].filter((p) => p.key.toLowerCase().includes(at.q) || p.label.toLowerCase().includes(at.q)).slice(0, 6)
   const pick = (p) => {
@@ -722,6 +922,12 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   // will be sent — so it is plain before Enter whether the command is right.
   const cmdPicks = useMemo(() => {
     const t = line
+    if (picking) {
+      const found = roomsFor(rooms.length ? rooms : [{ key: 'portal' }], text, roomLabel).map((r) => ({ key: r.key, r }))
+      const name = text.trim()
+      const can = name && !keyFor && user?.role === 'manager' && rooms.length && cards.some((c) => c.name === 'chat') && !rooms.some((r) => r.label === name)
+      return can ? [...found, { key: '+', make: name }] : found
+    }
     if (!t.startsWith('/') || t.includes('\n')) return []
     const m = /^\/(\S*)(\s+(\S*))?$/.exec(t)
     if (!m) return []
@@ -733,8 +939,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     const c = CMDS.find((x) => x.name === cmdOf(q))
     return (c?.opts || []).filter((o) => o.startsWith((m[3] || '').toLowerCase()) && o !== m[3])
       .map((o) => ({ key: `${c.name} ${o}`, fill: `/${c.name} ${o}${c.more ? ' ' : ''}`, label: tr(`pc_opt_${c.name}_${o}`) }))
-  }, [line])
-  useEffect(() => { setCmdI(0) }, [cmdPicks.length])
+  }, [line, picking, rooms, keyFor]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setCmdI(0) }, [cmdPicks.length, picking])
+  useEffect(() => { if (picking) listRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }) }, [picking, cmdI])
   // A /command or @name list stands in the history's place — unless a tile's panel was opened over it
   // (the clip in /issue: its options gave way to nothing and the files could not be reached, 2026-12-16).
   const query = (find || '').trim().normalize().toLowerCase()
@@ -752,11 +959,13 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     const shortcut = e => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== 'KeyF' && e.key.toLowerCase() !== 'f') return
       e.preventDefault(); e.stopPropagation()
+      if (filesView) page.talk()
       startFind()
     }
     window.addEventListener('keydown', shortcut, true)
     return () => window.removeEventListener('keydown', shortcut, true)
-  }, [open, hiding, startFind])
+  }, [open, hiding, startFind, filesView, page])
+  useEffect(() => { if (!filesView && find !== null) inputRef.current?.select() }, [filesView])
   const results = query ? view.filter(m => /^#\d+$/.test(query)
     ? '#' + m.id === query
     : [m.body, m.text, m.author_name, m.via, ...(m.attachments || []).map(a => a.name)]
@@ -770,11 +979,13 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   }, [searching, older, query, loadOlder])
   useLayoutEffect(newest, [query])
   const goToOriginal = id => {
+    if (filesView) page.talk()
     setFind(null); setThread(null); setPanel(''); setNotice('')
     setJump({ room, id })
   }
   useEffect(() => {
     if (!jump) return
+    if (filesView) return                                    // the page is on its way back to the conversation
     if (!open || jump.room !== room || find !== null || panel) { setJump(null); return }
     const list = listRef.current
     const target = list?.querySelector('[data-chat-id="' + jump.id + '"] .pc-line')
@@ -795,10 +1006,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       loadOlder(null, true)
     }
   }, [jump, open, room, find, panel, older, cleared, loadOlder])
-  const typing = !jump && find === null && !panel && (cmdPicks.length > 0 || picks.length > 0)
+  const typing = !jump && find === null && !panel && (picking || cmdPicks.length > 0 || picks.length > 0)
   useEffect(() => {
     const el = listRef.current
-    if (el && el.scrollHeight <= el.clientHeight) loadOlder(el)
+    if (el && !typing && el.scrollHeight <= el.clientHeight) loadOlder(el)
   }, [open, panel, typing, loadOlder])
   const reportPreview = tag === 'issue' && text.trim() ? parseReport(line) : null
   const fill = (p) => { setLine(p.fill); setTimeout(() => { const el = inputRef.current; const n = el?.value.length || 0; el?.focus(); el?.setSelectionRange(n, n) }, 0) }
@@ -818,12 +1029,17 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         e.preventDefault(); setCmdI((i) => (i + (e.key === 'ArrowDown' ? 1 : cmdPicks.length - 1)) % cmdPicks.length); return
       }
       const p = cmdPicks[Math.min(cmdI, cmdPicks.length - 1)]
+      if (p.make) { if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); makeRoom(p.make); return } }
+      else if (p.r) { if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); pickRoom(p.key); return } }
+      else {
       // Enter on a command that takes nothing after it (/home, /홈, /ㅈㅈ) runs it at once; others fill in first.
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !p.fill.endsWith(' ') && p.fill.trim() !== line.trim()) {
         e.preventDefault(); setText(''); setTag(''); setAt(null); command(p.fill).then(setNotice); return
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && p.fill.trim() !== line.trim())) { e.preventDefault(); fill(p); return }
+      }
     }
+    if (picking && e.key === 'Enter' && !e.target.closest('button')) { e.preventDefault(); return }   // no such room: nothing to send
     if (picks.length && !e.nativeEvent.isComposing) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
@@ -833,7 +1049,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(picks[Math.min(at.i, picks.length - 1)]); return }
     }
     // Backspace at the start of an empty input takes the label off, back to the typed command.
-    if (e.key === 'Backspace' && tag && !text && e.target === inputRef.current) { e.preventDefault(); setLine('/' + tag); return }
+    if (e.key === 'Backspace' && tag && !text && e.target === inputRef.current) { e.preventDefault(); if (picking) shutRooms(); else setLine('/' + tag); return }
     if (e.key === 'PageUp' || e.key === 'PageDown') {
       const el = e.target === tInputRef.current ? tListRef.current : listRef.current
       if (!el) return
@@ -847,7 +1063,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
       // Ours first: each press peels one layer (a label, a pick, a reply, a thread); with none left the
       // chat closes and the portal goes into command mode, as Esc does everywhere else.
       e.preventDefault(); e.stopPropagation()
-      if (tag) { setTag(''); setText('') } else if (cmdPicks.length && text.length > 1) setText('/'); else if (at) setAt(null); else if (panel) setPanel(''); else if (reply) setReply(null); else if (thread) setThread(null); else onClose?.('esc')
+      if (picking) shutRooms(); else if (tag) { setTag(''); setText('') } else if (cmdPicks.length && text.length > 1) setText('/'); else if (at) setAt(null); else if (panel) setPanel(''); else if (reply) setReply(null); else if (thread) setThread(null); else onClose?.('esc')
       return
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
@@ -869,6 +1085,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     const over = el.scrollHeight > el.clientHeight + 1
     if (!!long[id] !== over) setLong((l) => ({ ...l, [id]: over }))
   }
+  const [told, setTold] = useState(null)                     // the message whose box says who and when, its icon pressed
   const strip = (m, inThread) => {
     // A line written by a program for its owner (an MCP token, e.g. Claude answering
     // @claude) is drawn as that program, not as the person.
@@ -876,17 +1093,20 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     const isCodex = room === 'system' && m.via === 'mcp-analysis'
     const { body, choices } = isCodex
       ? quickReplies(m.body) : { body: m.body, choices: [] }
-    const displayBody = note ? body.slice(2) : body
+    const handed = m.run?.room && /^\/deliver (\d+)$/.exec(body)
+    const displayBody = handed ? tr('pc_ag_handed', handed[1]) : m.run?.room && body === '/tidy' ? tr('pc_ag_tidy') : note ? body.slice(2) : body
     const blocks = tableBlocks(displayBody)
     const col = m.via ? '#7f77dd' : colourOf(m)
     return (
       <div key={m.id} className="pc-group" data-chat-id={m.id}>
         {row(
-        <div tabIndex={-1} className={`pc-line${note ? ' pc-note' : ''}${!inThread && wide === m.id ? ' pc-whole' : ''}${!m.via && m.user_id === me?.id ? ' mine' : ' pc-incoming'}${m.user_id !== me?.id && (m.mentions || []).some((x) => x === 0 || x === me?.id) ? ' at-me' : ''}`} style={{ '--pc-col': col }}
+        <div tabIndex={-1} className={`pc-line${note ? ' pc-note' : ''}${m.via && body.startsWith('[진행]') ? ' pc-progress' : ''}${!inThread && wide === m.id ? ' pc-whole' : ''}${!m.via && m.user_id === me?.id ? ' mine' : ' pc-incoming'}${m.user_id !== me?.id && (m.mentions || []).some((x) => x === 0 || x === me?.id) ? ' at-me' : ''}`} style={{ '--pc-col': col }}
           title={`${m.via ? tr('pc_via', m.via, m.author_name) : m.author_name} · ${timeOf(m.created_at)}`}>
-          <span className="pc-kind">{m.via
-            ? <span className="pc-dot"><Icon name="robot" size={16} color="#fff" /></span>
-            : <Avatar icon={m.author_shape} color={col} seed={m.author_username || m.author_name} size={28} />}
+          <span className="pc-kind">
+            <button type="button" className="pc-face" title={tr('pc_who')} aria-label={tr('pc_who')} aria-pressed={told === m.id}
+              onClick={() => setTold((v) => (v === m.id ? null : m.id))}>{m.via
+              ? <span className="pc-dot"><Icon name="robot" size={16} color="#fff" /></span>
+              : <Avatar icon={m.author_shape} color={col} seed={m.author_username || m.author_name} size={28} />}</button>
             {!inThread && <button type="button" className="pc-message-id" title={tr('pc_copy_id')}
               onClick={async e => {
                 e.stopPropagation()
@@ -896,7 +1116,10 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
               }}>{highlight('#' + m.id)}</button>}
           </span>
           <div className="pc-main">
-          <div className="pc-body">
+          {told === m.id ? <div className="pc-body pc-told">
+            <b>{m.via && !m.via.startsWith('agent-') ? tr('pc_via', m.via, m.author_name) : m.author_name}</b>
+            {m.author_username && <span>@{m.author_username}</span>}<span>#{m.id}</span><time>{whenOf(m.created_at)}</time>
+          </div> : <div className="pc-body">
             {query && [m.author_name, m.via, ...(m.attachments || []).map(a => a.name)].filter(v =>
               v && v.normalize().toLowerCase().includes(query)).map((v, i) => <small key={i}>{highlight(v)} </small>)}
             {!inThread && me?.steer && waits.has(m.id) && m.user_id === me?.id &&
@@ -921,7 +1144,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
               </button>)}
             </div>}
             {(m.attachments || []).length > 0 && <div className="pc-atts">{m.attachments.map((a) => <Att key={a.id} a={a} room={room} />)}</div>}
-          </div>
+          </div>}
           </div>
         </div>,
         <>
@@ -934,11 +1157,11 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
           {!inThread && tile('reply', tr('pc_reply'), () => openThread(m), { hov: true })}
           {(m.user_id === me?.id || me?.admin) && tile('trash', tr('pc_delete'), () => del(m), { hov: true })}
         </>)}
-        {m.run && row(
+        {m.run && !(m.run.room && !['failed', 'cancelled', 'stopped'].includes(m.run.status)) && row(
           <div className={`pc-line pc-agent ${m.run.status}`}>
             <span className="pc-kind"><span className="pc-dot"><Icon name="robot" size={16} color="#fff" /></span></span>
             <div className="pc-main" title={`agent · ${tr('pc_run_' + m.run.status)}`}>
-              <div className="pc-body"><span className="pc-text">{m.run.result || '…'}</span></div>
+              <div className="pc-body"><span className="pc-text">{m.run.result || (m.run.room ? tr('pc_run_' + m.run.status) : '…')}</span></div>
             </div>
           </div>)}
       </div>
@@ -954,21 +1177,9 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   }
 
   const wrapRef = useRef(null)
-  // ⌘J while the chat is already up: back to the writing bar.
-  useEffect(() => {
-    const f = () => setTimeout(() => inputRef.current?.focus(), 30)
-    window.addEventListener('lilak:chat-focus', f)
-    return () => window.removeEventListener('lilak:chat-focus', f)
-  }, [])
-  // ⌘I: the writing bar in /issue, keeping what was typed (the label goes in front of it).
-  useEffect(() => {
-    const f = () => { setPanel(''); setTag('issue'); setTimeout(() => inputRef.current?.focus(), 30) }
-    window.addEventListener('lilak:chat-issue', f)
-    return () => window.removeEventListener('lilak:chat-issue', f)
-  }, [])
   // Focus going back to the page (a service frame, the bar) closes the chat (#42).
   useEffect(() => {
-    if (!open) return undefined
+    if (!over) return undefined
     // Not while hidden for a shot: the hidden bar lets go of the focus, and drawing the page can move it
     // (atomx closed the chat behind its own shot, 2026-12-16). The chat comes back as it was.
     const away = (e) => { if (!hidingRef.current && wrapRef.current && !wrapRef.current.contains(e.target)) onClose?.() }
@@ -976,7 +1187,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     document.addEventListener('focusin', away)
     window.addEventListener('blur', blur)
     return () => { document.removeEventListener('focusin', away); window.removeEventListener('blur', blur) }
-  }, [open, onClose])
+  }, [over, onClose])
 
   // Keep one timer outside the scrollable history, next to the composer.
   const firstPending = waits.keys().next().value
@@ -1008,13 +1219,49 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
   const networkRow = networkSince != null && (
     <div className="pc-group">{row(<NetworkStatus since={networkSince} />)}</div>
   )
-  return (<>
+  const drawn = (<>
     {/* The page behind is dimmed while the chat is up (#41); a press on it closes the chat (#42). */}
-    <div className={`pc-dim${hiding ? ' pc-hidden' : ''}`} onPointerDown={() => onClose?.()} />
-    <div ref={wrapRef} className={`pc-wrap ${lay.pos.endsWith("k") ? "pc-top" : "pc-bottom"} pc-at-${lay.pos} pc-width-${lay.width} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}${hiding ? ' pc-hidden' : ''}`} onKeyDown={onKey} {...dropProps}>
+    {over && <div className={`pc-dim${hiding ? ' pc-hidden' : ''}`} onPointerDown={() => onClose?.()} />}
+    <div ref={wrapRef} className={`pc-wrap${inPage ? ' pc-page' : ''}${filesView ? ' pc-filesview' : ''} ${lay.pos.endsWith("k") ? "pc-top" : "pc-bottom"} pc-at-${lay.pos} pc-width-${lay.width} pc-size-${lay.size} pc-h-${lay.height}${dropping ? ' dropping' : ''}${hiding ? ' pc-hidden' : ''}`} onKeyDown={onKey} {...dropProps}>
     <div className="pc-root">
       {/* What is being typed picks from a list in the history's place too: /commands, then @names. */}
-      {typing && cmdPicks.length > 0 && (
+      {typing && picking && (
+        <div className="pc-list pc-panel" role="listbox" aria-label={tr('pc_room_pick')} ref={listRef}>
+          {keyFor && <div className="pc-line pc-empty"><span className="pc-kind"><span className="pc-glyph">⌘</span></span><div className="pc-main">{tr('pc_key_pick', keyFor.toUpperCase())}</div></div>}
+          {cmdPicks.map(({ key, r, make }, i) => make ? (
+            <button key={key} type="button" role="option" aria-selected={i === cmdI} disabled={busy} className={`pc-line pc-pick${i === cmdI ? ' on' : ''}`} onClick={() => makeRoom(make)}>
+              <span className="pc-kind"><Icon name="plus" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_room_make', make)}</span></div>
+            </button>
+          ) : (
+            <button key={key} type="button" role="option" aria-selected={i === cmdI} className={`pc-line pc-pick${i === cmdI ? ' on' : ''}`} onClick={() => pickRoom(key)}>
+              <span className="pc-kind"><Icon name={key === 'portal' ? 'users' : key === 'system' || r.agent ? 'robot' : 'chats'} size={20} /></span>
+              <div className="pc-main"><span className="pc-text">
+                {key === 'portal' ? tr('pc_room_all') : key === 'system' ? tr('pc_room_system') : <><span className="svc">{svcLabel(r)}</span> {r.label}</>}
+              </span>
+              {r.groups?.length > 0 && <span className="svc">{r.groups.map((g) => g.name).join(', ')}</span>}
+              {key === room && !keyFor && <span className="svc">{tr('pc_room_here')}</span>}
+              {counts.rooms?.[key] && key !== room && (
+                <b className="pc-n">{counts.rooms[key].mentions ? `@${counts.rooms[key].mentions} ` : ''}{counts.rooms[key].unread || ''}</b>
+              )}</div>
+            </button>
+          ))}
+          {!cmdPicks.length && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span><div className="pc-main">{tr('pc_cmd_noroom', text.trim())}</div></div>}
+          {/* A project's room is there once someone opens it. */}
+          {(adding || []).map((r) => (
+            <button key={r.key} type="button" className="pc-line pc-pick" onClick={() => openRoom(r)}>
+              <span className="pc-kind"><Icon name="plus" size={20} /></span>
+              <div className="pc-main"><span className="pc-text"><span className="svc">{svcLabel(r)}</span> {r.label}</span></div>
+            </button>
+          ))}
+          {adding?.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span><div className="pc-main">{tr('pc_room_none')}</div></div>}
+          {!adding && !text.trim() && (
+            <button type="button" className="pc-line pc-pick" onClick={() => launcher.get('/chat/rooms/new').then((r) => setAdding(r.data)).catch((e) => reportError(e))}>
+              <span className="pc-kind"><Icon name="plus" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_room_open')}</span></div>
+            </button>
+          )}
+        </div>
+      )}
+      {typing && !picking && cmdPicks.length > 0 && (
         <div className="pc-list pc-panel" role="listbox">
           {cmdPicks.map((p, i) => (
             <button key={p.key} type="button" role="option" aria-selected={i === cmdI} className={`pc-line pc-pick${i === cmdI ? ' on' : ''}`}
@@ -1065,6 +1312,38 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             </button>)}</div>)}
         </div>
       )}
+      {!typing && panel === 'room' && (
+        <div className="pc-list pc-panel">
+          {info && !filesView && row(
+            <div className="pc-line">
+              <span className="pc-kind"><Icon name="users" size={20} /></span>
+              <div className="pc-main"><span className="pc-text">{tr('pc_info_people', info.people.length)}</span>
+                <span className="svc pc-names">{info.people.map((u) => u.name).join(', ')}</span></div>
+            </div>)}
+          {info && !filesView && room.startsWith('chat/') && row(
+            <div className="pc-line">
+              <span className="pc-kind"><Icon name="squares-four" size={20} /></span>
+              <div className="pc-main"><span className="pc-text">{tr('pc_info_groups')}</span>
+                <span className="svc pc-names">{info.groups.map((g) => g.name).join(', ') || tr('pc_info_nogroup')}</span></div>
+            </div>)}
+          {roomCard && row(
+            <button type="button" className="pc-line pc-pick" onClick={() => { setPanel(''); onClose?.(); onOpenCard?.({ ...roomCard, entry_project: roomCard.project_card }) }}>
+              <span className="pc-kind"><Icon name="sliders" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_info_page')}</span></div>
+            </button>)}
+          {files.items.some(isImg) && row(<div className="pc-line"><span className="pc-kind"><Icon name="images" size={20} /></span><div className="pc-main pc-gallery">
+            {files.items.filter(isImg).map((a) => <Att key={`${a.message} ${a.id}`} a={a} room={room} />)}</div></div>)}
+          {files.items.filter((a) => !isImg(a)).map((a) => <div key={`${a.message} ${a.id}`}>{row(
+            <div className="pc-line">
+              <span className="pc-kind"><Icon name="file" size={20} /></span>
+              <div className="pc-main"><Att a={a} room={room} /><span className="pc-size">{sizeOf(a.size)} · {a.author}</span></div>
+            </div>, tile('chats', tr('pc_original') + ' #' + a.message, () => goToOriginal(a.message)))}</div>)}
+          {files.more > 0 && row(
+            <button type="button" className="pc-line pc-pick" onClick={moreFiles}>
+              <span className="pc-kind"><Icon name="more" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_info_more')}</span></div>
+            </button>)}
+          {info && !files.items.length && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span><div className="pc-main">{tr('pc_info_nofiles')}</div></div>}
+        </div>
+      )}
       {!typing && panel === 'lay' && (
         <div className="pc-list pc-panel">
           {/* Position controls the vertical edge independently of width. */}
@@ -1072,7 +1351,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             ['pc_lay_size', 'square-half', OPTS.size.map((o) => [o, tr('pc_opt_size_' + o)]), lay.size, 'size'],
             ['pc_lay_width', 'square-half', [['auto', tr('pc_width_auto')], ['normal', tr('pc_width_normal')], ['full', tr('pc_width_full')]], lay.width, 'width'],
             ['pc_lay_height', 'rows', OPTS.height.map((o) => [o, tr('pc_opt_height_' + o)]), lay.height, 'height'],
-          ].map(([k, icon, opts, cur, field]) => <div key={k}>{row(
+          ].filter((r) => !inPage || r[4] === 'size').map(([k, icon, opts, cur, field]) => <div key={k}>{row(
             <div className="pc-line">
               <span className="pc-kind"><Icon name={icon} size={20} /></span>
               <div className="pc-main"><span className="pc-text">{tr(k)}</span>
@@ -1080,41 +1359,19 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
                   <button key={o} type="button" className={`pc-tile${cur === o ? ' on' : ''}`} onClick={() => setLay((l) => ({ ...l, [field]: o }))}>{label}</button>
                 ))}</span></div>
             </div>)}</div>)}
-        </div>
-      )}
-      {!typing && panel === 'rooms' && (
-        <div className="pc-list pc-panel" role="listbox">
-          {(rooms.length ? rooms : [{ key: 'portal' }]).map((r) => (
-            <button key={r.key} type="button" role="option" aria-selected={r.key === room}
-              className={`pc-line pc-pick${r.key === room ? ' on' : ''}`} onClick={() => pickRoom(r.key)}>
-              <span className="pc-kind"><Icon name={r.key === 'portal' ? 'users' : r.key === 'system' ? 'gear' : 'chats'} size={20} /></span>
-              <div className="pc-main"><span className="pc-text">
-                {r.key === 'portal' ? tr('pc_room_all') : r.key === 'system' ? tr('pc_room_system') : <><span className="svc">{r.service_label}</span> {r.label}</>}
-              </span>
-              {counts.rooms?.[r.key] && r.key !== room && (
-                <b className="pc-n">{counts.rooms[r.key].mentions ? `@${counts.rooms[r.key].mentions} ` : ''}{counts.rooms[r.key].unread || ''}</b>
-              )}</div>
-            </button>
-          ))}
-          {/* A project's room is there once someone opens it. */}
-          {(adding || []).map((r) => (
-            <button key={r.key} type="button" className="pc-line pc-pick" onClick={() => openRoom(r)}>
-              <span className="pc-kind"><Icon name="plus" size={20} /></span>
-              <div className="pc-main"><span className="pc-text"><span className="svc">{r.service_label}</span> {r.label}</span></div>
-            </button>
-          ))}
-          {adding?.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span><div className="pc-main">{tr('pc_room_none')}</div></div>}
-          {!adding && (
-            <button type="button" className="pc-line pc-pick" onClick={() => launcher.get('/chat/rooms/new').then((r) => setAdding(r.data)).catch((e) => reportError(e))}>
-              <span className="pc-kind"><Icon name="plus" size={20} /></span><div className="pc-main"><span className="pc-text">{tr('pc_room_open')}</span></div>
-            </button>
-          )}
+          {['i', 'j'].map((k) => <div key={k}>{row(
+            <div className="pc-line">
+              <span className="pc-kind"><Icon name="chats" size={20} /></span>
+              <div className="pc-main"><span className="pc-text">{tr('pc_key', k.toUpperCase())}</span>
+                <span className="pc-opts"><button type="button" className="pc-tile" title={tr('pc_key_change')}
+                  onClick={() => { openRooms(); setKeyFor(k) }}>{roomLabel(keyRoom(keys, k))}</button></span></div>
+            </div>)}</div>)}
         </div>
       )}
       {!typing && !panel && (<>
       <div className="pc-list pc-history" ref={listRef} onScroll={(e) => loadOlder(e.currentTarget)}>
         {!thread && networkRow}
-        {networkSince == null && !query && view.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span>
+        {networkSince == null && me && rooms.length > 0 && !query && view.length === 0 && <div className="pc-line pc-empty"><span className="pc-kind"><Icon name="info" size={18} /></span>
           <div className="pc-main">{tr('pc_empty', roomLabel(room))}</div></div>}
         {results.slice().reverse().map((m) => (m.local
           // A line of the viewer's own (a /report sent): an issue's mark, or a note's.
@@ -1126,15 +1383,18 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             <span className="pc-kind">{m.issue != null
               ? <Icon name={(ISSUE[m.kind] || ISSUE.inquiry).icon} size={20} color={(ISSUE[m.kind] || ISSUE.inquiry).color} />
               : <Icon name="info" size={20} />}</span>
-            <div className="pc-main"><span className="pc-text"><Refs text={m.text} highlight={highlight} /></span></div></div>)}</div>
+            <div className="pc-main"><span className="pc-text">{m.into
+              ? <><Body text={m.text} re={atRe} highlight={highlight} /><small className="pc-into">{tr('pc_put', m.into)}</small></>
+              : <Refs text={m.text} highlight={highlight} />}</span></div></div>)}</div>
           : strip(m, false)))}
       </div>
       <HistoryScroll list={listRef} />
       </>)}
       {!thread && (typing || panel) && networkRow}
-      {find === null && networkSince == null && firstPending != null &&
-        <ReplyWait key={firstPending} since={waits.get(firstPending)} count={waits.size} stopping={stopping}
+      {!filesView && find === null && networkSince == null && firstPending != null &&
+        <ReplyWait key={firstPending} requestId={firstPending} since={waits.get(firstPending)} count={waits.size} stopping={stopping}
           stop={canStop ? () => stopTask([...waits.keys()]) : undefined} />}
+      {!filesView && find === null && networkSince == null && me?.agent && <AgentBar agent={me.agent} act={agentDo} busy={acting || busy} />}
       <div className="pc-input">
         {reportPreview && (
           <div className="pc-preview">
@@ -1172,27 +1432,27 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
               seed={user?.username} size={30} /></span>
             {find === null && tag && (
               <span className="pc-cmdtag" title={tr('pc_cmd_d_' + tag)}>/{tag}
-                <CloseX onClick={() => { setTag(''); setText(''); inputRef.current?.focus() }} title="Esc" />
+                <CloseX onClick={() => { if (picking) { shutRooms(); return } setTag(''); setText(''); inputRef.current?.focus() }} title="Esc" />
               </span>
             )}
             <textarea ref={inputRef} rows={1} value={find ?? text}
               onChange={find === null ? onText : e => { setFind(e.target.value); setFindError(false) }}
               aria-label={find === null ? tr('pc_input') : tr('pc_find')}
               onPaste={find !== null ? undefined : (e) => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f) } }}
-              placeholder={find !== null ? tr('pc_find_ph') : tag ? tr('pc_cmd_d_' + tag) : room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr(me?.system_notes ? (me.codex ? 'pc_note_codex' : 'pc_note') : 'pc_ph_system') : tr('pc_ph_project')} />
+              placeholder={find !== null ? tr('pc_find_ph') : tag ? tr('pc_cmd_d_' + tag) : room === 'portal' ? tr('pc_ph_all') : room === 'system' ? tr(me?.system_notes ? (me.codex ? 'pc_note_codex' : 'pc_note') : 'pc_ph_system') : me?.agent ? tr(!me.agent.can ? 'pc_ph_noagent' : me.agent.talk ? 'pc_ph_talk' : 'pc_ph_agent', me.agent.name) : tr('pc_ph_project')} />
             {find !== null ? <>
               <small className="pc-find-count" role="status">{query && (tr('pc_find_count', results.length) + (searching ? '…' : ''))}</small>
               {findError && <button type="button" onClick={() => setFindError(false)}>{tr('pc_find_retry')}</button>}
               <CloseX onClick={endFind} title={tr('pc_find_close')} />
             </> : (
-            <button type="button" className="pc-send" disabled={busy || (!line.trim() && !atts.length)}
+            <button type="button" className="pc-send" disabled={busy || picking || (!line.trim() && !atts.length)}
               title={tr('pc_send')} aria-label={tr('pc_send')} onClick={() => { inputRef.current?.focus(); send() }}>
               <Icon name="send" size={18} />
             </button>
             )}
           </div>
           <div className="pc-tools">
-            <button type="button" className={`pc-icon pc-room${picking ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'rooms' ? '' : 'rooms'))}
+            <button type="button" className={`pc-icon pc-room${picking ? ' on' : ''}`} onClick={() => (picking ? shutRooms() : openRooms())}
               title={`${tr('pc_room_pick')} · ${roomLabel(room)}`} aria-label={`${tr('pc_room_pick')} · ${roomLabel(room)}`}>
               <Icon name="chats" size={18} />
               {Object.keys(counts.rooms || {}).some((k) => k !== room) && <i className="pc-dot2" />}
@@ -1200,8 +1460,12 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
             <button type="button" className={`pc-icon pc-room${panel === 'atts' ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'atts' ? '' : 'atts'))}
               title={tr('pc_attach')} aria-label={tr('pc_attach')}><Icon name="attach" size={18} />
               {atts.length > 0 && <b className="pc-badge">{atts.length}</b>}</button>
+            {me?.agent && <button type="button" className={`pc-icon${me.agent.talk ? ' on' : ''}`} aria-pressed={me.agent.talk} disabled={acting} onClick={() => agentDo('talk')}
+              title={tr(me.agent.talk ? 'pc_ag_talk_on' : 'pc_ag_talk_off', me.agent.name)} aria-label={tr('pc_ag_talk')}><Icon name="users" size={18} /></button>}
             <button type="button" className="pc-icon pc-find-toggle" aria-pressed={find !== null}
               aria-label="Find" title={`${tr('pc_find')} (Ctrl+F / ⌘F)`} onClick={find === null ? startFind : endFind}><Icon name="search" size={18} /></button>
+            {!inPage && <button type="button" className={`pc-icon${panel === 'room' ? ' on' : ''}`} onClick={() => { if (picking) shutRooms(); setPanel((v) => (v === 'room' ? '' : 'room')) }}
+              title={tr('pc_info')} aria-label={tr('pc_info')}><Icon name="images" size={18} /></button>}
             <button type="button" className={`pc-icon${panel === 'lay' ? ' on' : ''}`} onClick={() => setPanel((v) => (v === 'lay' ? '' : 'lay'))} title={tr('pc_lay')} aria-label={tr('pc_lay')}><Icon name="sliders" size={17} /></button>
           </div>
           <input ref={fileRef} type="file" multiple hidden onChange={(e) => { addFiles([...e.target.files]); e.target.value = '' }} />
@@ -1209,7 +1473,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         {err && <div className="pc-err">{err}</div>}
       </div>
     </div>
-    {thread && (
+    {thread && !filesView && (
       <div className="pc-tpanel">
         <div className="pc-bar">
           <b className="pc-tt"><Icon name="chats" size={12} /> {tr('pc_thread')}</b>
@@ -1217,7 +1481,7 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
         </div>
         <div className="pc-tlist" ref={tListRef}>{threadLines.map((m) => strip(m, true))}{networkRow}</div>
         {networkSince == null && threadPending.length > 0 &&
-          <ReplyWait key={threadPending[0].id} since={waits.get(threadPending[0].id)} count={threadPending.length} stopping={stopping}
+          <ReplyWait key={threadPending[0].id} requestId={threadPending[0].id} since={waits.get(threadPending[0].id)} count={threadPending.length} stopping={stopping}
             stop={canStop ? () => stopTask(threadPending.map(m => m.id)) : undefined} />}
         <div className="pc-row">
           <textarea ref={tInputRef} rows={1} value={tText} onChange={(e) => setTText(e.target.value)} placeholder={tr('pc_thread_ph')}
@@ -1231,4 +1495,5 @@ export default function PortalChat({ open, onClose, user, onUnread, go, cards = 
     )}
     </div>
   </>)
+  return inPage ? createPortal(drawn, page.el) : drawn
 }

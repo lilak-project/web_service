@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import config, models, permissions, registry
+from .. import config, models, permissions, registry, rooms
 from ..db import get_db
 from ..deps import require_portal_admin, require_portal_user
 from .services import VIS_ADMIN, VIS_PRIVATE, VIS_PROTECTED, VIS_PUBLIC, get_or_create_service
@@ -112,7 +112,7 @@ def split_members(svc: str, projs: list[str], on: bool) -> None:
 
 def _clean_members(d: dict, gid: str, members: list[str]) -> list[str]:
     """Members are card keys; a key sits in one group at a time, so adding it here
-    removes it from wherever else it was."""
+    removes it from wherever else it was. Only a chat room may stand in several sets' groups at once."""
     keys: list[str] = []
     for k in members:
         k = str(k).strip()
@@ -123,7 +123,8 @@ def _clean_members(d: dict, gid: str, members: list[str]) -> list[str]:
         keys.append(k)
     for g in d["groups"]:
         if g["id"] != gid:
-            g["members"] = [m for m in g.get("members", []) if m not in keys]
+            g["members"] = [m for m in g.get("members", [])
+                            if m not in keys or (g.get("share_set") and rooms.has_rooms(m.split("/")[0]))]
     return keys
 
 
@@ -176,6 +177,8 @@ def sync_set_groups() -> None:
         if st.get("id"):
             g["share_set_id"] = st["id"]
         g.pop("labels", None)
+        if st.get("id"):
+            keys += rooms.in_group(st["id"])
         # Cards already in the group keep the order they were dragged into; new ones go last.
         had = {k: i for i, k in enumerate(g.get("members", []))}
         keys.sort(key=lambda k: had.get(k, len(had)))
@@ -188,7 +191,9 @@ def file_in_own_group(svc: str, proj: str, by: str) -> None:
     name, {ko, en}): its card goes into that group, made with the first project together with one note
     project, where what the projects hold is written up: `by`'s alone (permissions.owner_allows), as an
     owner's room may be written up there. The group is `own_of` the service; one a manager
-    deleted is made again by the next new project, and a note card taken out of it stays out."""
+    deleted is made again by the next new project, and a note card taken out of it stays out.
+    The service's own cards are off the cover from the first one on (rooms are opened by ⌘I and ⌘J; one in a
+    set's group is shown there, projects.split_cards), until a manager shows them: home.json `hidden_own` remembers it was done."""
     from . import home as _home
     from .. import project_runtime as pr
     names = (registry.read_manifest(svc).get("capabilities") or {}).get("own_group")
@@ -208,6 +213,9 @@ def file_in_own_group(svc: str, proj: str, by: str) -> None:
     hd = _home._read()
     for s in {k.split("/")[0] for k in keys} - set(hd.get("split_cards") or []):
         _home._set_split(hd, s, True)             # each project its own card, or they could not be filed apart
+    if svc not in hd.get("hidden_own", []):
+        hd["hidden_own"] = [*hd.get("hidden_own", []), svc]
+        hd["hidden_services"] = sorted({*(hd.get("hidden_services") or []), svc})
     if g is None:
         gid = secrets.token_hex(4)
         hd["order"].append(f"#g:{gid}")

@@ -1496,7 +1496,7 @@ class Gates(unittest.TestCase):
             d = registry.service_dir(svc)
             (d / "projects").mkdir(parents=True, exist_ok=True)
             if not (d / "service.json").exists():
-                (d / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True, "tags": True}}))
+                (d / "service.json").write_text(json.dumps({"kind": "rack", "capabilities": {"multi_project": True, "tags": True, **({"owner_rooms": True} if svc == "chat" else {})}}))
         admin = c.post("/api/auth/login", json={"username": "admin", "password": "admin-pass-1"}).json()["access_token"]
         make = lambda name, services: c.post("/api/share-sets/make", headers={"Authorization": f"Bearer {admin}"},
                                              json={"name": name, "project": name, "services": services, "hidden": t["hidden"]}).json()
@@ -1506,6 +1506,11 @@ class Gates(unittest.TestCase):
             sid = next(s["id"] for s in registry.share_sets()[0] if s["name"] == "oldrun")
             self.assertFalse(mcp_tokens.allowed(f"set:{sid}", "runboard", "oldrun"))
             self.assertEqual(make("oldrun", t["services"])["made"], ["runboard/oldrun"])
+            # The chat room is in the group, not a member of the set; made once, and put into the notes each day.
+            from app import rooms
+            self.assertEqual(rooms.in_group(sid), ["chat/oldrun"])
+            self.assertTrue(rooms.read("chat", "oldrun")["tidy"])
+            self.assertNotIn("chat", next(s["members"] for s in registry.share_sets()[0] if s["id"] == sid))
             self.assertTrue(mcp_tokens.allowed(f"set:{sid}", "runboard", "oldrun"))
             from app.routers import service_groups
             g = next(g for g in service_groups._read()["groups"] if g.get("share_set_id") == sid)

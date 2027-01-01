@@ -441,16 +441,62 @@ projects are skipped.
 
 ## 13. Chat rooms with an owner / 주인이 있는 대화방
 
-An agent room (`chat`) is open to its owner only, other managers included. The rule is one file,
+A chat room set to "Only me" (`chat`, room settings) is open to its owner only, other managers included; connecting an agent does not change who sees a room. The rule is one file,
 `data/chat/projects/<room>/.owner`: the owner's username. An account made **after** that file's time is taken for a
 later one of the same name and refused. Archiving, restoring and moving the data folder in the portal keep file times.
 If the owner is shut out — the room was moved to a portal where the account is newer, or unpacked with old file times —
 no screen can undo it; on the server run `touch data/chat/projects/<room>/.owner`. Copy with times kept (`cp -p`, `rsync -a`).
+The owner may ask people in (room settings): `.access.json` in the same folder keeps them with the time each was asked, and
+the groups (share sets) the room is in. Someone asked in reads and writes the room and changes none of its settings; an account
+made after that time is not let in. The portal alone writes this file.
 A project with an owner, the write-up note `note/chat` too, is never synced, and only its owner can export it.
 
-agent 방(`chat`)은 주인만 들어가고 다른 매니저도 막힙니다. 규칙은 `data/chat/projects/<방>/.owner` 파일 하나이고, 안에 주인의
+**A room's agent** (room settings → Claude or Codex) runs the `claude` or `codex` command on the portal's computer, as the account
+the portal runs under. Install the command and sign it in there (`claude auth login`, `codex login`), or register an API key under
+Agents. There is no service to add: the portal starts `python -m app.agent_worker --room chat/<room>` when something is handed to
+the agent, and it ends when nothing is left. Portal managers and the managers of the room's groups (admins of every
+project in them) may use it, and those given it in the room settings; what others write reaches it only when one of these hands the
+discussion over. For those given it, the agent changes only the projects they may enter themselves, and never gets this computer. It acts with the rights of the manager who connected it and reaches the room and the
+projects of its groups only. This computer's files and commands are shut unless a manager opens them in that room, for every group it is in
+(`data/_portal/agent_commands.json`). The room has one conversation with its agent; when the rights of who asks change, a new one begins and the agent reads the room again. While they are shut, a portal manager may name folders in the room settings that the agent can read (`data/_portal/agent_folders.json`, read only, by the portal's own tool; PDFs need `pdftotext`, from poppler); everyone who may use the agent can ask for what is in them. Hidden files are not read, but a key or password in an ordinary file there is: look before adding a folder. Changing the room's groups shuts both again. **On a server, think before opening them: not only portal managers but the managers of the room's groups (in a room with no group, the admins of that room's project) then run commands on that server. Open, they can, through the agent, do what the portal's account can on this computer: its home folder, API keys and the portal's data are readable.** Logs, the
+conversation's id and the files sent in the room are in `data/_portal/agent_rooms/<room>/`.
+
+**A session of your own in a room** (room settings → My open session): instead of starting the agent for each message, the portal writes into one
+session kept open on its computer, seen in the terminal and in the room alike. The portal manager who connected the agent turns it on, runs the
+command shown there (`scripts/room_session.py chat/<room>`), and alone may use it: the session has all the rights they gave it. Codex: the
+thread lives in Codex's daemon (`codex app-server daemon`), so the terminal may be closed; the older relay for the System room is not needed for this.
+Claude: a [channel](https://code.claude.com/docs/en/channels), a research preview: the terminal stays open, and Claude asks at each start whether to load a development channel.
+What a session asks leave for is answered in the terminal only. The portal must run on the same computer and account as the session (not in a container). Other programs of that account can write to the session too, an agent in a room with files and commands open among them.
+
+**Putting a room into notes** (the Tidy button; once a day where room settings → Notes is on, after 6:00 server time, when something was said): the
+room's agent writes what was decided into the notes of the room's group, and reaches nothing but the room, those notes and the group's inbox. A private room goes to
+`note/chat`, and only when that belongs to who connected the agent. Each round is a run of its own and costs one. Auto tasks can pause all of them.
+
+대화방(`chat`) 설정에서 "나만"을 고른 방은 주인만 들어가고 다른 매니저도 막힙니다. agent를 연결해도 볼 수 있는 사람은 바뀌지 않습니다. 규칙은 `data/chat/projects/<방>/.owner` 파일 하나이고, 안에 주인의
 계정 이름이 있습니다. 이 파일의 시간보다 **나중에** 만든 계정은 이름만 같은 다른 계정으로 보고 거절합니다. 포털의 보관,
 되살리기, 데이터 폴더 옮기기는 파일 시간을 지킵니다. 방을 계정이 더 새것인 포털로 옮겼거나 파일 시간이 옛 값으로 풀려
 주인이 막히면 화면에서는 풀 수 없습니다. 서버에서 `touch data/chat/projects/<방>/.owner`를 하세요. 복사할 때는 시간을
 지키세요(`cp -p`, `rsync -a`).
+주인은 방 설정에서 사람을 부를 수 있습니다. 같은 폴더의 `.access.json`에 부른 사람과 그 시간, 방이 속한 그룹(공유 세트)이
+적힙니다. 부른 사람은 방을 읽고 쓸 수만 있고 설정은 바꾸지 못합니다. 그 시간보다 나중에 만든 계정은 들어오지 못합니다.
+이 파일은 포털만 씁니다.
 주인이 있는 프로젝트(정리 노트 `note/chat`도)는 다른 서버와 동기화되지 않고, 주인만 내보낼 수 있습니다.
+
+**대화방을 노트로 정리**(정리 단추, 또는 방 설정의 노트 정리를 켠 방에서 하루 한 번, 서버 시간 아침 6시 이후 새 글이 있을 때): 방의 agent가 정한 것을
+방이 든 그룹의 노트에 씁니다. 이때 보고 쓸 수 있는 것은 그 방과 그 노트, 그룹의 받은 편지함뿐입니다. 비공개 방은 `note/chat`에 쓰고, 그 노트의 주인이 agent를
+연결한 사람일 때만 됩니다. 한 번마다 agent 실행 한 번만큼 사용량이 듭니다. 자동 작업 목록에서 전체를 멈출 수 있습니다.
+
+**방의 agent**(방 설정 → Claude 또는 Codex)는 포털이 도는 컴퓨터에서, 포털을 켠 계정으로 `claude`나 `codex` 명령을 실행합니다.
+그 컴퓨터에 명령을 설치하고 로그인하거나(`claude auth login`, `codex login`) Agents 화면에 API 키를 등록하세요. 따로 켜 둘
+프로그램은 없습니다. agent에게 글이 전달되면 포털이 `python -m app.agent_worker --room chat/<방>`을 켜고, 할 일이 없으면 끝납니다.
+agent는 포털 매니저, 그룹 매니저(방의 그룹에 든 프로젝트 모두의 관리자), 방 설정에서 권한을 받은 사람만 씁니다. 다른 사람의 글은
+이들이 토론을 전달할 때만 agent에게 갑니다. 권한을 받은 사람이 전달하면 agent는 그 사람이 들어갈 수 있는 프로젝트만 바꾸고, 이 컴퓨터의
+파일과 명령은 쓰지 못합니다. agent는 연결한 매니저의 권한으로 일하고, 그 방과 방이 속한 그룹의 프로젝트만 봅니다. 이 컴퓨터의 파일과 명령은 매니저가 그 방에서, 방의
+모든 그룹에 대해 허용해야 쓸 수 있습니다(`data/_portal/agent_commands.json`). 막아 둔 동안에도 포털 매니저가 방 설정에서 agent가 읽을 폴더를 정할 수 있습니다(`data/_portal/agent_folders.json`, 읽기만, 포털의 도구로 읽음. PDF는 poppler의 `pdftotext` 필요). agent를 쓸 수 있는 사람은 누구나 그 내용을 물어볼 수 있습니다. 숨긴 파일은 읽지 않지만, 보통 파일에 적힌 키나 비밀번호는 읽히니 더하기 전에 폴더 안을 확인하세요. 방의 그룹을 바꾸면 둘 다 지워집니다. agent의 대화는 방마다 하나이고, 전달하는 사람의 권한이 달라지면 새로 시작해 방의 글을 다시 읽습니다. **서버에서는 조심해서 허용하세요. 포털 매니저가 아닌
+그룹 매니저(그룹이 없는 방은 그 방의 프로젝트 관리자)도 그 서버의 명령을 쓰게 됩니다. 허용하면 이들이 agent를 통해 포털 계정이 이 컴퓨터에서 할 수 있는 일을 합니다. 홈 폴더, API 키, 포털 데이터도 읽힙니다.** 기록, 대화 번호, 방에 올린 파일은 `data/_portal/agent_rooms/<방>/`에 있습니다.
+
+**방에 내 세션 연결**(방 설정 → 켜 둔 내 세션): 글마다 agent를 실행하는 대신, 포털이 있는 컴퓨터에 켜 둔 세션 하나에 글을 넣습니다. 터미널과 방에서
+같은 세션을 봅니다. agent를 연결한 포털 매니저가 켜고, 화면에 나온 명령(`scripts/room_session.py chat/<방>`)을 터미널에서 실행합니다. 세션은 그
+사람이 준 권한을 모두 가지므로 그 사람만 쓸 수 있습니다. Codex는 세션이 Codex 데몬(`codex app-server daemon`)에 있어 터미널을 닫아도 됩니다. System 방의
+예전 중계 프로그램은 여기에 필요 없습니다. Claude는 시험판 기능인 [채널](https://code.claude.com/docs/en/channels)을 씁니다. 터미널을 켜 두어야 하고, 켤 때마다 개발용 채널을 쓸지 묻습니다.
+세션이 묻는 허락은 터미널에서만 답합니다. 포털과 세션이 같은 컴퓨터, 같은 계정에 있어야 합니다(컨테이너 안의 포털은 안 됨). 같은 계정의 다른 프로그램도 이 세션에 글을 넣을 수 있습니다. 파일과 명령을 허용한 다른 방의 agent도 그렇습니다.

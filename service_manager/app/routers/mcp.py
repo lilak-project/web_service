@@ -524,6 +524,12 @@ TOOLS = [
                     "room: portal, system, or service/project. Each line: id, who, via (a program writing for "
                     "them), text, reply_to, time.",
      "inputSchema": _schema(["room"], room=_STR, after={"type": "integer"}, limit={"type": "integer"})},
+    {"name": "room_files", "write": False,
+     "description": "Files of the portal's computer, in the folders a manager opened to this chat room's agent; read only. "
+                    "No path: those folders. A folder's path: the names in it, or with `find` all names below it that match "
+                    "(part of a name, or a pattern such as *.csv). A file's path: its text (also a PDF's), 20000 characters "
+                    "from `start` (the answer's `next` goes on), or the picture (PNG, JPEG).",
+     "inputSchema": _schema([], path=_STR, find=_STR, start={"type": "integer"})},
     {"name": "chat_send", "write": True,
      "description": "Write in a portal chat room as yourself, marked as written by this token (shown with the "
                     "token's name, not as typed by the person). reply_to: the id of the message answered — "
@@ -598,7 +604,29 @@ async def _portal(request: Request, grant: Grant, svc: str, method: str, path: s
         raise ToolError(f"이 포털에는 {svc} 서비스나 그 프로젝트가 없습니다.")
     if not mcp_tokens.allowed(grant.scope, svc, proj):
         raise ToolError(f"이 토큰은 {svc}/{proj} 를 쓸 수 없습니다.")
+    if method != "GET":
+        _may_write(grant, svc, proj)
     return await _self(request, grant, method, f"/pp/{svc}/{proj}/api/{path}", **kw)
+
+
+def _may_write(grant: Grant, svc: str, proj: str) -> None:
+    if not mcp_tokens.writable(grant.scope, svc, proj):
+        raise ToolError(f"{svc}/{proj} 는 읽기만 할 수 있습니다. 전달한 사람이 바꿀 수 없는 곳입니다.")
+
+
+# Tools that answer for the whole portal, whatever the token's scope: not for a chat room's agent,
+# which people who are no managers may be asking (it holds a manager's rights).
+NOT_IN_ROOMS = ("delegate", "agent_run", "list_issues", "register_sender")
+
+
+def _room_run(grant: Grant) -> str:
+    """What this token's run does for a chat room ("chat …", "tidy …": app/room_agent.py), "" when it is no such run's."""
+    m = re.fullmatch(r"(?:mcp-)?agent-run-(\d+)", grant.who or "")
+    if not m:
+        return ""
+    with SessionLocal() as db:
+        run = db.get(models.AgentRun, int(m.group(1)))
+        return run.task if run and run.room else ""
 
 
 async def _note(request: Request, grant: Grant, method: str, path: str, **kw) -> httpx.Response:
@@ -637,6 +665,10 @@ async def _as_sender(request: Request, grant: Grant, method: str, proj: str, pat
     back what this token sent and nothing else of the owner's. A delegated portal token: that one inbox,
     a few minutes."""
     url = _straight(f"/pp/inbox/{proj}/api/{path}")
+    if _room_run(grant) and not mcp_tokens.allowed(grant.scope, "inbox", proj):
+        raise ToolError(f"이 토큰은 inbox/{proj} 를 쓸 수 없습니다.")
+    if method != "GET":
+        _may_write(grant, "inbox", proj)
     from ..deps import portal_token as mint
     with SessionLocal() as db:
         t = db.get(models.McpToken, grant.tid)
@@ -987,6 +1019,8 @@ def _owner_is_manager(grant: Grant) -> bool:
 
 
 def _may_read_host(grant: Grant, args: dict) -> None:
+    if args.get("path") or args.get("paths") or args.get("folder"):
+        _not_agent_run(grant, "path·paths·folder(이 컴퓨터의 파일 읽기)")
     if (args.get("path") or args.get("paths") or args.get("folder")) and not _owner_is_manager(grant):
         # Reading this computer's files is a manager's: refused before anything is asked of Outside paths.
         raise ToolError("403: path·paths(이 컴퓨터의 파일 읽기)는 매니저 계정의 토큰만 쓸 수 있습니다. text·data·job 을 쓰세요.")
@@ -1582,7 +1616,10 @@ def _inbox_projs(grant: Grant, proj: str = "") -> list:
 
 async def _inbox_rows(request: Request, grant: Grant, proj: str = ""):
     """(project, candidate) over every inbox this token's owner may read; one it may not is passed by."""
+    here = _room_run(grant)
     for p in _inbox_projs(grant, proj):
+        if here and not mcp_tokens.allowed(grant.scope, "inbox", p):
+            continue
         r = await _self(request, grant, "GET", f"/pp/inbox/{p}/api/data")
         if r.status_code == 200:
             for x in r.json().get("inbox") or []:
@@ -1592,7 +1629,10 @@ async def _inbox_rows(request: Request, grant: Grant, proj: str = ""):
 
 async def _mine(request: Request, grant: Grant, proj: str = "", status: str = ""):
     """(project, card) of what this token sent, over every inbox it may reach."""
+    here = _room_run(grant)
     for p in _inbox_projs(grant, proj):
+        if here and not mcp_tokens.allowed(grant.scope, "inbox", p):
+            continue
         r = await _as_sender(request, grant, "GET", p, "mine", params={"status": status} if status else {})
         if r.status_code == 200 and r.headers.get("content-type", "").startswith("application/json"):
             for x in r.json().get("items") or []:          # (an inbox from before /api/mine answers its page)
@@ -2248,6 +2288,8 @@ def _room_ok(grant: Grant, room: str) -> str:
         svc, _, proj = room.partition("/")
         if not mcp_tokens.allowed(grant.scope, svc, proj):
             raise ToolError(f"이 토큰은 {room} 방을 쓸 수 없습니다.")
+    elif re.fullmatch(r"(?:mcp-)?agent-run-\d+", grant.who or ""):      # its owner's own room, or everyone's: not this project's
+        raise ToolError("플랫폼 agent 실행 토큰은 프로젝트 방만 쓸 수 있습니다.")
     elif room not in ("portal", "system"):
         raise ToolError("방: portal, system, 또는 서비스/프로젝트")
     return room
@@ -2307,6 +2349,7 @@ async def _chat_send(request, grant, args):
     from starlette.datastructures import Headers, UploadFile
     from . import chat
     room = _room_ok(grant, args.get("room"))
+    _may_write(grant, *(room.split("/", 1) + [""])[:2])
     files = await run_in_threadpool(_chat_files, args.get("attachments", []), chat.MAX_FILE)
     if not args["text"].strip() and not files:
         raise ToolError("보낼 글이 없습니다.")
@@ -2753,7 +2796,22 @@ async def _mail_send(request, grant, args):
     return {"outbox": got.get("id"), "recipients": got.get("rcpt"), "in_seconds": got.get("wait")}
 
 
-HANDLERS = {"mail_search": _mail_search, "mail_read": _mail_read, "mail_attachment": _mail_attachment, "mail_attach": _mail_attach, "mail_draft": _mail_draft, "mail_send": _mail_send, "tags": _tags, "find": _find, "related": _related, "my_tasks": _my_tasks, "job_context": _job_context,
+async def _room_files(request, grant, args):
+    from .. import room_files
+    if not _room_run(grant):
+        raise ToolError("대화방의 agent만 쓰는 도구입니다.")
+    if _room_run(grant).startswith("tidy "):
+        raise ToolError("노트로 정리할 때는 이 컴퓨터의 폴더를 보지 않습니다.")
+    start = args.get("start")
+    try:
+        got = await run_in_threadpool(room_files.look, grant.scope.split(",")[0], str(args.get("path") or ""), str(args.get("find") or ""),
+                                      start if isinstance(start, int) else 0)
+    except room_files.Refused as e:
+        raise ToolError(str(e))
+    return Picture(*got) if isinstance(got, tuple) else got
+
+
+HANDLERS = {"room_files": _room_files, "mail_search": _mail_search, "mail_read": _mail_read, "mail_attachment": _mail_attachment, "mail_attach": _mail_attach, "mail_draft": _mail_draft, "mail_send": _mail_send, "tags": _tags, "find": _find, "related": _related, "my_tasks": _my_tasks, "job_context": _job_context,
             "list_services": _list_services, "search": _search_rack, "get_record": _get_record, "by_tag": _by_tag,
             "search_notes": _search, "get_note": _get, "add_note": _add, "update_note": _update,
             "append_note": _append, "add_file": _add_file, "list_purchases": _list_purchases,
@@ -2807,6 +2865,8 @@ async def _call(request: Request, grant: Grant, params: dict) -> dict:
     name = RENAMED.get(name, name)
     if no := _task_stop(grant, name):
         return _text(no, True)
+    if name in NOT_IN_ROOMS and _room_run(grant):
+        return _text(f"대화방의 agent는 쓸 수 없는 도구입니다: {name}", True)
     if not isinstance(args, dict):
         return _text("arguments 는 객체여야 합니다.", True)
     tool = next((t for t in TOOLS if t["name"] == name and (grant.can_write or not t["write"])), None)
@@ -2935,7 +2995,7 @@ def _instructions(grant: Grant) -> str:
     tasks = _task_tokens()
     if grant.tid in tasks:
         lines.append(f"It belongs to one scheduled task ({tasks[grant.tid].get('name')}); any other session uses another connection.")
-    others = [t for t in rows if t.client and me and t.id != me.id and t.user_id == me.user_id and t.id not in tasks]   # its owner's own
+    others = [] if _room_run(grant) else [t for t in rows if t.client and me and t.id != me.id and t.user_id == me.user_id and t.id not in tasks]   # its owner's own
     if others:
         lines.append("Other connections on this portal (use their tools, mcp__<name>__..., for what only they reach):")
         lines += [f"- {t.client} ({'write' if t.can_write else 'read'}): {_reach_words(t.scope)}" for t in others]
@@ -2993,7 +3053,8 @@ async def mcp(request: Request, authorization: str = Header(default="")):
     if method == "ping":
         return reply(rid, {})
     if method == "tools/list":
-        return reply(rid, {"tools": _listed(grant.can_write, grant.scope, (_task_tokens().get(grant.tid) or {}).get("tools"))})
+        tools = _listed(grant.can_write, grant.scope, (_task_tokens().get(grant.tid) or {}).get("tools"))
+        return reply(rid, {"tools": tools if _room_run(grant) else [t for t in tools if t["name"] != "room_files"]})
     if method == "tools/call":
         return reply(rid, await _call(request, grant, params))
     return reply(rid, error={"code": -32601, "message": f"unknown method: {method}"})

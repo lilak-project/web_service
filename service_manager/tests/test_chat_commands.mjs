@@ -1,7 +1,7 @@
 // The chat's commands (frontend/src/pages/portal/chatcmd.js), without a browser.
 //   node service_manager/tests/test_chat_commands.mjs
 import assert from 'node:assert/strict'
-import { CMDS, REF_RE, cmdOf, dragTo, dueMark, onScreen, parseReport, vimMessage } from '../frontend/src/pages/portal/chatcmd.js'
+import { CMDS, REF_RE, cmdOf, dragTo, dueMark, keyRoom, onScreen, parseReport, roomsFor, todoOf, vimMessage } from '../frontend/src/pages/portal/chatcmd.js'
 
 // Korean names and initial consonants call the same command (issue #10).
 for (const [w, c] of [['issue', 'issue'], ['ISSUE', 'issue'], ['report', 'issue'], ['이슈', 'issue'], ['ㅇㅅ', 'issue'],
@@ -40,4 +40,19 @@ assert.deepEqual(onScreen({ x: 1000, y: 700 }, 300, 200, 900, 600), { x: 600, y:
 assert.deepEqual(onScreen({ x: 100, y: 50 }, 300, 200, 900, 600), { x: 100, y: 50 })
 assert.deepEqual(dragTo(box, -500, 900, true, 1200, 800), { x: 0, y: 0 })         // off the left and bottom: held on screen
 assert.deepEqual(dragTo(box, 5000, -900, false, 1200, 800), { x: 1080, y: 0 })   // a strip of it stays reachable
+// The list of rooms, narrowed by what is typed; the rooms ⌘I and ⌘J open.
+const names = { portal: '전체', 'chat/room1': '대화방 · 계획', 'note/spirit': '노트 · spirit' }
+const found = (q) => roomsFor(Object.keys(names).map((key) => ({ key })), q, (k) => names[k]).map((r) => r.key)
+assert.deepEqual([found(''), found('계획 대화'), found('SPIRIT'), found('없음')], [Object.keys(names), ['chat/room1'], ['note/spirit'], []])
+assert.deepEqual([keyRoom({}, 'i'), keyRoom(null, 'j'), keyRoom({ j: 'chat/room1' }, 'j')], ['portal', 'system', 'chat/room1'])
+// ⌘J on a service: a room of its group first, one with an agent before one without; ⌘I and a service in no group as before.
+const near = [{ key: 'chat/a', groups: [{ name: 'spirit', reach: ['note/spirit', 'hv'] }] }, { key: 'chat/b', agent: 'claude', groups: [{ name: 'spirit', reach: ['note/spirit'] }] }, { key: 'portal' }]
+assert.deepEqual([['j', 'note/spirit'], ['j', 'hv'], ['j', 'elog'], ['j', ''], ['i', 'note/spirit']].map(([k, here]) => keyRoom({ j: 'chat/z' }, k, near, here)),
+  ['chat/b', 'chat/a', 'chat/z', 'chat/z', 'portal'])
+assert.deepEqual(roomsFor(near, 'spirit', (k) => k).map((r) => r.key), ['chat/a', 'chat/b'])   // by its group's name
+// A to-do is drawn as its box and its due day.
+assert.deepEqual(todoOf('- [ ] 원고 » 2027-01-03'), { done: false, text: '원고', due: '2027-01-03' })
+assert.deepEqual(todoOf('- [x] done'), { done: true, text: 'done', due: '' })
+assert.equal(todoOf('- not one'), null)
+assert.deepEqual(['daily', '데일리', 'ㄷㅇㄹ', 'ㄷㅇ'].map(cmdOf), ['daily', 'daily', 'daily', 'help'])
 console.log('chat commands ok')

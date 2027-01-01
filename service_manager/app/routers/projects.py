@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from sqlalchemy.orm import Session
 
-from .. import config, content, models, permissions, prefs, registry
+from .. import config, content, models, permissions, prefs, registry, rooms
 from ..adapters import get_adapter
 from ..adapters.base import NoFreePort
 from ..db import get_db
@@ -179,6 +179,8 @@ def split_cards(rows: list[dict], user, db: Session) -> list[dict]:
             from .project_mgmt import set_hidden
             ps = [{**p, "shown": not any((st.get("members") or {}).get(r["name"]) == p["name"] and r["name"] in set_hidden(st)
                                          for st in sets)} for p in ps]
+        elif r.get("hidden") and rooms.has_rooms(r["name"]):
+            ps = [{**p, "shown": f"{r['name']}/{p['name']}" in in_set_groups} for p in ps]   # a room put in a group is opened from there
         static = r.get("mode") == "static"           # webpages: each page's card shows its number
         if static:
             from .webpages import page_number

@@ -422,6 +422,8 @@ class PrefsBody(BaseModel):
     layout: Optional[dict] = None
     # The chat room this account last used: "portal" or "svc/proj".
     chatRoom: Optional[str] = None
+    # The rooms ⌘I and ⌘J open: {i: room, j: room}. Absent = everyone's room, the agent's one.
+    chatKeys: Optional[dict] = None
     # Where this account's own writes land: {set: <share set id or name>, over: {svc: proj}}.
     home: Optional[dict] = None
     # Which record of authors this account is. See _clean_me.
@@ -547,7 +549,7 @@ def update_prefs(body: PrefsBody, user: models.User = Depends(require_portal_use
             raise HTTPException(400, "화면 밀도 값이 올바르지 않습니다.")
         prefs.put(user, density=None if data["density"] == "wide" else data["density"])
     if "homeView" in data:
-        if data["homeView"] not in ("list", "group", None):
+        if data["homeView"] not in ("list", "group", "service", None):
             raise HTTPException(400, "홈 보기 값이 올바르지 않습니다.")
         prefs.put(user, homeView=None if data["homeView"] == "group" else data["homeView"])
     if "theme" in data:
@@ -559,9 +561,15 @@ def update_prefs(body: PrefsBody, user: models.User = Depends(require_portal_use
         if data["neonSkin"] not in ("auto", "neon", "tong", None):
             raise HTTPException(400, "NEON 스킨 값이 올바르지 않습니다.")
         prefs.put(user, neonSkin=None if data["neonSkin"] in ("auto", None) else data["neonSkin"])
+    chat_room = r"portal|system|[A-Za-z0-9_\-]{1,64}/[A-Za-z0-9_\-]{1,64}"
+    if "chatKeys" in data:
+        keys = {k: v for k, v in (data["chatKeys"] or {}).items() if v}
+        if not all(k in ("i", "j") and isinstance(v, str) and re.fullmatch(chat_room, v) for k, v in keys.items()):
+            raise HTTPException(400, "단축키의 채팅방 이름이 올바르지 않습니다.")
+        prefs.put(user, chatKeys=keys or None)
     if "chatRoom" in data:
         room = (data["chatRoom"] or "").strip()
-        if room and not re.fullmatch(r"portal|system|[A-Za-z0-9_\-]{1,64}/[A-Za-z0-9_\-]{1,64}", room):
+        if room and not re.fullmatch(chat_room, room):
             raise HTTPException(400, "채팅방 이름이 올바르지 않습니다.")
         prefs.put(user, chatRoom=room or None)
     if "home" in data:

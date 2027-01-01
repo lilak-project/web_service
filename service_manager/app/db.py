@@ -129,6 +129,11 @@ def _migrate() -> None:
             "via": "ALTER TABLE portal_chat_messages ADD COLUMN via VARCHAR(64) NOT NULL DEFAULT ''",
         })
 
+    if "portal_agent_runs" in names:
+        add_missing("portal_agent_runs", {
+            "room": "ALTER TABLE portal_agent_runs ADD COLUMN room VARCHAR(260) NOT NULL DEFAULT ''",
+        })
+
     with engine.begin() as conn:
         conn.execute(text(
             "UPDATE users SET email_verified_at = COALESCE(email_verified_at, created_at) "

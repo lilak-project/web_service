@@ -29,6 +29,8 @@ step "portal passkey tests"       $PY -W ignore $ROOT/service_manager/tests/test
 step "portal layout tests"        $PY -W ignore $ROOT/service_manager/tests/test_layout.py
 step "portal chat tests"          $PY -W ignore $ROOT/service_manager/tests/test_chat.py
 step "owner-only rooms"           $PY -W ignore $ROOT/service_manager/tests/test_owner_rooms.py
+step "chat room agent"            $PY -W ignore $ROOT/service_manager/tests/test_room_agent.py
+step "chat key tests"             $PY -W ignore $ROOT/service_manager/tests/test_chat_keys.py
 step "webpages (sandboxed pages)"  $PY -W ignore $ROOT/service_manager/tests/test_webpages.py
 step "chat command tests"         node $ROOT/service_manager/tests/test_chat_commands.mjs
 step "menu find tests"          node $ROOT/service_manager/tests/test_menu_find.mjs

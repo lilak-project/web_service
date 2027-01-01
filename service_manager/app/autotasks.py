@@ -28,6 +28,8 @@ KEEP = 60                         # seconds: a loop asks every few seconds, the 
 BUILTIN = [
     {"id": "tidy", "name": {"ko": "빈 항목 찾아 지우기 제안", "en": "Propose deleting empty items"},
      "when": {"ko": "매일 9시·21시대", "en": "daily, in the 9 and 21 o'clock hours"}, "to": ["inbox"]},
+    {"id": "rooms", "name": {"ko": "대화방을 노트로 정리", "en": "Put chat rooms into notes"},
+     "when": {"ko": "켠 방마다 하루 한 번, 새 글이 있을 때", "en": "once a day for each room that has it on, when something was said"}, "to": ["note", "inbox"]},
     {"id": "issues", "name": {"ko": "이슈 연동", "en": "Issue sync"}, "when": {"ko": "1분마다", "en": "every minute"}},
     {"id": "sync", "name": {"ko": "서버 사이 동기화", "en": "Sync between servers"},
      "when": {"ko": "연결마다 정한 간격", "en": "as each link is set"}},

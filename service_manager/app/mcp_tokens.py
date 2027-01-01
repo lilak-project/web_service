@@ -118,6 +118,12 @@ def allowed(scope: str, svc: str, proj: str = "") -> bool:
     return f"{svc}/{proj}" in parts if proj else any(p.startswith(f"{svc}/") for p in parts)
 
 
+def writable(scope: str, svc: str, proj: str) -> bool:
+    """May a token that writes, write there? `ro:svc/proj` in its scope: that one is read only
+    (a chat room's agent, for someone who may not enter it: app/room_agent.py)."""
+    return f"ro:{svc}/{proj}" not in expand(scope)
+
+
 def bind_sets(scope: str) -> str:
     """`set:NAME` in a scope written as `set:<the set's id>`, so a rename does not unbind
     the token. A set saved before ids existed gets one now. Unknown names: refused."""

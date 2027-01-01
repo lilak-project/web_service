@@ -34,3 +34,18 @@ assert.ok(isNetworkError({ message: 'Network Error' }))
 assert.ok(isNetworkError({ response: { status: 503 } }))
 assert.equal(isNetworkError({ response: { status: 403 } }), false)
 assert.equal(isNetworkError({ code: 'ERR_CANCELED' }), false)
+
+const { chatTimestamp } = await import('../frontend/src/pages/portal/codexWait.js')
+const utc = chatTimestamp('2026-12-31T14:20:51.137953')
+assert.equal(utc, Date.parse('2026-12-31T14:20:51.137Z'))
+assert.equal(utc, chatTimestamp('2026-12-31T23:20:51.137+09:00'))
+assert.equal(utc, chatTimestamp('2026-12-31T14:20:51.137Z'))
+const history = [
+  { id: 343, body: '@codex range', created_at: '2026-12-31T13:10:33' },
+  { id: 344, via: 'mcp', reply_to_id: 343, body: '[진행] checking' },
+  { id: 345, body: '@codex clarification', created_at: '2026-12-31T13:11:00' },
+  { id: 347, via: 'mcp', reply_to_id: 345, body: 'done' },
+]
+assert.deepEqual([...pendingSince(history).keys()], [343])
+history.push({ id: 383, via: 'mcp', reply_to_id: 343, body: 'done' })
+assert.equal(pendingSince(history).size, 0)

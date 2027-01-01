@@ -7,7 +7,7 @@ import { SHORTCUT_GROUPS } from '../frontend/src/pages/portal/shortcuts.js'
 
 const keys = SHORTCUT_GROUPS.flatMap((g) => [g.title, g.hint, ...g.rows.map((r) => r[1])])
 for (const k of keys) assert.ok(ko[k] && en[k], `missing words: ${k}`)
-assert.deepEqual(SHORTCUT_GROUPS.find((g) => g.title === 'p_sc_g_chat').rows.length, CMDS.length + 1)   // ⌘J, then every command
+assert.deepEqual(SHORTCUT_GROUPS.find((g) => g.title === 'p_sc_g_chat').rows.length, CMDS.length + 3)   // ⌘I, ⌘J and ;, then every command
 assert.ok(SHORTCUT_GROUPS.some((g) => g.rows.some((r) => r[0].includes('⌥W'))))   // the editor tab closes on ⌥W
 assert.ok(!/⌘X|⌘W/.test(JSON.stringify(SHORTCUT_GROUPS)))      // neither old key
 assert.ok(!/⌘F/.test(JSON.stringify(SHORTCUT_GROUPS)))         // the browser's own find (2026-12-25)

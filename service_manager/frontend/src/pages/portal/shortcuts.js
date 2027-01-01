@@ -48,5 +48,5 @@ export const SHORTCUT_GROUPS = [
     ['⌥8  ·  ⌥9', 'p_sc_rk_half'],
     ['⌥0', 'p_sc_rk_full'],
   ] },
-  { title: 'p_sc_g_chat', hint: 'p_sc_g_chat_hint', rows: [['⌘J / Ctrl+J', 'p_sc_chat_key'], ...CMDS.map((c) => [`/${c.name}${c.alias?.length ? `  ·  /${c.alias[0]}` : ''}`, `p_sc_chat_${c.name}`])] },
+  { title: 'p_sc_g_chat', hint: 'p_sc_g_chat_hint', rows: [['⌘I / Ctrl+I', 'p_sc_chat_i'], ['⌘J / Ctrl+J', 'p_sc_chat_j'], [';', 'p_sc_chat_semi'], ...CMDS.map((c) => [`/${c.name}${c.alias?.length ? `  ·  /${c.alias[0]}` : ''}`, `p_sc_chat_${c.name}`])] },
 ]

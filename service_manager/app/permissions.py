@@ -162,7 +162,7 @@ def has_any_grant(db: Session, user_id: int, svc: str) -> bool:
 
 
 def owner_allows(user: models.User, svc: str, proj: str) -> bool:
-    """A project whose folder holds `.owner` (a username, written by the service: chat's agent rooms)
+    """A project whose folder holds `.owner` (a username, written by the service: chat's private rooms)
     is that account's alone, managers included. No such file: no such rule. One that cannot be read
     shuts the project rather than opening it, and so does a folder that is gone (archived, deleted, its
     drive away) where the service has such rooms (`capabilities.owner_rooms`): their messages stay in the portal.
@@ -185,6 +185,9 @@ def owner_allows(user: models.User, svc: str, proj: str) -> bool:
 
 
 def can_enter_project(db: Session, user: models.User, svc: str, proj: str) -> bool:
+    from . import rooms
+    if rooms.guest(user, svc, proj):                 # asked into the room: enters it, runs nothing there
+        return verification_current(user)
     if not owner_allows(user, svc, proj):
         return False
     if is_admin(user) or is_project_admin(db, user, svc, proj):

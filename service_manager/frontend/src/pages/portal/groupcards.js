@@ -43,6 +43,34 @@ export const firstFour = (items) => [0, 1, 2, 3].map((i) => items[i] || null)
 export const holdsSel = (items, sel) => !!sel?.svc && items.some((c) => sel.svc === cardKey(c)
   || (!!c.project_card && sel.svc === c.name && sel.proj === c.project_card))
 
+/** Service mode: the bar by service, whatever group a card is in. One band a service with projects (`g.svc`, `card`:
+ *  the one it is drawn from), where its first card stands; anything else (a portal tool, a service with no
+ *  projects) is a card of its own. By look (`lookOf`): rack, neon, dock, then the rest (user, 2027-01-01);
+ *  within one, the order the cards came in. */
+const LOOKS = ['rack', 'neon', 'dock']
+export const serviceBands = (cards, lookOf) => {
+  const out = [], at = new Map()
+  for (const c of cards || []) {
+    if (c.builtin || !c.multi_project || !(c.project_card || c.projects_count)) { out.push({ g: null, solo: true, items: [c] }); continue }
+    if (!at.has(c.name)) {
+      const b = { g: { id: `svc:${c.name}`, svc: c.name, name: c.service_label || c.label || c.name }, card: c, items: [] }
+      at.set(c.name, b); out.push(b)
+    }
+    at.get(c.name).items.push(c)
+  }
+  const rank = (b) => { const i = LOOKS.indexOf(lookOf(b.items[0])); return i < 0 ? LOOKS.length : i }
+  return out.sort((a, b) => rank(a) - rank(b))
+}
+
+/** A service drawn as one card, as its projects' cards (`rows`: its projects as read; null = not yet): only those the
+ *  account may enter. `of` is the card itself, for what is the service's and not the project's. */
+export const projectCards = (c, rows) => rows && rows.filter((p) => p.can_enter).map((p) => ({ ...c, of: c, project_card: p.name, entry_project: p.name,
+  running: p.running, label: p.label || p.name, labels: null, service_label: c.service_label || c.label }))
+
+/** The groups a project card is in, by name: its own card's, or its service's one card where that stands for this project. */
+export const groupNames = (groups, c) => (groups || []).filter((g) => !g.loose && ((g.members || []).includes(`${c.name}/${c.project_card}`)
+  || (!!c.of && (g.members || []).includes(c.name) && setMember(c.of)?.[1] === c.project_card))).map((g) => g.label || g.name)
+
 /** Whether the open group stays open after `sel` changed: only while a multi-project
  *  service's project list has just opened inside it (no project picked yet). */
 export const staysOpen = (card, sel, view) =>
@@ -145,12 +173,11 @@ export const servicesTouched = (r) => [...new Set([...(r?.joined || []), ...(r?.
 /** What one Esc does in the portal (2026-12-13: one command mode, the portal's). It closes the chat
  *  and an open group (not while managing), and goes INTO command mode — never out of it: i or a
  *  click leaves. `{ cmd, chat, fly, managing }` → `{ closeChat, closeFly, enter }`. */
-/** ⌘J / Ctrl+J (KeyJ: the place, so ㅓ on a Korean layout counts): open the chat and write. */
-export const chatKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyJ'
+/** ⌘I and ⌘J (Ctrl too), by the key's place, so ㅑ and ㅓ on a Korean layout count: 'i', 'j' or ''.
+ *  Each opens the chat on a room of its own (chatcmd.js keyRoom). */
+export const chatKey = (e) => ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && { KeyI: 'i', KeyJ: 'j' }[e.code]) || ''
 // ⌘S / Ctrl+S: a screen capture, by the key's place (ㄴ on a Korean layout too).
 export const shotKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyS'
-// ⌘I / Ctrl+I: the chat, straight into /issue (ㅑ on a Korean layout too).
-export const issueKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyI'
 
 /** The ⌥ (Alt) keys a rack service answers (lilak_rack racklist/altkeys.jsx), handed into the panel while the
  *  focus is on the portal: by the key's place (on a Mac ⌥N types a letter of its own); Ctrl+Alt is AltGr and

@@ -340,7 +340,9 @@ class AgentRun(Base):
     model = Column(String(64), nullable=False, default="")
     approval = Column(String(16), nullable=False, default="human")   # human | similar | auto
     task = Column(Text, nullable=False)
-    status = Column(String(16), nullable=False, default="queued", index=True)  # queued|running|done|failed
+    # queued|running|done|failed; a chat room's also held|cancelled|merged|stopping|stopped (app/room_agent.py)
+    status = Column(String(16), nullable=False, default="queued", index=True)
+    room = Column(String(260), nullable=False, default="", server_default="", index=True)   # the chat room whose agent this is for
     key_id = Column(Integer, nullable=True)
     result = Column(Text, nullable=True)
     tokens_in = Column(Integer, nullable=True)
