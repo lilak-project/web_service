@@ -521,12 +521,14 @@ def project_manifest(svc: str, proj: str, skip=None) -> dict:
     what actually differs instead of the whole project. `skip(rel)` leaves files
     out unread (a two-way sync never moves a server's own bookkeeping)."""
     import hashlib
+    from .room_sync import goes
     d = project_dir(svc, proj)
     if not d.exists():
         raise FileNotFoundError(proj)
     files = {}
     for f in _syncable_files(d):
-        if skip and skip(f.relative_to(d).as_posix()):
+        rel = f.relative_to(d).as_posix()
+        if not goes(svc, rel) or (skip and skip(rel)):
             continue
         b = file_bytes(f)
         files[str(f.relative_to(d))] = {"size": len(b), "sha256": hashlib.sha256(b).hexdigest()}
@@ -560,12 +562,15 @@ def project_file(svc: str, proj: str, rel: str) -> bytes:
 
 
 def export_project(svc: str, proj: str) -> bytes:
+    from . import rooms                          # it imports this
     d = project_dir(svc, proj)
     if not d.exists():
         raise FileNotFoundError(proj)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f in _syncable_files(d):
+            if rooms.has_rooms(svc) and f.relative_to(d).parts[0] == "talk":
+                continue                         # what was said in a room is not its settings (room_sync.py)
             z.writestr(str(f.relative_to(d)), file_bytes(f))
     return buf.getvalue()
 

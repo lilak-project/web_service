@@ -373,6 +373,8 @@ class ChatMessage(Base):
     via = Column(String(64), nullable=False, default="")
     run_id = Column(Integer, nullable=True)
     deleted = Column(Boolean, nullable=False, default=False)
+    # Its name on every server, in a room that is synced (app/room_sync.py); "" until it is first looked at.
+    uid = Column(String(32), nullable=False, default="", server_default="")
     created_at = Column(DateTime, default=_now)
 
 

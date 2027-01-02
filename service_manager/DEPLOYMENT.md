@@ -451,6 +451,11 @@ the groups (share sets) the room is in. Someone asked in reads and writes the ro
 made after that time is not let in. The portal alone writes this file.
 A project with an owner, the write-up note `note/chat` too, is never synced, and only its owner can export it.
 
+**One room on two servers** (the room's Sync button in the chat service's projects, or Settings → Sync): a room of the same project name on both is linked on its own,
+always two-way; the service as a whole cannot be. What is said, the files sent and what is taken back travel, as files in the room's `talk/` folder (`app/room_sync.py`); the agent, the groups,
+who was asked in and the owner do not. The link opens the room to whoever may enter it on the other server. A word from there shows the writer's name and server, belongs to no account here, and
+asks nothing of the agent here. Who may delete a message on one server deletes it on both. An export of the project leaves `talk/` out; after the link is cut the folder stays until the room is deleted. Message numbers (#12) differ between the servers. Leave "once a day into notes" on at one of them only if their notes are synced too. Connect the two servers' clocks to the network: the order is by time.
+
 **A room's agent** (room settings → Claude or Codex) runs the `claude` or `codex` command on the portal's computer, as the account
 the portal runs under. Install the command and sign it in there (`claude auth login`, `codex login`), or register an API key under
 Agents. There is no service to add: the portal starts `python -m app.agent_worker --room chat/<room>` when something is handed to
@@ -481,6 +486,13 @@ room's agent writes what was decided into the notes of the room's group, and rea
 적힙니다. 부른 사람은 방을 읽고 쓸 수만 있고 설정은 바꾸지 못합니다. 그 시간보다 나중에 만든 계정은 들어오지 못합니다.
 이 파일은 포털만 씁니다.
 주인이 있는 프로젝트(정리 노트 `note/chat`도)는 다른 서버와 동기화되지 않고, 주인만 내보낼 수 있습니다.
+
+**방 하나를 두 서버에서**(대화방 서비스의 프로젝트 목록에서 그 방의 Sync 단추, 또는 설정 → 동기화): 두 서버에 같은 이름의 프로젝트로 있는 방을 방마다 따로, 늘 양방향으로 연결합니다.
+대화방 서비스 전체를 한 번에 연결할 수는 없습니다. 나눈 글, 보낸 파일, 지운 표시가 방의 `talk/` 폴더에 파일로 놓여 오가고(`app/room_sync.py`), agent·그룹·부른 사람·주인 설정은 가지 않습니다.
+연결하면 저쪽 서버에서 그 방에 들어갈 수 있는 사람도 글을 봅니다. 저쪽에서 온 글에는 쓴 사람의 이름과 서버 이름이 나오고, 이쪽의 어느 계정의 글도 아니어서 이쪽 agent에게 일을 시키지 못합니다.
+한쪽 서버에서 글을 지울 수 있는 사람(쓴 사람, 방 관리자)이 지우면 양쪽에서 지워집니다.
+프로젝트를 내보낼 때 `talk/`는 빠지고, 연결을 끊은 뒤에는 방을 지울 때까지 남습니다.
+글 번호(#12)는 서버마다 다릅니다. 노트도 함께 동기화되는 그룹이면 하루 한 번 정리는 한쪽에서만 켜세요. 글 순서는 시간으로 정하므로 두 서버의 시계가 맞아야 합니다.
 
 **대화방을 노트로 정리**(정리 단추, 또는 방 설정의 노트 정리를 켠 방에서 하루 한 번, 서버 시간 아침 6시 이후 새 글이 있을 때): 방의 agent가 정한 것을
 방이 든 그룹의 노트에 씁니다. 이때 보고 쓸 수 있는 것은 그 방과 그 노트, 그룹의 받은 편지함뿐입니다. 비공개 방은 `note/chat`에 쓰고, 그 노트의 주인이 agent를

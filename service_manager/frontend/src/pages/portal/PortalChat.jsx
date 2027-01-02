@@ -14,6 +14,9 @@ import { quickReplies } from './quickReplies'
 import { csvRows, tableBlocks } from './chatTables'
 import './chat.css'
 
+// The newest to come in; not always the last one shown (room_sync.py).
+const topId = (ms) => ms.reduce((n, m) => Math.max(n, m.id), 0)
+
 // An author's colour: their account icon's (a manager's is black).
 const colourOf = (m) => (m.author_admin ? MANAGER_COLOR : (m.author_color || avatarFor(m.author_username || m.author_name).profile_color))
 
@@ -396,7 +399,7 @@ export default function PortalChat({ open: over, onOpen, page, here = '', onClos
   useEffect(() => { store.set(LAY_KEY, mine) }, [mine])
   useEffect(() => { setLocals(store.get('lilak-chat-local:' + room, [])); setCleared(store.get('lilak-chat-cleared:' + room, 0)) }, [room])
   const addLocal = (text, more = {}) => {
-    const top = msgs.length ? msgs[msgs.length - 1].id : 0
+    const top = topId(msgs)
     const next = [...store.get('lilak-chat-local:' + room, []), { id: 'L' + Date.now(), after: top, text, time: new Date().toTimeString().slice(0, 5), ...more }].slice(-50)
     store.set('lilak-chat-local:' + room, next); setLocals(next)
   }
@@ -419,9 +422,10 @@ export default function PortalChat({ open: over, onOpen, page, here = '', onClos
         const base = (fresh ? [] : old).map((m) => up.get(m.id) || m)
         const seen = new Set(base.map((m) => m.id))
         const add = data.messages.filter((m) => !seen.has(m.id))
-        return [...base, ...add]
+        const all = [...base, ...add]
+        return add.some((m) => m.user_id === -1) ? all.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id - b.id)) : all      // from another server: where it was said, not where it came in
       })
-      const top = data.messages.length ? data.messages[data.messages.length - 1].id : null
+      const top = topId(data.messages) || null
       if (top) lastId.current = Math.max(fresh ? 0 : lastId.current, top)
       else if (fresh) lastId.current = 0
       if (fresh) noMore.current = data.messages.length < 80
@@ -524,7 +528,7 @@ export default function PortalChat({ open: over, onOpen, page, here = '', onClos
     return () => clearInterval(t)
   }, [askUnread, open])
   useEffect(() => {
-    const top = msgs.length ? msgs[msgs.length - 1].id : 0
+    const top = topId(msgs)
     if (!open || !top || (readTop.current[room] || 0) >= top) return
     readTop.current[room] = top
     launcher.post('/chat/read', { room, id: top }).then(askUnread).catch(() => {})
@@ -760,7 +764,7 @@ export default function PortalChat({ open: over, onOpen, page, here = '', onClos
     }
     if (cmd === 'clear') {
       // The history, for this viewer: messages up to now and their own lines go from view.
-      const top = msgs.length ? msgs[msgs.length - 1].id : 0
+      const top = topId(msgs)
       store.set('lilak-chat-cleared:' + room, top); setCleared(top)
       store.set('lilak-chat-local:' + room, []); setLocals([])
       return ''

@@ -84,6 +84,8 @@ step "portal autostart tests"     $PY -W ignore $ROOT/service_manager/tests/test
 step "rack store security tests"  $PY -W ignore $ROOT/lilak_rack/tests/test_store_security.py
 step "rack store folder tests"    $PY -W ignore $ROOT/lilak_rack/tests/test_store_folders.py
 step "sync opt-out tests"         $PY -W ignore $ROOT/service_manager/tests/test_sync_optout.py
+step "chat room on two servers"  $PY -W ignore $ROOT/service_manager/tests/test_room_sync.py
+step 'set shortcuts'              $PY -W ignore $ROOT/service_manager/tests/test_set_links.py
 step "sync split (two portals)"   $PY -W ignore $ROOT/service_manager/tests/test_sync_split.py
 step "server map tests"           $PY -W ignore $ROOT/service_manager/tests/test_sync_map.py
 step "server map screen"          node $ROOT/service_manager/tests/test_server_map.mjs

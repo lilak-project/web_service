@@ -22,11 +22,11 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from .. import config, models, permissions, prefs, project_runtime, registry, room_agent, room_files, room_live, room_tidy, rooms as access
+from .. import config, models, permissions, prefs, project_runtime, registry, room_agent, room_files, room_live, room_sync, room_tidy, rooms as access, sync
 from ..db import SessionLocal, get_db
 from ..deps import _portal_user, require_portal_admin, require_portal_user
 from . import agent, codex_events, codex_steer
@@ -330,6 +330,7 @@ def room_info(room: str, db: Session = Depends(get_db), user: models.User = Depe
             "choices": [{"id": s["id"], "name": s["name"]} for s in registry.share_sets()[0] if s.get("id") and _reach(db, user, s)] if runs else [],
             "live": _live(db, key, user) if runs else None,
             "tidy": _tidy(db, key, user, runs),
+            "linked": access.has_rooms(svc) and bool(sync.read(svc, proj).get("role")),       # read on another server too (app/room_sync.py)
             "can_lend": not room_live.read(key) and runs and _may_lend(db, key, user),
             "people": [{**_who(u), "asked": u.username in asked,
                         "agent": "role" if room_agent.by_role(db, key, u) and room_agent.may_use(db, key, u) else "given" if room_agent.may_use(db, key, u) else ""} for u in _members(db, key)]}
@@ -547,12 +548,17 @@ def messages(room: str, after: int = 0, before: int = 0, db: Session = Depends(g
              user: models.User = Depends(require_portal_user)):
     room = _check_room(db, user, room)
     q = db.query(models.ChatMessage).filter_by(room=room)
+    # By when it was said: a word from another server comes in later than it was written (app/room_sync.py). `after` is by id, as it came.
+    M = models.ChatMessage
+    newest = (M.created_at.desc(), M.id.desc())
     if before:      # the 80 before that one: paging back through the room
-        rows = list(reversed(q.filter(models.ChatMessage.id < before).order_by(models.ChatMessage.id.desc()).limit(80).all()))
+        at = q.filter(M.id == before).with_entities(M.created_at).scalar()
+        older = or_(M.created_at < at, and_(M.created_at == at, M.id < before)) if at else M.id < before
+        rows = list(reversed(q.filter(older).order_by(*newest).limit(80).all()))
     elif after:
         rows = q.filter(models.ChatMessage.id > after).order_by(models.ChatMessage.id).limit(200).all()
     else:
-        rows = list(reversed(q.order_by(models.ChatMessage.id.desc()).limit(80).all()))
+        rows = list(reversed(q.order_by(*newest).limit(80).all()))
     # A pending agent answer has to come back on a later poll: hand back the
     # messages still waiting too, so the client can update them in place.
     waiting = (q.filter(models.ChatMessage.run_id.isnot(None), models.ChatMessage.id <= after)
@@ -728,6 +734,7 @@ def delete(mid: int, db: Session = Depends(get_db), user: models.User = Depends(
         raise HTTPException(404, "그런 메시지가 없습니다.")
     m.deleted = True
     db.commit()
+    room_sync.take_back(m)
     return {"ok": True}
 
 

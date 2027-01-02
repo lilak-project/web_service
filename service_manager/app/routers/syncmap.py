@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import config, gitinfo, models, registry, sync
+from .. import config, gitinfo, models, registry, rooms, sync
 from .. import project_runtime as pr
 from ..deps import require_portal_admin
 from . import issues, service_groups
@@ -72,7 +72,7 @@ def my_links() -> list[dict]:
     heard = _read().get("heard") or {}
     out = []
     for svc in registry.list_service_names():
-        if not registry.manifest_path(svc).exists() or rs.no_sync(svc):
+        if not registry.manifest_path(svc).exists() or (rs.no_sync(svc) and not rooms.has_rooms(svc)):
             continue
         own, whole = sync.own_links(svc), sync.read(svc)
         names = [p["name"] for p in pr.list_projects(svc)]

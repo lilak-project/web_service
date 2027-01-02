@@ -62,7 +62,7 @@ export default function SyncAll() {
 
   if (!rows) return <div className="set-msg">…</div>
 
-  const free = rows.filter((r) => !r.role && !r.split)
+  const free = rows.filter((r) => !r.role && !r.split && !r.rooms)      // rooms: linked one by one
   const chosen = pick ?? new Set(free.map((r) => r.svc))
   const toggle = (svc) => setPick(() => {
     const n = new Set(chosen); n.has(svc) ? n.delete(svc) : n.add(svc); return n
@@ -140,7 +140,7 @@ export default function SyncAll() {
 
       <Panel title={tr('p_sa_services_here')}
         right={<Button variant="secondary" onClick={load}>{tr('p_refresh')}</Button>}>
-        {rows.map((r) => (
+        {rows.filter((r) => !r.rooms).map((r) => (
           <Field key={r.svc} label={r.svc}>
             {!r.role && !r.split && (
               <input type="checkbox" checked={chosen.has(r.svc)} onChange={() => toggle(r.svc)}
@@ -378,7 +378,7 @@ function Links({ rows, reload }) {
                 <Button variant={edit === k ? 'primary' : 'secondary'} onClick={() => setEdit(edit === k ? '' : k)}>
                   {tr(edit === k ? 'p_syg_fold' : 'p_sl_settings')}</Button>
             </Field>
-            {edit === k && panel(l.svc, l.project)}
+            {edit === k && (r?.rooms ? <Field label=""><span style={fieldMuted}>{tr('p_sl_rooms')}</span></Field> : panel(l.svc, l.project))}
             {/* A project not linked on its own: its own link starts from its settings here. */}
             {edit === k && l.old && loose.length > 0 && (
               <Field label={tr('p_sl_one_project')}>

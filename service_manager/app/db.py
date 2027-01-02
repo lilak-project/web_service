@@ -127,6 +127,7 @@ def _migrate() -> None:
         add_missing("portal_chat_messages", {
             "mentions_json": "ALTER TABLE portal_chat_messages ADD COLUMN mentions_json TEXT NOT NULL DEFAULT '[]'",
             "via": "ALTER TABLE portal_chat_messages ADD COLUMN via VARCHAR(64) NOT NULL DEFAULT ''",
+            "uid": "ALTER TABLE portal_chat_messages ADD COLUMN uid VARCHAR(32) NOT NULL DEFAULT ''",
         })
 
     if "portal_agent_runs" in names:

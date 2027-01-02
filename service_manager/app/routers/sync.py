@@ -47,7 +47,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import autotasks, config, models, project_runtime as pr, registry, security, sync, sync_merge
+from .. import autotasks, config, models, project_runtime as pr, registry, room_sync, rooms, security, sync, sync_merge
 from ..db import get_db
 from ..deps import require_portal_admin
 
@@ -89,10 +89,15 @@ def no_sync(svc: str) -> bool:
     return (registry.read_manifest(svc).get("capabilities") or {}).get("sync") is False
 
 
+def _stays(svc: str, proj: str = "") -> bool:
+    """No link for this. A chat room may have one of its own, its words alone (app/room_sync.py): never all rooms at once."""
+    return not proj if rooms.has_rooms(svc) else no_sync(svc)
+
+
 def _require_sync_token(svc: str, authorization: Optional[str], proj: str) -> None:
     """The token must open this project. One it does not open is answered as
     absent, so a project's token cannot probe for the others."""
-    if no_sync(svc) or (proj and not registry.valid_name(proj)) or not sync.allows(_scope(svc, authorization), proj) \
+    if _stays(svc, proj) or (proj and not registry.valid_name(proj)) or not sync.allows(_scope(svc, authorization), proj) \
             or (proj and pr.owned(svc, proj)):
         raise HTTPException(404, f"'{proj}' 없음")
 
@@ -118,6 +123,7 @@ def sync_stamps(svc: str, authorization: Optional[str] = Header(default=None)):
     out = {}
     for n in _listed(svc, _scope(svc, authorization)):
         try:
+            room_sync.swap(svc, n)
             out[n] = pr.project_stamp(svc, n)
         except FileNotFoundError:
             pass
@@ -131,6 +137,7 @@ def sync_manifest(svc: str, proj: str, shared: int = 0,
     not even hashed."""
     _require_sync_token(svc, authorization, proj)
     try:
+        room_sync.swap(svc, proj)
         return pr.project_manifest(svc, proj, skip=sync_merge.local_only if shared else None)
     except FileNotFoundError:
         # Archived here, not gone: 410 tells the other side to keep its own copy (a 404 would read as deleted).
@@ -154,7 +161,7 @@ def _writable(svc: str, proj: str, rel: str, authorization: Optional[str]):
     _require_sync_token(svc, authorization, proj)
     if not sync.accepts_push(svc, proj):
         raise HTTPException(403, "이 main 은 다른 서버의 쓰기를 받지 않습니다 (양방향 꺼짐).")
-    if not registry.valid_name(proj) or not rel or sync_merge.local_only(rel) or rel.endswith(_DB_EXT):
+    if not registry.valid_name(proj) or not rel or sync_merge.local_only(rel) or rel.endswith(_DB_EXT) or not room_sync.goes(svc, rel):
         raise HTTPException(400, "이 파일은 동기화로 쓸 수 없습니다.")
     d = pr.project_dir(svc, proj).resolve()
     p = (d / rel).resolve()
@@ -195,6 +202,8 @@ def sync_delete_file(svc: str, proj: str, path: str, if_sha: str = "",
 def sync_file(svc: str, proj: str, path: str, authorization: Optional[str] = Header(default=None)):
     _require_sync_token(svc, authorization, proj)
     try:
+        if not room_sync.goes(svc, path):
+            raise FileNotFoundError(path)
         return Response(content=pr.project_file(svc, proj, path),
                         media_type="application/octet-stream")
     except FileNotFoundError:
@@ -242,7 +251,7 @@ async def sync_seed(svc: str, proj: str, request: Request, authorization: Option
     sub's whole project becomes main's. Only into a project that is missing or
     empty here — it can start a main, never overwrite one."""
     _require_sync_token(svc, authorization, proj)
-    if not registry.valid_name(proj):
+    if not registry.valid_name(proj) or rooms.has_rooms(svc):        # a room is never taken whole: its settings are this server's
         raise HTTPException(400, "프로젝트 이름이 올바르지 않습니다.")
     raw = await request.body()
     with _write_lock:
@@ -258,6 +267,8 @@ async def sync_seed(svc: str, proj: str, request: Request, authorization: Option
 @router.get("/api/sync/{svc}/projects/{proj}/export")
 def sync_export(svc: str, proj: str, authorization: Optional[str] = Header(default=None)):
     _require_sync_token(svc, authorization, proj)
+    if rooms.has_rooms(svc):
+        raise HTTPException(404, f"'{proj}' 없음")
     try:
         data = pr.export_project(svc, proj)
     except FileNotFoundError:
@@ -306,8 +317,8 @@ def _check_project(svc: str, proj: str) -> None:
 def _put(svc: str, body: SyncCfg, proj: str = "") -> dict:
     if body.role not in ("", "main", "sub"):
         raise HTTPException(400, "role 은 '', 'main', 'sub' 중 하나여야 합니다.")
-    if body.role and no_sync(svc):
-        raise HTTPException(400, "이 서비스는 동기화하지 않습니다(이 컴퓨터 것만).")
+    if body.role and _stays(svc, proj):
+        raise HTTPException(400, "대화방은 방마다 따로 연결합니다." if rooms.has_rooms(svc) else "이 서비스는 동기화하지 않습니다(이 컴퓨터 것만).")
     if body.role and proj and pr.owned(svc, proj):
         raise HTTPException(400, "주인만 보는 프로젝트는 동기화하지 않습니다.")
     cfg = sync.read(svc, proj)
@@ -315,7 +326,7 @@ def _put(svc: str, body: SyncCfg, proj: str = "") -> dict:
     if body.role == "main":
         # Keep an existing token so paired subs don't break on an unrelated edit.
         cfg["token"] = cfg.get("token") or sync.new_token()
-        cfg["accept_push"] = bool(body.accept_push)
+        cfg["accept_push"] = bool(body.accept_push) or rooms.has_rooms(svc)
         cfg.pop("main_url", None)
     elif body.role == "sub":
         was = cfg if cfg.get("role") == "sub" else {}
@@ -330,7 +341,7 @@ def _put(svc: str, body: SyncCfg, proj: str = "") -> dict:
         cfg["read_only"] = bool(body.read_only)
         cfg["interval_min"] = max(0, min(1440, int(body.interval_min or 0)))
         cfg["live"] = bool(body.live)
-        cfg["two_way"] = bool(body.two_way)
+        cfg["two_way"] = bool(body.two_way) or rooms.has_rooms(svc)      # a room is talked in on both
         cfg["projects"] = [] if proj else sorted({p for p in body.projects if registry.valid_name(p)})
         if not cfg["token"]:
             raise HTTPException(400, "main 의 연결 코드를 붙여넣으세요.")
@@ -471,6 +482,8 @@ def pair_ask(svc: str, body: PairAsk):
     if not registry.service_dir(svc).exists():
         raise HTTPException(404, "서비스를 찾을 수 없습니다.")
     proj = (body.project or "").strip()
+    if _stays(svc, proj):
+        raise HTTPException(404, "대화방은 방마다 따로 연결합니다." if rooms.has_rooms(svc) else "이 서비스는 동기화하지 않습니다.")
     if proj and (not registry.valid_name(proj) or not pr.project_dir(svc, proj).is_dir() or pr.owned(svc, proj)):
         raise HTTPException(404, f"이 서버에 '{proj}' 프로젝트가 없습니다.")
     if sync.effective(svc, proj).get("role") == "sub":
@@ -587,6 +600,9 @@ def _ask(svc: str, body: PairRequest, by: str, batch: str = "") -> dict:
         raise HTTPException(400, "프로젝트 이름이 올바르지 않습니다.")
     if proj and pr.owned(svc, proj):
         raise HTTPException(400, "주인만 보는 프로젝트는 동기화하지 않습니다.")
+    if _stays(svc, proj):
+        raise HTTPException(400, "대화방은 방마다 따로 연결합니다." if rooms.has_rooms(svc) else "이 서비스는 동기화하지 않습니다(이 컴퓨터 것만).")
+    body.two_way = body.two_way or rooms.has_rooms(svc)
     ask = _json.dumps({"project": proj, "two_way": body.two_way, "from_url": config.BASE_URL,
                        "from_name": gitinfo.portal_name(), "by": by, "batch": batch}).encode()
     try:
@@ -711,7 +727,7 @@ def _two_way_project(job_id: str, base: str, token: str, svc: str, proj: str, fr
     url = f"{base}/api/sync/{svc}/projects/{proj}"
     try:
         theirs = {r: m["sha256"] for r, m in
-                  _json.loads(_get(f"{url}/manifest?shared=1", token))["files"].items()}
+                  _json.loads(_get(f"{url}/manifest?shared=1", token))["files"].items() if room_sync.goes(svc, r)}
     except urllib.error.HTTPError as e:
         if e.code == 410:                        # archived on main: our copy stays as it is
             _log(job_id, f"  · {proj} main 에서 보관됨 — 이 서버의 사본은 그대로")
@@ -974,7 +990,7 @@ def _run_pull(job_id: str, svc: str, only: Optional[dict] = None, key: str = "")
 
     _log(job_id, f"· main 프로젝트 {len(names)}개: {', '.join(names) or '(없음)'}")
     local = set(_travelling(svc)) - (set() if key else own)
-    two_way = bool(cfg.get("two_way"))
+    two_way = bool(cfg.get("two_way")) or rooms.has_rooms(svc)
     # The link's first sync: this server's data may start an empty main.
     fresh = only is None and not _settled(cfg)
     if (two_way or fresh) and only is None and not key:
@@ -987,7 +1003,9 @@ def _run_pull(job_id: str, svc: str, only: Optional[dict] = None, key: str = "")
     for n in names:
         try:
             if two_way:
+                room_sync.swap(svc, n)
                 moved += _two_way_project(job_id, base, token, svc, n, fresh)
+                room_sync.swap(svc, n, out=False)        # only in: a word put out now would be taken for one already sent
             else:
                 moved += _pull_project(job_id, base, token, svc, n, fresh)
             ok += 1
@@ -1166,6 +1184,7 @@ def _live_tick(svc: str, key: str = "") -> None:
         ours = [key] if key else [n for n in _travelling(svc) if n not in own]
         for n in ours:
             try:
+                room_sync.swap(svc, n)
                 if mine.get(n) != pr.project_stamp(svc, n):
                     moved.setdefault(n, stamps.get(n))
             except FileNotFoundError:
@@ -1242,6 +1261,11 @@ def _services() -> list[str]:
             if registry.manifest_path(n).exists() and not no_sync(n) and pr.list_projects(n)]
 
 
+def _room_services() -> list[str]:
+    """Chat rooms: linked room by room, so in no list that links a whole service."""
+    return [n for n in registry.list_service_names() if rooms.has_rooms(n) and pr.list_projects(n)]
+
+
 def _holds_db(svc: str) -> bool:
     """Two-way cannot merge a database, so such a service is asked one-way."""
     root = pr.projects_root(svc)
@@ -1260,12 +1284,12 @@ def _link_row(svc: str, key: str = "") -> dict:
 @router.get("/api/admin/sync-all")
 def all_status(_: models.User = Depends(require_portal_admin)):
     out = []
-    for svc in _services():
+    for svc in [*_services(), *_room_services()]:
         pend = sync.read_list(svc, "sync-pending.json")
         if any(p.get("status") == "pending" for p in pend):
             pend = _check_pending(svc)           # ask main how it went
         out.append({"svc": svc, "db": _holds_db(svc), **_link_row(svc),
-                    "projects": _travelling(svc),
+                    "projects": _travelling(svc), "rooms": rooms.has_rooms(svc),
                     "links": [_link_row(svc, p) for p in sync.own_links(svc)],
                     "pending": [p for p in pend if p.get("status") in ("pending", "failed")],
                     "asked": sum(1 for r in sync.read_list(svc, "sync-requests.json")
@@ -1360,7 +1384,7 @@ def all_decide(body: AllDecide, _: models.User = Depends(require_portal_admin)):
 def all_run(_: models.User = Depends(require_portal_admin)):
     """Sync now: every sub link — each service's, and each project linked on its own."""
     out = []
-    for svc in _services():
+    for svc in [*_services(), *_room_services()]:
         for key in [""] + sync.own_links(svc):
             if sync.read(svc, key).get("role") != "sub":
                 continue

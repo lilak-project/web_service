@@ -122,9 +122,15 @@ class OwnerRooms(unittest.TestCase):
         self.assertNotIn("secret", read("bob", "chat/mine"))
 
     def test_rooms_do_not_sync(self):
+        """Not all at once, and a private one not even by a link of its own (one without an owner may: test_room_sync.py)."""
+        from app import sync
         self.assertIs(CAPS["sync"], False)
+        self.assertEqual(c.put("/api/admin/services/chat/sync", headers=self.h["ann"], json={"role": "main"}).status_code, 400)
+        sync.write("chat", {"role": "main", "token": "t" * 30}, "mine")
+        self.addCleanup(sync.write, "chat", {"role": ""}, "mine")
         for path in ("manifest", "export", "file?path=.owner"):
-            self.assertEqual(c.get(f"/api/sync/chat/projects/mine/{path}", headers=self.h["ann"]).status_code, 404, path)
+            for token, want in (("t" * 30, 404), ("x" * 30, 401)):
+                self.assertEqual(c.get(f"/api/sync/chat/projects/mine/{path}", headers={"Authorization": "Bearer " + token}).status_code, want, path)
 
     def test_owned_project_does_not_leave(self):
         """note syncs and exports, chat does not: one with an owner is in neither, for anyone but the owner's export."""
