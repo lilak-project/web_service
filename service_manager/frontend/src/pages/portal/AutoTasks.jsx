@@ -7,7 +7,7 @@ import AutoTaskForm from './AutoTaskForm'
 import Reveal from './Reveal'
 import Tile from './ServiceTile'
 import { notify } from './settingsMsg'
-import { whenShort } from './mapRules.js'
+import { placesOf, whenShort } from './mapRules.js'
 
 /**
  * AutoTasks — what runs by itself (GET /api/admin/auto), a manager's: the task, who does it in the middle
@@ -49,7 +49,17 @@ export default function AutoTasks({ summary = false }) {
   const word = (t) => (t.new ? 'new' : t.gone ? 'gone' : t.state !== 'on' ? t.state : t.set === false ? 'unset' : t.asks ? 'on' : 'noask')
   const tone = { new: 'none', gone: 'bad', paused: 'wait', off: 'none', unset: 'none', on: 'ok', noask: 'ok' }
   const doer = (t) => (t.kind === 'portal' ? tr('p_at_portal') : t.kind === 'service' ? label(t.via) : t.via || '?')
-  const goes = (list) => list.map((x) => <span key={say(x)} className="sm-name">{svc(x) && <Tile small icon={svc(x).icon || 'box'} color={svc(x).color} look={svc(x).look} />}<span className="sm-svc">{svc(x) ? label(x) : say(x)}</span></span>)
+  const goes = (list) => list.map((x) => {
+    const n = x.svc || x, s = typeof n === 'string' && svc(n)
+    return (
+      <span key={JSON.stringify(x)} className="sm-name" title={x.all ? tr('p_mm_all_note') : undefined}>
+        {x.set ? <Tile small icon="squares-four" look="plain" /> : s && <Tile small icon={s.icon || 'box'} color={s.color} look={s.look} />}
+        <span className="sm-svc">{x.set ? tr('p_at_group', x.set) : x.all ? tr('p_mm_all') : typeof n === 'string' ? label(n) : say(n)}</span>
+        {x.project && <span className="sm-proj">{x.project}</span>}
+      </span>)
+  })
+  // The portal's issues are no service, so nothing said a task reads them: the one that does says so before where it writes.
+  const reads = (list) => list.some((t) => t.tools?.includes('list_issues')) && <><span className="sm-name"><Tile small icon="bug" color="#64748b" /><span className="sm-svc">{tr('p_sm_issues')}</span></span>→</>
   const able = (t) => t.asks && !t.fixed
   const last = (t) => `${t.new || t.fixed || word(t) === 'unset' || word(t) === 'noask' ? '' : t.last ? tr('p_at_last', when(t.last)) : tr('p_at_never')}${t.state !== 'on' && t.by ? ` · ${tr('p_at_by', t.by, when(t.at))}` : ''}`
   const acts = (t) => {
@@ -69,7 +79,7 @@ export default function AutoTasks({ summary = false }) {
           <Line tone={tone[w]} on={sel === t.key} aria-expanded={sel === t.key} onClick={() => setSel(sel === t.key ? '' : t.key)}>
             {doer(t)}</Line>
           <div className="sm-srv">
-            <div className="sm-name">{goes(t.to)}
+            <div className="sm-name">{reads([t])}{goes(placesOf(t))}
               <span className="sm-tags"><b>{tr(`p_at_${w}`)}</b></span></div>
             <div className="sm-note">{last(t) || '\u00a0'}</div>
           </div>
@@ -96,8 +106,8 @@ export default function AutoTasks({ summary = false }) {
             <div className="sm-srv">{list.map((t) => <div key={t.key} className="sm-name"><span className="sm-task" title={`${say(t.name)} · ${say(t.when)}`}>{say(t.name)}</span></div>)}</div>
             <Line tone={tone[worst]} on={sel === id} aria-expanded={sel === id} onClick={() => setSel(sel === id ? '' : id)}>{doer(list[0])}</Line>
             <div className="sm-srv">
-              <div className="sm-name sm-goes">{goes(list.flatMap((t) => (word(t) === 'unset' ? [] : t.to)).filter((x, i, a) => a.findIndex((y) => say(y) === say(x)) === i))}</div>
-              <div className="sm-note">{['on', 'paused', 'gone', 'unset', 'new'].filter(n).map((w) => `${tr(`p_at_${w}`)} ${n(w)}`).join(' · ')}</div>
+              <div className="sm-name sm-goes">{reads(list)}{goes(list.flatMap((t) => (word(t) === 'unset' ? [] : placesOf(t))).filter((x, i, a) => a.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)) === i))}</div>
+              <div className="sm-note">{['on', 'paused', 'gone', 'unset', 'new'].filter(n).map((w) => tr(`p_at_${w}`) + (list.length > 1 ? ` ${n(w)}` : '')).join(' · ')}</div>
             </div>
           </div>
           <Reveal>{sel === id && (

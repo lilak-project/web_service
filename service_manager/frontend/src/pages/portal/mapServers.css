@@ -4,20 +4,22 @@
 .sm-pair { padding: 10px 0 4px; }
 .sm-maprow { display: grid; grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; }
 .sm-maprow.two { grid-template-columns: minmax(0, 1fr) var(--sm-mid) minmax(0, 1fr); }
-/* one card here, several there: it is as tall as their rows, down to the open one (--end). --r: a server's row, and the one under it */
-.sm-multi > .sm-srv:first-child { grid-area: 1 / 1 / var(--end) / 2; align-self: stretch; }
-.sm-multi > :is(.sm-line, .sm-srv:not(:first-child), .sm-under) { grid-row: var(--r); }
+/* one card here, several there: it is as tall as their rows, down to the open one (--end). --r: a server's row, and the one under it.
+   McpMap opens under the whole: it gives the number of its rows (--n) only, and they follow one another. */
+.sm-multi > .sm-srv:first-child { grid-area: 1 / 1 / var(--end, span var(--n)) / 2; align-self: stretch; }
+.sm-multi > :is(.sm-line, .sm-srv:not(:first-child), .sm-under) { grid-row: var(--r, auto); }
 .sm-multi > .sm-line { grid-column: 2; }
 .sm-multi > .sm-line ~ .sm-srv { grid-column: 3; }
 .sm-multi > .sm-srv.sm-rest { grid-column: 1; align-self: stretch; }
 .sm-multi > .sm-under { grid-column: 1 / -1; min-width: 0; }
-.sm-multi > .sm-under ~ :is(.sm-line, .sm-srv) { margin-top: 10px; }
+.sm-multi > :is(.sm-under, .sm-again) ~ :is(.sm-line, .sm-srv) { margin-top: 10px; }
 /* what an open line is made of: a trunk from its label down the middle. A line joins boxes and stays out of them: the trunk lies
    behind the group boxes, so it shows between them only, and inside one the lines are those from a project's box to its pair's. */
 .sm-multi > .sm-line.on, .sm-leaf { position: relative; isolation: isolate; }
 .set-panel.sm .sm-multi > .sm-line.on { align-self: stretch; height: auto; }
 .sm-multi > .sm-line.on::after, .sm-leaf::before { content: ''; position: absolute; z-index: -1; left: calc(50% - 1px); width: 2px; background: var(--dock-text-muted); }
 .sm-multi > .sm-line.on::after { top: 50%; bottom: 0; }
+.sm-multi:not(:has(> .sm-under)) > .sm-line.on::after { display: none; }   /* McpMap: what opens is under the whole, not under the line */
 .sm-leaf::before { top: -10px; bottom: 0; }
 .set-panel.sm .sm-row.head > .sm-line { background: none; }
 .sm-count b { padding: 3px 7px; background: var(--dock-surface); border: 1px solid var(--dock-text-muted); font-weight: 600; font-size: var(--fs-small); }

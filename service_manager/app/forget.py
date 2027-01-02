@@ -36,8 +36,10 @@ def forget(db: Session, svc: str, proj: str, new_main: str = "") -> None:
         registry.write_manifest(svc, m)
 
     sets, stored = registry.share_sets()
-    if stored and any((s.get("members") or {}).get(svc) == proj for s in sets):
+    if stored and any((s.get("members") or {}).get(svc) == proj or key in (s.get("links") or []) for s in sets):
         for s in sets:
+            if key in (s.get("links") or []):
+                s["links"].remove(key)
             if (s.get("members") or {}).get(svc) == proj:
                 s["members"].pop(svc)
         registry.write_share_sets(sets)

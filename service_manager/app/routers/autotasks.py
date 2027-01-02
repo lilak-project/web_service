@@ -26,16 +26,18 @@ def _subs() -> bool:
 
 
 def _view(db: Session) -> dict:
-    good = db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None), models.McpToken.expires_at > datetime.utcnow())
+    good = db.query(models.McpToken).filter(models.McpToken.revoked_at.is_(None), models.McpToken.expires_at > datetime.utcnow()).all()
     tasks = autotasks.rows({str(t.id): t.client or t.name for t in good})
     # The portal's own that have nothing set to work on, and where the rest go.
     mode = issues.mode()
     more = {"portal/issues": {"set": mode != "off", "to": ["main" if mode == "sub" else "GitHub"]},
             "portal/sync": {"set": _subs(), "to": ["main"]}, "portal/idle": {"set": bool(idle.hours())}}
+    now = {f"mcp:{t.id}": mcp_tokens.label(t.scope) for t in good}      # the token's own reach, a set by its name now
     for t in tasks:
         t.update(more.get(t["key"], {}))
+        t.update({"scope": now[t["key"]]} if t["key"] in now else {})
     marks = {}
-    for n in {x for t in tasks for x in [t["via"], *t["to"]] if isinstance(x, str) and registry.valid_name(x) and registry.manifest_path(x).exists()}:
+    for n in {x for t in tasks for x in [t["via"], *t["to"], *(p.split("/")[0] for p in (t.get("scope") or "").split(","))] if isinstance(x, str) and registry.valid_name(x) and registry.manifest_path(x).exists()}:
         m = registry.read_manifest(n)
         marks[n] = {"icon": m.get("icon"), "color": m.get("color"), "look": m.get("look") or "rack", "label": m.get("label") or n, "labels": m.get("labels") or {}}
     return {"tasks": tasks, "services": marks, "tools": [t["name"] for t in mcp.TOOLS], "kinds": list(senders.KINDS)}

@@ -110,6 +110,9 @@ class AutoTasks(unittest.TestCase):
         self.assertIsNone(self.task(key))
         with SessionLocal() as db:
             t = db.query(models.McpToken).filter_by(token_hash=mcp_tokens.digest(new)).one()
+            t.scope = "mail"                                                 # the list says the token's own reach, as it is now
+            db.commit()
+            self.assertEqual(self.task(f"mcp:{t.id}")["scope"], "mail")
             t.revoked_at = datetime(2020, 1, 1)
             db.commit()
             self.assertTrue(self.task(f"mcp:{t.id}")["gone"])

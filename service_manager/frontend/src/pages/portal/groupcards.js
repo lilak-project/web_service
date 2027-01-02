@@ -67,9 +67,14 @@ export const serviceBands = (cards, lookOf) => {
 export const projectCards = (c, rows) => rows && rows.filter((p) => p.can_enter).map((p) => ({ ...c, of: c, project_card: p.name, entry_project: p.name,
   running: p.running, label: p.label || p.name, labels: null, service_label: c.service_label || c.label }))
 
+/** A group's cards without its shortcuts (`links`: cards of another group, shown in this one too). */
+export const ownMembers = (g) => (g?.links?.length ? (g.members || []).filter((k) => !g.links.includes(k)) : g?.members || [])
+/** The group a card belongs to: one that holds it, not one that has a shortcut to it. */
+export const homeGroup = (groups, key) => (groups || []).find((g) => ownMembers(g).includes(key))
+
 /** The groups a project card is in, by name: its own card's, or its service's one card where that stands for this project. */
-export const groupNames = (groups, c) => (groups || []).filter((g) => !g.loose && ((g.members || []).includes(`${c.name}/${c.project_card}`)
-  || (!!c.of && (g.members || []).includes(c.name) && setMember(c.of)?.[1] === c.project_card))).map((g) => g.label || g.name)
+export const groupNames = (groups, c) => (groups || []).filter((g) => !g.loose && (ownMembers(g).includes(`${c.name}/${c.project_card}`)
+  || (!!c.of && ownMembers(g).includes(c.name) && setMember(c.of)?.[1] === c.project_card))).map((g) => g.label || g.name)
 
 /** Whether the open group stays open after `sel` changed: only while a multi-project
  *  service's project list has just opened inside it (no project picked yet). */
@@ -118,9 +123,8 @@ export const startFolded = ({ phone, chosen, pinned }) => (phone ? !!chosen : !p
 /** The cards that are hidden with their group: in a hidden group and in no shown one. Dropping the
  *  hidden groups alone left their cards filed nowhere, so No group showed them (atomx, 2026-12-24). */
 export const hiddenWithGroup = (groups) => {
-  const of = (h) => (groups || []).filter((g) => !!g.hidden === h).flatMap((g) => g.members || [])
-  const seen = new Set(of(false))
-  return new Set(of(true).filter((k) => !seen.has(k)))
+  const seen = new Set((groups || []).filter((g) => !g.hidden).flatMap((g) => g.members || []))
+  return new Set((groups || []).filter((g) => g.hidden).flatMap(ownMembers).filter((k) => !seen.has(k)))
 }
 
 /** A multi-project service with no project yet: the bar leaves its card out, even from a group,
@@ -178,6 +182,10 @@ export const servicesTouched = (r) => [...new Set([...(r?.joined || []), ...(r?.
 export const chatKey = (e) => ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && { KeyI: 'i', KeyJ: 'j' }[e.code]) || ''
 // ⌘S / Ctrl+S: a screen capture, by the key's place (ㄴ on a Korean layout too).
 export const shotKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyS'
+// ⌘U / Ctrl+U: the account's Home, by the key's place (ㅕ too). Not H: macOS hides the app on ⌘H (user, 2027-01-02).
+export const homeKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyU'
+// ⌘[ / Ctrl+[: the Previous card, there and back (user, 2027-01-02).
+export const prevKey = (e) => (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'BracketLeft'
 
 /** The ⌥ (Alt) keys a rack service answers (lilak_rack racklist/altkeys.jsx), handed into the panel while the
  *  focus is on the portal: by the key's place (on a Mac ⌥N types a letter of its own); Ctrl+Alt is AltGr and

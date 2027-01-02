@@ -134,10 +134,10 @@ def list_services(
     if not _is_admin(user):
         # Hidden in manage mode, or inside a group that is hidden as a whole.
         # "No group" hidden takes every service filed nowhere with it.
-        from .service_groups import all_groups, loose
-        in_hidden_group = {m for g in all_groups() if g.get("hidden") for m in g.get("members", [])} \
-            - {m for g in all_groups() if not g.get("hidden") for m in g.get("members", [])}      # a room may be in both
-        filed = {m for g in all_groups() for m in g.get("members", [])}
+        from .service_groups import all_groups, loose, own_members
+        shown = {m for g in all_groups() if not g.get("hidden") for m in g.get("members", [])}      # a room, or a shortcut's card, may be in both
+        in_hidden_group = {m for g in all_groups() if g.get("hidden") for m in own_members(g)} - shown
+        filed = {m for g in all_groups() for m in own_members(g)} | shown
         loose_hidden = bool(loose().get("hidden"))
         key = lambda s: f"{s['name']}/{s['project_card']}" if s.get("project_card") else s["name"]   # noqa: E731
         out = [s for s in out if not s.get("hidden") and key(s) not in in_hidden_group

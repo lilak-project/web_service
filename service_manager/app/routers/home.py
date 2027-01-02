@@ -156,7 +156,8 @@ def _set_split(d: dict, name: str, on: bool) -> None:
         raise HTTPException(400, "프로젝트가 여러 개인 서비스만 나눌 수 있습니다.")
     # A service with projects in two share sets stays one card per project: each set's fixed
     # group holds its own, and one card could sit in only one of them.
-    if not on and sum(1 for s in registry.share_sets()[0] if name in (s.get("members") or {})) > 1:
+    if not on and len({(s.get("members") or {}).get(name) for s in registry.share_sets()[0] if name in (s.get("members") or {})}
+                      | {k.split("/")[1] for s in registry.share_sets()[0] for k in s.get("links") or [] if k.startswith(f"{name}/")}) > 1:
         raise HTTPException(409, "두 공유 세트에 걸친 서비스는 프로젝트별 카드로 둡니다.")
     from .. import project_runtime as pr
     projs = [p["name"] for p in pr.list_projects(name)]

@@ -9,7 +9,8 @@ import Tile from './ServiceTile'
 import DataView from './DataView'
 import AutoTasks from './AutoTasks'
 import DashboardView from './DashboardView'
-import { cardKey, emptyOnHome, projectRowHidden } from './groupcards'
+import { homeGroup, ownMembers, cardKey, emptyOnHome, projectRowHidden } from './groupcards'
+import ShortMark from './ShortMark'
 
 
 /**
@@ -32,7 +33,8 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
     .filter((c, i, a) => a.findIndex((x) => x.name === c.name) === i), [cards])     // one row source per service; project cards repeat it
   const groupOf = useMemo(() => {
     const m = {}
-    for (const g of groups || []) for (const k of g.members || []) m[k] = g
+    for (const g of groups || []) for (const k of ownMembers(g)) m[k] = g
+    for (const g of groups || []) for (const k of g.links || []) if (m[k]?.hidden && !g.hidden) m[k] = g     // its own group is hidden: seen by the shortcut
     return m
   }, [groups])
   const shown = apps.filter((c) => c.project_card || !groupOf[cardKey(c)]?.hidden)
@@ -155,7 +157,9 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
     onDrop: (e) => { e.preventDefault(); setOver(null); const r = dragged.current; dragged.current = null; if (r) moveTo(r, g.loose ? '' : g.id) },
     style: over === g.id ? { outline: '2px solid var(--dock-info-text)', outlineOffset: 2 } : undefined,
   })
-  const drag = (r, g) => (!edit ? {} : {
+  // A shortcut's row is not taken anywhere: the card stays in its own group.
+  const isShort = (r, g) => !!g?.links?.includes(r.ckey)
+  const drag = (r, g) => (!edit || isShort(r, g) ? {} : {
     draggable: true,
     onDragStart: (e) => { dragged.current = r; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.key) },
     onDragEnd: () => { dragged.current = null; setOver(null); setOverRow(null) },
@@ -196,7 +200,7 @@ export default function HomeView({ cards, groups, recent, onOpen, onInboxAll, is
       {list.map((r, i) => (
         <Row key={r.key} className={`cols pl-hrow${nogrp}${canManage ? ' mgr' : ''}${edit ? ' drag' : ''}${words.length && i === at ? ' at' : ''}`} {...drag(r, g)}
           style={overRow === r.key ? { boxShadow: 'inset 0 2px 0 var(--dock-info-text)' } : undefined}>
-          <span className="app">{edit && <Icon name="drag-handle" size={14} color="var(--dock-text-secondary)" />}{swatch(r.svc)}{r.app}</span>
+          <span className="app">{edit && !isShort(r, g) && <Icon name="drag-handle" size={14} color="var(--dock-text-secondary)" />}{swatch(r.svc)}{r.app}{isShort(r, g) && <> <ShortMark home={homeGroup(groups, r.ckey)} /></>}</span>
           <span className={r.empty ? 'sub' : 'mono'}>{r.empty ? tr('p_home_noproj') : r.proj || '—'}{r.label && <span className="sub"> {r.label}</span>}</span>
           {edit ? moveCell(r) : <span className="sub">{r.group || '—'}</span>}
           <span>{state(r)}</span>

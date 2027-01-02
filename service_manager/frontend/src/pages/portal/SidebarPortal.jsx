@@ -22,7 +22,8 @@ import ArchivePanel from './ArchivePanel'
 import HomeView from './HomeView'
 import PortalChat from './PortalChat'
 import { MyCardPanel } from './MyLayoutPanels'
-import { serviceBands, projectCards, groupNames, accountOf, frameFor, framesSeen, frozenSizes, heldWidth, setMember, cardKey, cardAt, chatKey, shotKey, escPress, firstFour, holdsSel, staysOpen, frameAltKey, noProjects, hiddenWithGroup, startFolded, markIcon, PEEK_MS, readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from './groupcards'
+import { homeGroup, ownMembers, serviceBands, projectCards, groupNames, accountOf, frameFor, framesSeen, frozenSizes, heldWidth, setMember, cardKey, cardAt, chatKey, homeKey, prevKey, shotKey, escPress, firstFour, holdsSel, staysOpen, frameAltKey, noProjects, hiddenWithGroup, startFolded, markIcon, PEEK_MS, readHomeView, writeHomeView, HOME_VIEW_DEFAULT } from './groupcards'
+import ShortMark from './ShortMark'
 import { captureShot } from './captureShot'
 import { ShotView, CAPTURES_CHANGED, openCapture } from './Captures'
 import CloseX from './CloseX'
@@ -382,7 +383,7 @@ export default function SidebarPortal({
   }, [signedOut])
   const { lang } = useLang()
 
-  // Only the pin is remembered; opening the bar any other way lasts until the reload.
+  // Only the pin is remembered; a bar opened by anything but the reader's own hand lasts until the reload.
   const [mini, setMini] = useState(() => startFolded({
     phone: window.innerWidth < PHONE, chosen: readSel(), pinned: store.get(PIN_KEY) === '1' }))
   // Command mode: the keyboard is talking to the BAR, not to the service that
@@ -390,9 +391,9 @@ export default function SidebarPortal({
   // any click) turns it off.
   const [cmd, setCmd] = useState(false)
   const [cmdKeys, setCmdKeys] = useState([])    // card keys, in the order shown
-  // Pinned (the account menu's Pin sidebar): nothing that folds the bar as a side
-  // effect may fold it — opening a service, picking a project, a narrower window —
-  // and it starts open next time. Folding by hand (logo, `) leaves the pin alone.
+  // Pinned = opened by hand (Expand sidebar, the logo, `; user, 2027-01-02): nothing that folds the
+  // bar as a side effect may fold it — opening a service, picking a project, a narrower window —
+  // and it starts open next time. Folding by hand takes the pin off.
   const [pinned, setPinned] = useState(() => store.get(PIN_KEY) === '1')
   const pinnedRef = useRef(pinned)
   pinnedRef.current = pinned
@@ -543,6 +544,13 @@ export default function SidebarPortal({
   }
   // A press is a decision: whatever happens next, this is no longer a peek.
   const endPeek = () => { stopPeekTimer(); peek.current = false }
+  /** Expand or fold by hand, which pins or unpins. A bar open only for a look counts as folded. A phone's
+   *  bar is a drawer: no pin there. */
+  const handFold = () => {
+    const open = mini || peek.current
+    endPeek(); setMini(!open)
+    if (window.innerWidth >= PHONE) setPinned(open)
+  }
   useEffect(() => stopPeekTimer, [])
 
   useEffect(() => { store.set(PIN_KEY, pinned ? '1' : '0') }, [pinned])
@@ -861,6 +869,18 @@ export default function SidebarPortal({
       takeShot()
       return
     }
+    if (homeKey(e)) {
+      if (e.ctrlKey && e.defaultPrevented) return   // note's vim: half a page up. ⌘U is Home there too
+      e.preventDefault()                          // never the browser's "view source"
+      if (!e.repeat && !signedOut) openSettings('home')
+      return
+    }
+    if (prevKey(e)) {
+      if (e.defaultPrevented) return              // an editor's own: a line's indent, vim's Esc
+      e.preventDefault()                          // never the browser's Back
+      if (!e.repeat && !signedOut) openKey(backOf(0).k)
+      return
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const el = (e.target?.ownerDocument || document).activeElement
     const tag = (el?.tagName || '').toUpperCase()
@@ -888,10 +908,11 @@ export default function SidebarPortal({
       if (manageRef.current) return               // managing holds the bar open
       e.preventDefault()
       // In command mode (or not): fold the bar if it is open, open it if folded.
-      // The mode stays; leaving it (i) restores the fold.
-      if (cmd && foldBase.current == null) foldBase.current = peek.current ? true : miniNow.current
+      // The mode stays; leaving it (i) restores the fold, so in there it pins nothing.
+      if (!cmd) { handFold(); return }
+      if (foldBase.current == null) foldBase.current = peek.current ? true : miniNow.current
       setFold(!miniNow.current)
-      if (cmd) setTimeout(paint, 0)
+      setTimeout(paint, 0)
       return
     }
     // i (vi's insert): out of command mode, into the service, the bar as it was.
@@ -1254,7 +1275,7 @@ export default function SidebarPortal({
           if (c && !taken.has(cardKey(c))) items.push(c)
         }
       }
-      items.forEach((c) => taken.add(cardKey(c)))     // hidden ones too: they stay out of No group
+      items.forEach((c) => { if (!g.links?.includes(cardKey(c))) taken.add(cardKey(c)) })     // hidden ones too: they stay out of No group; a shortcut takes no card from its own group
       const shown = items.filter(vis(g.id))
       // An empty group still shows in manage mode — otherwise a group you just
       // made vanishes and there is nothing to drag onto.
@@ -1263,7 +1284,8 @@ export default function SidebarPortal({
     // In group mode EVERY card is in a band, so the eye reads one kind of thing
     // down the bar instead of bands and then loose cards.
     // Placed by its own stored order, like a group (or last, before it had one).
-    const left = list.filter((c) => !taken.has(cardKey(c))).filter(vis(NOGROUP_ID))
+    const away = new Set((groups || []).filter((g) => g.hidden && !manage).flatMap(ownMembers))      // in a hidden group, seen by a shortcut only
+    const left = list.filter((c) => !taken.has(cardKey(c)) && !away.has(cardKey(c))).filter(vis(NOGROUP_ID))
     // A special card (live mode, previous, inbox …) filed in no group stands alone between the
     // bands, where the order puts it, rather than inside No group.
     const solo = left.filter((c) => SPECIAL.has(c.builtin))
@@ -1301,8 +1323,10 @@ export default function SidebarPortal({
   // A chat room is in several: the open group's is the one meant.
   const gidOf = (key) => {
     const has = (groups || []).filter((g) => (g.members || []).includes(key))
-    return (has.find((g) => gkey(g) === fly) || has[0])?.id ?? null
+    return (has.find((g) => gkey(g) === fly) || homeGroup(has, key) || has[0])?.id ?? null
   }
+  // A shortcut in hand (its group's id): it moves within that group only. The card itself is its own group's.
+  const shortDrag = useRef('')
   // A share set's group follows its set: nothing goes in or out by dragging. Said
   // while dragging (an X on the band, a no-drop cursor), not after the drop.
   const setLocked = (gid) => !!(gid && (groups || []).find((g) => g.id === gid)?.share_set)
@@ -1310,14 +1334,14 @@ export default function SidebarPortal({
   // A manager moves cards into and out of a linked group (its set changes, ProjectsPage.setRegroup);
   // a portal tool or a service with no main project cannot join one. Anyone else: linked groups are fixed.
   const canJoin = (key) => !!setMember((cards || []).find((c) => cardKey(c) === key))
-  const refused = (gid) => gid !== gidOf(drag) && (setLocked(gid) || setLocked(gidOf(drag)))
+  const refused = (gid) => shortDrag.current ? gid !== shortDrag.current : gid !== gidOf(drag) && (setLocked(gid) || setLocked(gidOf(drag)))
     && (!isManager || (setLocked(gid) && !canJoin(drag)))
   // Into a linked group that holds another project of the card's service: that one goes, said before the drop.
   const warned = useRef('')
   const warnPush = (gid) => {
     if (!isManager || !setLocked(gid) || gid === gidOf(drag) || warned.current === `${drag}>${gid}`) return
     const svc = drag.split('/')[0]
-    const other = ((groups || []).find((x) => x.id === gid)?.members || []).find((k) => k !== drag && k.split('/')[0] === svc)
+    const other = ((groups || []).find((x) => x.id === gid)?.members || []).find((k) => k !== drag && !(groups.find((x) => x.id === gid).links || []).includes(k) && k.split('/')[0] === svc)
     if (!other) return
     warned.current = `${drag}>${gid}`
     const c = (cards || []).find((x) => cardKey(x) === other)
@@ -1329,6 +1353,7 @@ export default function SidebarPortal({
     const at = dropRef.current
     setDrag(null); setDropAt(null)
     if (!key || !at || at.no) return
+    if (shortDrag.current && shortDrag.current !== (at.key ? gidOf(at.key) : at.gid)) { notify(tr('p_shortcut_fixed'), 'bad'); return }
     setParked((p) => p.filter((k) => k !== key))
     if (at.gid === SYSTEM_ID) {
       const present = SYSTEM_KEYS.filter((k) => (cards || []).some((c) => cardKey(c) === k))
@@ -1367,10 +1392,12 @@ export default function SidebarPortal({
     } catch { await onRefresh?.() }
   }
   // A card in hand is only a card: a group drag left over must not turn its drop into a reorder.
-  const cardDragStart = (e, key) => { e.stopPropagation(); setDragG(null); setDrag(key); e.dataTransfer.effectAllowed = 'move' }
+  const cardDragStart = (e, key) => { e.stopPropagation(); setDragG(null); setDrag(key)
+    const g = (groups || []).find((x) => x.id === gidOf(key)); shortDrag.current = g?.links?.includes(key) ? g.id : ''
+    e.dataTransfer.effectAllowed = 'move' }
   // A refused drop fires no drop event; if the last thing shown was "no", say why.
   const cardDragEnd = () => {
-    if (dropRef.current?.no) notify(tr(isManager ? 'p_sg_cannot_join' : 'p_group_fixed'), 'bad')
+    if (dropRef.current?.no) notify(tr(shortDrag.current ? 'p_shortcut_fixed' : isManager ? 'p_sg_cannot_join' : 'p_group_fixed'), 'bad')
     warned.current = ''; setDrag(null); setDropAt(null)
   }
   const dragProps = (key) => (!manage ? {} : {
@@ -1444,6 +1471,7 @@ export default function SidebarPortal({
     const card = (cards || []).find((c) => cardKey(c) === drag)
     setDrag(null); setDropAt(null)
     if (!card) return
+    if (shortDrag.current) { notify(tr('p_shortcut_fixed'), 'bad'); return }      // it would hide the card itself
     setParked((p) => p.filter((k) => k !== cardKey(card)))
     // A hidden card dropped here comes back: the target is the switch, both ways.
     const hidden = !card.hidden
@@ -1459,6 +1487,7 @@ export default function SidebarPortal({
   const parkDropped = () => {
     const key = drag
     setDrag(null); setDropAt(null)
+    if (shortDrag.current) { notify(tr('p_shortcut_fixed'), 'bad'); return }
     if (key) setParked((p) => (p.includes(key) ? p : [...p, key]))
   }
 
@@ -2013,6 +2042,7 @@ export default function SidebarPortal({
               badge={s.builtin === 'inbox' ? inbox.items.length : badges[`${s.name}/${s.project_card || s.badge_project}`]} />
             <span className="pl-txt">
               {s.label || s.name}
+              {inFly && flyBand?.g.links?.includes(key) && <> <ShortMark home={homeGroup(groups, key)} /></>}
               {back && <small className="pl-sub">{back.k ? back.name : tr('p_card_prev_none')}</small>}
               {bySvc && inFly && <small className="pl-sub">{groupNames(groups, s).join(', ') || tr('p_no_group')}</small>}
               {multi && s.projects_count != null && <small>({s.projects_count})</small>}
@@ -2228,7 +2258,7 @@ export default function SidebarPortal({
         onChanged={() => { loadArchived(); onRefresh?.() }} />
     }
     if (selGroup) {
-      const mem = (selGroup.members || [])
+      const mem = ownMembers(selGroup)      // a shortcut's service is another group's to set
         .map((k) => (cards || []).find((c) => cardKey(c) === k)).filter(Boolean)
       return (
         <>
@@ -2295,10 +2325,11 @@ export default function SidebarPortal({
     <div className={`pl-root${mini ? ' mini' : ''}${view === 'settings' ? ' settings' : ''}`
       + `${manage ? ' managing' : ''}${cmd ? ' cmd' : ''}${neonDark ? ' neon-dark' : ''}${neonPick === 'dark' ? ' theme-dark' : ''}${vimOn && view === 'service' ? ' vim' : ''}`}>
       <aside className="pl-side" ref={sideRef} tabIndex={-1}
-        onMouseEnter={onSideEnter} onMouseLeave={onSideLeave} onMouseDown={endPeek}>
+        onMouseEnter={onSideEnter} onMouseLeave={onSideLeave}
+        onMouseDown={(e) => { if (!e.target.closest('.pl-logo')) endPeek() }}>
         <div className="pl-brand">
           <button type="button" className="pl-logo" disabled={manage}
-            onClick={() => { endPeek(); setMini((m) => !m) }}
+            onClick={handFold}
             title={manage
               ? tr("p_not_while_managing")
               : tr("p_collapse_expand")}>
@@ -2592,21 +2623,11 @@ export default function SidebarPortal({
                 modes below it, this one says what pressing it will DO — the
                 caret points the way the bar is about to move. */}
             <button type="button" className={`pl-c2${mini ? ' on' : ''}`}
-              onClick={() => {
-                endPeek()
-                setMini((m) => !m)
-              }}>
+              onClick={handFold}>
               <Icon name={mini ? 'caret-right' : 'caret-left'} size={15} />
               <span className="pl-txt">
                 {mini ? tr("p_expand_sidebar") : tr("p_collapse_sidebar")}
               </span>
-            </button>
-            {/* The one thing remembered about the bar's width, and only here (user, 2026-12-23). Lit = pinned.
-                The bar may be folded when it is pressed: pinning opens it. */}
-            <button type="button" className={`pl-c2${pinned ? ' on' : ''}`} aria-pressed={pinned}
-              onClick={() => { endPeek(); if (!pinned) setMini(false); setPinned(!pinned) }}>
-              <Icon name="pin" size={15} />
-              <span className="pl-txt">{tr('p_pin_sidebar')}</span>
             </button>
             {/* The modes: how the bar is laid out (saved on the account), live, manage. */}
             {viewButton}

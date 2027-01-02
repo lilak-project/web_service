@@ -11,6 +11,14 @@ export const lineOf = (l) => (l.state === 'bad' ? { word: 'p_sm_w_bad' } : l.sta
  *  host, so signing in there would sign this portal's services out. */
 export const tunnelUrl = (t) => `http://${t.name.toLowerCase().replace(/-portal$/, '').replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'tunnel'}.localhost:${t.port}`
 
+/** Where a task goes: [{svc, project} | {set} | {all} | word]. A scheduled one (MCP) goes where its token reaches, down to
+ *  the project, and to what it leaves proposals in (`kinds`); the rest where they say (`to`). */
+export const placesOf = (t) => {
+  if (t.kind !== 'mcp' || typeof t.scope !== 'string' || (t.new && !t.scope)) return t.to
+  const reach = t.scope.split(',').filter(Boolean).map((p) => { const [svc, project = ''] = p.split('/'); return p.startsWith('set:') ? { set: p.slice(4) } : { svc, project } })
+  return [...(reach.length ? reach : [{ all: true }]), ...(t.kinds?.length || reach.some((r) => r.set) ? t.to.filter((x) => !reach.some((r) => r.svc === x)) : [])]
+}
+
 /** Today: the time; yesterday: the word; before: month-day. */
 export function whenShort(iso, yesterday, now = new Date()) {
   const d = iso ? new Date(iso) : null

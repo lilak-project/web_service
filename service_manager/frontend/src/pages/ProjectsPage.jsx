@@ -7,7 +7,7 @@ import SidebarPortal from './portal/SidebarPortal'
 import MobilePortal from './portal/MobilePortal'
 import { Panel, Field, FieldActions, fieldInput, fieldMuted } from './portal/Field'
 import { notify } from './portal/settingsMsg'
-import { afterFailedRefresh, hiddenInLayout, moveInSets, setMember } from './portal/groupcards'
+import { homeGroup, ownMembers, afterFailedRefresh, hiddenInLayout, moveInSets, setMember } from './portal/groupcards'
 import { SPECIAL } from './portal/RackView'
 
 /**
@@ -593,7 +593,7 @@ export default function ProjectsPage() {
   // account's own layout may move it and fold it, never refill it.
   // So is a service's own group (own_of: chat's rooms) in a layout of one's own: new rooms keep coming into it.
   const fixedGroups = groups.filter((g) => g.share_set || (mine && g.own_of))
-  const fixedKeys = new Set(fixedGroups.flatMap((g) => g.members || []))
+  const fixedKeys = new Set(fixedGroups.flatMap(ownMembers))
   const fixedIds = new Set(fixedGroups.map((g) => g.id))
   const shownGroups = mine
     ? [...fixedGroups.map((g) => {
@@ -699,7 +699,7 @@ export default function ProjectsPage() {
     if (writeMine) {
       return saveLayout((L) => { dropFrom(L, key); const g = L.groups.find((x) => x.id === gid); if (g) g.members.push(key); return L })
     }
-    const from = groups.find((g) => (g.members || []).includes(key))
+    const from = homeGroup(groups, key)
     if ((from?.id || null) === (gid || null)) return
     if (from) await launcher.put(`/admin/service-groups/${from.id}`, { members: (from.members || []).filter((m) => m !== key) })
     if (gid) { const g = groups.find((x) => x.id === gid); await launcher.put(`/admin/service-groups/${gid}`, { members: [...(g?.members || []), key] }) }
@@ -776,7 +776,7 @@ export default function ProjectsPage() {
   const liveCards = fullOrder
     .map((k) => cards.find((c) => cardKey(c) === k))
     .filter((c) => c && c.live && !c.builtin && !c.hidden && !c.live_hidden
-      && !shownGroups.find((g) => (g.members || []).includes(cardKey(c)))?.hidden)
+      && !homeGroup(shownGroups, cardKey(c))?.hidden)
     .filter((c, i, a) => a.findIndex((x) => x.name === c.name) === i)      // live is per service, cards may be per project
 
   if (!authReady) return null

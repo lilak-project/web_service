@@ -351,6 +351,10 @@ class ShareSet(BaseModel):
     members: dict[str, str]
     id: str = ""                    # kept across renames; a new set gets one when written
     hidden: list[str] | None = None  # its services kept off the cover; None: the old default (set_hidden)
+    # Shortcuts: "svc/project" ("svc", a one-project service) of elsewhere, shown in this set's sidebar group too. Only
+    # shown: no tags, links, tokens or sync go by it, and who may open it is that project's. None: as stored
+    # (a page that does not know of them must not clear them). This server's own: not told to a sub.
+    links: list[str] | None = None
 
 
 class ShareSets(BaseModel):
@@ -421,8 +425,21 @@ def put_share_sets(body: ShareSets, _: models.User = Depends(require_portal_admi
     # How a set is shared with other servers is changed on the Sync screen only (routers/sync.py), so it is
     # taken from the stored set, not from the page; and a set that follows main's keeps main's name.
     kept = {s["id"]: s for s in before if s.get("id")}
-    for s in out:
+    from .service_groups import link_there
+    for s, sent in zip(out, body.sets):
         was = kept.get(s.get("id")) or {}
+        had_links = was.get("links") or []
+        links = []
+        for k in dict.fromkeys(had_links if sent.links is None else sent.links):
+            svc, _, proj = k.partition("/")
+            if not link_there(svc, proj):
+                if k in had_links:            # its project has gone since: dropped, not a reason to refuse the save
+                    continue
+                raise HTTPException(400, f"바로가기로 둘 '{k}' 가 없습니다")
+            if s["members"].get(svc) != proj:          # a member needs none
+                links.append(k)
+        if links:
+            s["links"] = links
         s.update({k: was[k] for k in ("share", "main") if was.get(k)})
         if was.get("main"):
             s["name"] = was["name"]
@@ -439,7 +456,7 @@ def reset_share_sets(_: models.User = Depends(require_portal_admin)):
     """Back to the sets the manifests give. A set that keeps its name keeps its id, so the
     sidebar group and the MCP tokens bound to it (by id) stay bound; the file is rewritten
     rather than removed for that reason."""
-    keep = {s.get("name"): {k: s[k] for k in ("id", "share", "main") if s.get(k)} for s in registry.share_sets()[0]}
+    keep = {s.get("name"): {k: s[k] for k in ("id", "share", "main", "links") if s.get(k)} for s in registry.share_sets()[0]}
     registry._share_file().unlink(missing_ok=True)
     sets = [{**s, **keep.get(s["name"], {})} for s in registry.default_share_sets()]
     if any(s.get("id") for s in sets):

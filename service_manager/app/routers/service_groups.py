@@ -59,6 +59,11 @@ def all_groups() -> list[dict]:
 LOOSE_ID = "none"
 
 
+def own_members(g: dict) -> list[str]:
+    """A group's cards without its shortcuts (`links`: cards of another group, shown in this one too)."""
+    return [k for k in g.get("members", []) if k not in (g.get("links") or [])]
+
+
 def loose() -> dict:
     return _read().get("loose") or {}
 
@@ -96,13 +101,17 @@ def split_members(svc: str, projs: list[str], on: bool) -> None:
     card in a fixed group cannot be dragged out (atomx: a new scope_daq landed in the analysis set's group)."""
     d = _read()
     seen = False
-    held = {st.get("id") or st.get("name"): (st.get("members") or {}).get(svc) for st in registry.share_sets()[0]}
+    sets = {st.get("id") or st.get("name"): st for st in registry.share_sets()[0]}
     for g in d["groups"]:
         had = g.get("members", [])
         key = g.get("share_set_id") or g.get("share_set")
-        mine = [p for p in projs if p == held.get(key)] if g.get("share_set") else projs
+        st = sets.get(key) or {}
+        short = [p for p in projs if f"{svc}/{p}" in (st.get("links") or [])]      # its shortcut follows, in its place
+        mine = [p for p in projs if p == (st.get("members") or {}).get(svc) or p in short] if g.get("share_set") else projs
         new = swap_card(had, svc, mine, on)
-        if not on and svc in new:
+        if short:
+            g["links"] = [k for k in g.get("links") or [] if k.split("/")[0] != svc] + ([f"{svc}/{p}" for p in short] if on else [svc])
+        if not on and svc in new and svc not in (g.get("links") or []):
             if seen:
                 new = [k for k in new if k != svc]
             seen = True
@@ -112,7 +121,8 @@ def split_members(svc: str, projs: list[str], on: bool) -> None:
 
 def _clean_members(d: dict, gid: str, members: list[str]) -> list[str]:
     """Members are card keys; a key sits in one group at a time, so adding it here
-    removes it from wherever else it was. Only a chat room may stand in several sets' groups at once."""
+    removes it from wherever else it was. Only a chat room may stand in several sets' groups at once, and a
+    shortcut (`links`) beside the card itself: neither takes the other away."""
     keys: list[str] = []
     for k in members:
         k = str(k).strip()
@@ -121,11 +131,22 @@ def _clean_members(d: dict, gid: str, members: list[str]) -> list[str]:
         if not (k.startswith("@") or registry.valid_name(k) or _is_project_card(k)):
             continue
         keys.append(k)
+    here = next((g.get("links") or [] for g in d["groups"] if g["id"] == gid), [])
+    taken = [k for k in keys if k not in here]
     for g in d["groups"]:
         if g["id"] != gid:
             g["members"] = [m for m in g.get("members", [])
-                            if m not in keys or (g.get("share_set") and rooms.has_rooms(m.split("/")[0]))]
+                            if m not in taken or m in (g.get("links") or []) or (g.get("share_set") and rooms.has_rooms(m.split("/")[0]))]
     return keys
+
+
+def link_there(svc: str, proj: str) -> bool:
+    """Whether what a set's shortcut names is on this portal: a project, or ("") a one-project service."""
+    from .. import project_runtime as pr
+    if not registry.valid_name(svc) or not registry.manifest_path(svc).exists() or rooms.has_rooms(svc):
+        return False
+    multi = bool((registry.read_manifest(svc).get("capabilities") or {}).get("multi_project"))
+    return pr.project_dir(svc, proj).is_dir() if multi and registry.valid_name(proj) else not multi and not proj
 
 
 def sync_set_groups() -> None:
@@ -144,6 +165,10 @@ def sync_set_groups() -> None:
             # another project of it needs that project's own card too.
             other = proj != registry.link_project(svc, registry.read_manifest(svc))
             seen[svc] = seen.get(svc, 0) + (2 if other else 1)
+        for k in st.get("links") or []:
+            svc, _, proj = k.partition("/")
+            if proj and registry.manifest_path(svc).exists() and proj != registry.link_project(svc, registry.read_manifest(svc)):
+                seen[svc] = seen.get(svc, 0) + 2
     hd = _home._read()
     for svc, n in seen.items():
         if n > 1 and svc not in set(hd.get("split_cards") or []):
@@ -161,6 +186,8 @@ def sync_set_groups() -> None:
         if g.get("share_set") and not (g.get("share_set_id") in ids or g["share_set"] in names):
             g.pop("share_set", None)
             g.pop("share_set_id", None)
+            g["members"] = own_members(g)            # the shortcuts were the set's: an ordinary group has none
+            g.pop("links", None)
     for st in sets:
         keys = [f"{svc}/{proj}" if svc in split else svc for svc, proj in (st.get("members") or {}).items()]
         g = next((x for x in d["groups"] if st.get("id") and x.get("share_set_id") == st["id"]), None) \
@@ -179,6 +206,10 @@ def sync_set_groups() -> None:
         g.pop("labels", None)
         if st.get("id"):
             keys += rooms.in_group(st["id"])
+        # Shortcuts (the set's `links`): cards shown here too, which the set does not hold.
+        g["links"] = [k for k in dict.fromkeys(svc if svc not in split else f"{svc}/{proj}" for svc, _, proj in
+                      (x.partition("/") for x in st.get("links") or []) if link_there(svc, proj)) if k not in keys]
+        keys += g["links"]
         # Cards already in the group keep the order they were dragged into; new ones go last.
         had = {k: i for i, k in enumerate(g.get("members", []))}
         keys.sort(key=lambda k: had.get(k, len(had)))
@@ -236,7 +267,8 @@ def file_in_own_group(svc: str, proj: str, by: str) -> None:
 def _service_members(g: dict) -> list[str]:
     # A one-project card is left out: a tier or grant on the whole service would
     # also reach the projects filed in other groups.
-    return [m for m in g.get("members", []) if not m.startswith("@") and "/" not in m and registry.service_dir(m).exists()]
+    # Nor a shortcut: the service is another group's.
+    return [m for m in own_members(g) if not m.startswith("@") and "/" not in m and registry.service_dir(m).exists()]
 
 
 def set_orders(keys: list[str]) -> None:
@@ -264,7 +296,7 @@ def list_groups(user: models.User = Depends(require_portal_user)):
         if g.get("hidden") and not admin:
             continue
         out.append({"id": g["id"], "name": g.get("name") or "", "labels": g.get("labels"), "icon": g.get("icon"), "color": g.get("color"),
-                    "members": list(g.get("members", [])), "collapsed": bool(g.get("collapsed")),
+                    "members": list(g.get("members", [])), "links": list(g.get("links") or []), "collapsed": bool(g.get("collapsed")),
                     "hidden": bool(g.get("hidden")), "order": g.get("order", 1000), "own_of": g.get("own_of"),
                     # Only while that set still exists: a deleted or renamed set leaves no badge behind.
                     "share_set": g.get("share_set") if g.get("share_set") in sets else None})
@@ -304,7 +336,8 @@ def _apply(g: dict, body: GroupBody, d: dict) -> None:
     if body.hidden is not None:
         g["hidden"] = bool(body.hidden)
     if body.members is not None:
-        fixed = {k for x in d["groups"] if x.get("share_set") and x["id"] != g["id"] for k in x.get("members", [])}
+        # A set's own group is only reordered (update_group): a room or a card another group shows too stays.
+        fixed = set() if g.get("share_set") else {k for x in d["groups"] if x.get("share_set") and x["id"] != g["id"] for k in own_members(x)}
         g["members"] = _clean_members(d, g["id"], [k for k in body.members if k not in fixed])
     if body.share_set is not None:
         if body.share_set.strip():

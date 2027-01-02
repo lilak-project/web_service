@@ -17,6 +17,8 @@ export const SHORTCUT_GROUPS = [
     ['s', 'p_sc_s'],
     ['i', 'p_sc_i'],
     ['Space', 'p_sc_space'],
+    ['⌘U / Ctrl+U', 'p_sc_home'],
+    ['⌘[ / Ctrl+[', 'p_card_prev'],
     ['⌘R / Ctrl+R', 'p_sc_reload'],
   ] },
   // The rack services' ⌥ keys, as their own list (⌥/) has them: lilak_rack racklist/altkeys.jsx (2026-12-25).

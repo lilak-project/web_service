@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Select from 'lilak-ui/components/Select.jsx'
 import { Icon, tr } from 'lilak-ui'
 import { launcher, errText } from '../../api'
 import { useLang } from '../../context/LangContext'
@@ -11,7 +12,8 @@ import { copyText } from './copyText'
 import { notify } from './settingsMsg'
 import Tile from './ServiceTile'
 import { PortsLine, portsSay, usePorts } from './ports'
-import { cardKey, servicesTouched, setsRefused } from './groupcards'
+import CloseX from './CloseX'
+import { ownMembers, cardKey, servicesTouched, setsRefused } from './groupcards'
 
 /**
  * RackView — the rack services (the ones built on racklist): which band each
@@ -234,6 +236,8 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
   const mcpLine = (st, token, client) => `claude mcp add --transport http --scope user ${client || `lilak-${st.name}`} ${window.location.origin}/mcp --header "Authorization: Bearer ${token}"`
 
   // What a set keeps off the cover: its own list, else (a set saved before sets had one) project_manager and inbox.
+  // Shortcuts: one whose project has become the set's own is none (the server drops it too).
+  const linksOf = (st) => (st.links || []).filter((k) => { const [v, p = ''] = k.split('/'); return st.members?.[v] !== p })
   const setHidden = (st) => new Set(Array.isArray(st.hidden) ? st.hidden : ['project_manager', 'inbox'])
   const edit = (fn) => { if (readOnly) return; setSets((old) => fn(structuredClone(old))); setDirty(true); setMsg(null) }
   const setOf = (svc, proj) => (sets || []).findIndex((s) => s.members?.[svc] === proj)
@@ -246,7 +250,7 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
     : [{ key: s.name, svc: s.name, proj: '', name: label(s.name), color: s.color }]))
   // No group: in no set and in no sidebar group. A group's project card holds its project; a
   // service's own card (not split into projects) holds the whole service, every project of it.
-  const grouped = new Set(sideGroups.filter((g) => !g.loose).flatMap((g) => g.members || [])
+  const grouped = new Set(sideGroups.filter((g) => !g.loose).flatMap(ownMembers)
     .map((k) => (allCards || []).find((x) => cardKey(x) === k)).filter(Boolean)
     .map((x) => (x.project_card ? `${x.name}/${x.project_card}` : x.name)))
   const outside = cards.filter((c) => setOf(c.svc, c.proj) < 0 && !grouped.has(`${c.svc}/${c.proj}`) && !grouped.has(c.svc))
@@ -834,6 +838,26 @@ export default function RackView({ tab, look = 'rack', cards: allCards, bands = 
                 </Row>
               )
             })()}
+            {/* Shortcuts: cards of another group shown in this one too. Only shown: the set does not hold them. */}
+            {(!readOnly || linksOf(st).length > 0) && (
+              <Row className="cols" style={TWO}>
+                <span className="sub">{tr('p_set_shortcuts')}</span>
+                <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', minWidth: 0 }}>
+                  {linksOf(st).map((k) => {
+                    const c = cards.find((x) => x.key === k), v = c ? `${label(c.svc)}${c.proj ? ` · ${c.name}` : ''}` : k
+                    return <Pill key={k}>{v}{!readOnly && <> <CloseX title={tr('p_shortcut_drop', v)} onClick={() => edit((s) => { s[i].links = linksOf(s[i]).filter((x) => x !== k); return s })} /></>}</Pill>
+                  })}
+                  {!readOnly && (
+                    <Select value="" search aria-label={tr('p_shortcut_add')} onChange={(e) => { const k = e.target.value; if (k) edit((s) => { s[i].links = [...linksOf(s[i]), k]; return s }) }}>
+                      <option value="">{tr('p_shortcut_add')}</option>
+                      {cards.filter((c) => st.members?.[c.svc] !== c.proj && !linksOf(st).includes(c.key) && !byName[c.svc]?.rooms)
+                        .map((c) => <option key={c.key} value={c.key}>{`${label(c.svc)}${c.proj ? ` · ${c.name}` : ''}`}</option>)}
+                    </Select>
+                  )}
+                  <span className="sub" style={{ whiteSpace: 'normal', flex: '1 1 100%' }}>{tr('p_shortcut_hint')}</span>
+                </span>
+              </Row>
+            )}
             {/* 4 */}
             <Row className="cols" style={TWO}>
               <span className="sub">{tr('p_share_mcp')}</span>

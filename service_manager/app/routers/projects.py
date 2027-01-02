@@ -63,6 +63,7 @@ def raw_service(name: str) -> dict:
         "import_export": bool(caps.get("import_export")),
         # Keeps to one project (mail): the screens offer no "new project".
         "single_project": bool(caps.get("single_project")) and not caps.get("set_whole"),
+        "rooms": bool(caps.get("owner_rooms")),      # its projects are chat rooms: which groups show one is said in the room
         # Shares its tags (GET /api/tags on `link_project`) with the services of
         # its group: true = the manager bundle (rack services, note), a name
         # ("log") = that bundle's own set.

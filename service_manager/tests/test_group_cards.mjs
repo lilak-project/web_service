@@ -1,7 +1,7 @@
 // The sidebar's group cards (frontend/src/pages/portal/groupcards.js, issue #55), without a browser.
 //   node service_manager/tests/test_group_cards.mjs
 import assert from 'node:assert/strict'
-import { chatKey, shotKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
+import { chatKey, homeKey, prevKey, shotKey, afterFailedRefresh, cardKey, escPress, hiddenInLayout, firstFour, holdsSel, moveInSets, servicesTouched, setMember, setsRefused, staysOpen } from '../frontend/src/pages/portal/groupcards.js'
 
 const note = { name: 'note' }, jb = { name: 'jobboard', multi_project: true, entry_project: 'jobboard' }
 const flow = { name: 'lilak_flow', multi_project: true }, nlm = { name: 'note', project_card: 'lm' }
@@ -97,8 +97,8 @@ import { startFolded } from '../frontend/src/pages/portal/groupcards.js'
 assert.deepEqual([startFolded({ pinned: false }), startFolded({ pinned: true }), startFolded({ pinned: false, chosen: {} })], [true, false, true])
 assert.deepEqual([startFolded({ phone: true, pinned: true, chosen: {} }), startFolded({ phone: true, pinned: false })], [true, false])   // a phone's drawer: as before
 { const src = (await import('node:fs')).readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
-  assert.ok(!/portal-mini|'portal-pin'\n/.test(src) && (src.match(/setPinned\(/g) || []).length === 1, 'only the pin button pins')
-  assert.ok(src.indexOf('setPinned(!') > src.indexOf('pl-nav2foot'), 'the pin is in the account menu, not in the top row') }
+  assert.ok(!/portal-mini|'portal-pin'\n/.test(src) && (src.match(/setPinned\(/g) || []).length === 1, 'only a fold by hand pins')
+  assert.equal((src.match(/onClick=\{handFold\}/g) || []).length, 2, 'the logo and Expand sidebar pin (user, 2027-01-02)') }
 console.log('sidebar pin ok')
 
 // #57: the folded bar opens for a look quickly (it waited a full second)
@@ -187,6 +187,12 @@ console.log('one command mode ok')
       && /33% \{ transform: rotate\(360deg\) scale\(1\.18\)/.test(ssx) && /48%, 100% \{/.test(ssx) && !/\.pl-shooting \{[^}]*animation/.test(ssx), 'turn, snap, rest; the cover still')
     // 2026-12-16: a whole round is always seen; a shot done mid-round lets the round end first.
     assert.ok(/onAnimationIteration=\{\(\) => \{ if \(shotOver\.current\) setShooting\(false\) \}\}/.test(spx) && /shootRef\.current = false\s*endCamera\(\)/.test(spx), 'the camera finishes its round') }
+  // ⌘U / Ctrl+U: Home, by the key's place.
+  assert.deepEqual([{ ctrlKey: true, code: 'KeyU', key: 'ㅕ' }, { metaKey: true, code: 'KeyU', key: 'u' }, { metaKey: true, altKey: true, code: 'KeyU' }, { code: 'KeyU' }].map((e) => !!homeKey(e)), [true, true, false, false])
+  assert.ok(/if \(homeKey\(e\)\) \{\s*if \(e\.ctrlKey && e\.defaultPrevented\) return/.test(readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')), "Ctrl+U: an editor's own goes first")
+  // ⌘[ / Ctrl+[: the Previous card; an editor's own goes first.
+  assert.deepEqual([{ ctrlKey: true, code: 'BracketLeft' }, { metaKey: true, code: 'BracketLeft' }, { metaKey: true, shiftKey: true, code: 'BracketLeft' }, { code: 'BracketLeft' }].map((e) => !!prevKey(e)), [true, true, false, false])
+  assert.ok(/if \(prevKey\(e\)\) \{\s*if \(e\.defaultPrevented\) return/.test(readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')))
   // ⌘I and ⌘J: a room each, by the key's place, before a service's own use of them (note's italic is a button).
   assert.deepEqual([{ metaKey: true, code: 'KeyI', key: 'ㅑ' }, { ctrlKey: true, code: 'KeyJ', key: 'j' }, { metaKey: true, shiftKey: true, code: 'KeyI' }, { code: 'KeyI', key: 'i' }].map(chatKey), ['i', 'j', '', ''])
   { const spi = readFileSync(new URL('../frontend/src/pages/portal/SidebarPortal.jsx', import.meta.url), 'utf8')
@@ -345,3 +351,28 @@ console.log('folding ok')
   const gs = [{ name: 'one', members: ['note/spirit', 'elog'] }, { name: 'two', members: ['note/spirit'] }, { name: 'No group', loose: true, members: ['note/jungwoo'] }]
   assert.deepEqual([note('spirit'), note('jungwoo'), ...ps].map((c) => groupNames(gs, c).join()), ['one,two', '', 'one', ''])      // the one card of a service is its main project
 }
+
+// Shortcuts (2027-01-02): a set's group shows a card of another group too (`links`), which stays the other's.
+{
+  const { homeGroup, ownMembers, hiddenWithGroup, groupNames, serviceBands, cardKey: key } = await import('../frontend/src/pages/portal/groupcards.js')
+  const dev = { id: 'd', name: 'dev', members: ['jobboard/atomx', 'runboard/atomx'] }
+  const ax = { id: 'a', name: 'atomx', members: ['runboard/atomx', 'lilak_flow/flows'], links: ['runboard/atomx'] }
+  const rb = { name: 'runboard', multi_project: true, project_card: 'atomx' }
+  assert.deepEqual(ownMembers(ax), ['lilak_flow/flows'])
+  assert.equal(homeGroup([ax, dev], 'runboard/atomx').id, 'd')                    // whichever group comes first
+  assert.equal(homeGroup([ax], 'runboard/atomx'), undefined)
+  assert.deepEqual(groupNames([ax, dev], rb), ['dev'])
+  assert.equal(serviceBands([rb], () => 'rack')[0].items.length, 1)               // service mode goes by cards: once
+  assert.deepEqual([...hiddenWithGroup([{ ...dev, hidden: true }, ax])], ['jobboard/atomx'])   // its own group hidden: the shortcut shows it
+  assert.deepEqual([...hiddenWithGroup([dev, { ...ax, hidden: true }])], ['lilak_flow/flows'])
+  assert.deepEqual([...hiddenWithGroup([{ ...ax, hidden: true }])], ['lilak_flow/flows'])      // filed nowhere, a hidden shortcut: No group has it
+  assert.equal(key(rb), 'runboard/atomx')
+  console.log('shortcuts ok')
+}
+
+// A text's name stands once in each language file: a second one silently renames another screen (2027-01-02: p_shortcuts).
+for (const l of ['ko', 'en']) {
+  const names = [...readFileSync(new URL(`../frontend/src/i18n/${l}.js`, import.meta.url), 'utf8').matchAll(/(?:^ {2}|, )(pc?_\w+):/gm)].map((m) => m[1])
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i && n !== 'p_autostart'), [], `${l}.js: twice`)   // p_autostart: old, left as it is
+}
+console.log('text names ok')
